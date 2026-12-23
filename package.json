@@ -1,0 +1,19 @@
+{
+  "name": "agent-arena",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "demo:mint": "pnpm --filter @agent-arena/api-server demo:mint",
+    "api:dev": "pnpm --filter @agent-arena/api-server dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.0",
+    "tsx": "^4.19.0"
+  },
+  "onlyBuiltDependencies": ["esbuild"]
+}
