@@ -1,0 +1,1 @@
+{"name":"@agent-arena/api-server","version":"0.1.0","type":"module","scripts":{"build":"tsc -p tsconfig.json","typecheck":"tsc -p tsconfig.json --noEmit","dev":"tsx src/index.ts","demo:mint":"tsx src/cli-demo.ts","test":"vitest run test"},"dependencies":{"@agent-arena/shared-dna":"workspace:*","@agent-arena/mcp-server":"workspace:*","fastify":"^5.3.0","zod":"^3.25.0"}}
