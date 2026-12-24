@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — AI 差异化驾驶基准版 (Drift Kart v6.0)</title>
+<style>
+  :root {
+    --bg: #05070c;
+    --panel: rgba(14, 19, 31, 0.85);
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: #05070c; color: var(--text); min-height: 100vh; overflow-x: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px; background: rgba(8, 11, 18, 0.92); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #00d2ff, #a78bfa, #ff4560);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .brand h1 { font-size: 15px; }
+  .brand span { font-size: 11px; color: var(--muted); display: block; }
+  .top-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 6px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); }
+  .btn.active { background: rgba(0, 210, 255, 0.22); border-color: #00d2ff; color: #7be7ff; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.22); border-color: #34d399; color: #6ee7b7; }
+
+  main {
+    max-width: 1500px; margin: 0 auto; padding: 14px 18px 28px;
+    display: grid; grid-template-columns: 1fr 415px; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1140px) { main { grid-template-columns: 1fr; } }
+
+  .glass {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 13px;
+  }
+  .stage-wrap {
+    position: relative; border-radius: 16px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.16); background: #060911;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.62);
+  }
+  canvas#mainCanvas { width: 100%; height: 575px; display: block; }
+
+  .hud-top {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
+  }
+  .hud-box {
+    background: rgba(6, 10, 18, 0.86); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px; padding: 8px 13px; font-size: 12px; backdrop-filter: blur(8px);
+  }
+  .hud-box strong { font-size: 16.5px; color: var(--gold); margin: 0 4px; }
+  .sub-pill { display: inline-block; margin-top: 3px; font-size: 11px; color: #38bdf8; font-weight: 700; }
+  .storm-banner {
+    position: absolute; top: 72px; left: 50%; transform: translateX(-50%);
+    padding: 5px 14px; border-radius: 999px;
+    background: rgba(239, 68, 68, 0.24); border: 1px solid rgba(239, 68, 68, 0.72);
+    color: #fca5a5; font-size: 11.5px; font-weight: 800; display: none; pointer-events: none;
+  }
+  .storm-banner.show { display: block; }
+
+  .minimap-wrap {
+    position: absolute; right: 14px; bottom: 14px;
+    width: 196px; height: 148px; border-radius: 12px;
+    background: rgba(5, 8, 15, 0.88); border: 1px solid rgba(255,255,255,0.16);
+    padding: 4px; pointer-events: none;
+  }
+  canvas#miniCanvas { width: 100%; height: 100%; display: block; }
+
+  .controls-bar {
+    margin-top: 10px; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted);
+  }
+  .kbd {
+    display: inline-block; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; font-weight: 700; font-size: 11px; margin: 0 2px;
+  }
+
+  .side-col { display: flex; flex-direction: column; gap: 12px; }
+  .team-scores { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .team-chip {
+    flex: 1; min-width: 70px; padding: 5px 8px; border-radius: 9px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    font-size: 11px; text-align: center; font-weight: 700;
+  }
+  .rank-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .rank-row {
+    display: grid; grid-template-columns: 24px 1fr auto auto; gap: 6px; align-items: center;
+    padding: 6px 9px; border-radius: 9px; background: rgba(255,255,255,0.035);
+    border-left: 4px solid #00d2ff; font-size: 11.5px; cursor: pointer;
+  }
+  .rank-row:hover { background: rgba(255,255,255,0.08); }
+  .rank-row.focused { background: rgba(0, 210, 255, 0.14); border-top: 1px solid rgba(0, 210, 255, 0.4); border-bottom: 1px solid rgba(0, 210, 255, 0.4); }
+  .style-pill {
+    font-size: 10px; padding: 2px 6px; border-radius: 6px;
+    background: rgba(167, 139, 250, 0.16); color: #ddd6fe; font-weight: 700; white-space: nowrap;
+  }
+  .item-tag {
+    font-size: 10px; padding: 2px 6px; border-radius: 999px;
+    background: rgba(251, 191, 36, 0.16); color: var(--gold); font-weight: 700;
+  }
+
+  .cmd-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .chat-box {
+    height: 245px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    margin-top: 8px; padding-right: 4px;
+  }
+  .chat-msg {
+    padding: 7px 10px; border-radius: 10px; font-size: 12px; line-height: 1.4;
+    background: rgba(255,255,255,0.04); border-left: 3px solid var(--violet);
+  }
+  .chat-msg.attack { border-left-color: #ff4560; background: rgba(255, 69, 96, 0.10); }
+  .chat-msg.reply { border-left-color: var(--gold); background: rgba(251, 191, 36, 0.09); }
+  .chat-msg.team { border-left-color: #00d2ff; background: rgba(0, 210, 255, 0.09); }
+  .chat-msg.brain { border-left-color: #34d399; background: rgba(52, 211, 153, 0.09); }
+  .chat-head { font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 2px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 480px; }
+  .field { margin-bottom: 11px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; background: rgba(6, 9, 16, 0.9); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 9px; padding: 8px 10px; font-size: 12.5px; outline: none;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">V6</div>
+    <div>
+      <h1>Agent Arena · AI 差异化驾驶基准版 (v6.0)</h1>
+      <span>性格 + 基因 + 宿敌记忆 -> 大模型异步拍板驾驶流派与道具策略 · 同模型也能跑出千人千面</span>
+    </div>
+  </div>
+  <div class="top-controls">
+    <button class="btn active" id="team4Btn">4人组队</button>
+    <button class="btn" id="team2Btn">2人组队</button>
+    <button class="btn" id="humanBtn">🤖 8 AI 差异化观战</button>
+    <button class="btn" id="speedBtn">⏩ 1x</button>
+    <button class="btn" id="llmBtn">🧠 接入真实 LLM: 未开启</button>
+    <button class="btn primary" id="restartBtn">▶ 重新8车并排发车</button>
+  </div>
+</header>
+
+<main>
+  <div>
+    <div class="stage-wrap">
+      <canvas id="mainCanvas" width="960" height="575"></canvas>
+      <div class="hud-top">
+        <div class="hud-box">
+          观战视角：<strong id="hudFocusName">红温老六</strong> ｜ 圈数 <strong id="hudLap">1/3</strong> ｜ 名次 <strong id="hudRank">#1</strong> ｜ 用时 <strong id="hudTime">00:00</strong>
+          <div class="sub-pill" id="hudSector">赛段 S1 · 点击右侧任意车手可切换跟拍视角！</div>
+        </div>
+        <div class="hud-box" style="text-align:right;">
+          当前流派 <strong id="hudStyle">💢 路怒撞宿敌</strong>
+          <div class="sub-pill" id="hudPolicy" style="color:var(--green);">道具策略: 憋给仇家 ｜ 集气 0%</div>
+        </div>
+      </div>
+
+      <div class="storm-banner" id="stormBanner">⚡ 第2圈电磁风暴激活：弯道易甩尾，低 TEC 赌狗随时擦墙翻车！</div>
+
+      <div class="minimap-wrap">
+        <canvas id="miniCanvas" width="188" height="140"></canvas>
+      </div>
+    </div>
+
+    <div class="glass controls-bar">
+      <div>
+        💡 <b>差异化观察点</b>：点击右侧任意车手可切相机跟拍——看<b>📦道具老六</b>如何绕路吃箱、<b>🎲捷径赌狗</b>如何贴内线切捷径、<b>💢路怒症</b>挨炸后如何专门往仇家车道挤撞！
+      </div>
+      <div>
+        人类参战键位：<span class="kbd">WASD</span>驾驶 <span class="kbd">Shift</span>漂移 <span class="kbd">Space</span>道具 <span class="kbd">1/2/3</span>指挥
+      </div>
+    </div>
+  </div>
+
+  <div class="side-col">
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">实时排名 & 大模型当前驾驶流派（点击切换跟拍）</h3>
+        <span id="raceState" style="font-size:11px;color:var(--green);font-weight:700;">比赛中</span>
+      </div>
+      <div class="team-scores" id="teamScores"></div>
+      <div class="rank-list" id="rankList"></div>
+    </div>
+
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">AI 战术决策 & 实时语言攻击</h3>
+        <span id="banterCount" style="font-size:11px;color:var(--gold);font-weight:700;">0 条</span>
+      </div>
+      <div class="cmd-bar">
+        <button class="btn" onclick="sendCmd('PROTECT_ME')">1 · 掩护我</button>
+        <button class="btn" onclick="sendCmd('TARGET_LEADER')">2 · 集火第1</button>
+        <button class="btn" onclick="sendCmd('FREE_ROAM')">3 · 自由发挥</button>
+      </div>
+      <div class="chat-box" id="chatBox"></div>
+    </div>
+  </div>
+</main>
+
+<!-- 真实 LLM 接入弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="glass modal-card">
+    <h3 style="font-size:15px;margin-bottom:6px;">🧠 接入同一个大模型，验证千人千面！</h3>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">
+      只需填入一个 OpenAI 兼容接口（例如 <b>gpt-4o-mini</b> 或 <b>deepseek-chat</b>）。8 辆车会带着各自不同的<b>四轴人格、六维短板和宿敌账本</b>异步请求这个模型，实时输出不同的驾驶流派 JSON（<code>driving_style</code> + <code>item_policy</code> + <code>taunt</code>），60FPS 物理层立刻执行！
+    </p>
+    <div class="field"><label>Base URL</label><input type="text" id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key（仅存于本页内存）</label><input type="password" id="llmKey" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input type="text" id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用大模型决策</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// =============================================================================
+// 1. 赛道与设施（8 车并排宽发车 + 变宽险道 + 激光门 + 油污 + 量子捷径）
+// =============================================================================
+const CTRL_PTS = [
+  { x: 0, y: 0 }, { x: 1150, y: 0 }, { x: 2020, y: -260 }, { x: 2520, y: -960 },
+  { x: 1740, y: -1620 }, { x: 820, y: -1240 }, { x: 80, y: -1880 }, { x: -900, y: -1980 },
+  { x: -1920, y: -1580 }, { x: -2380, y: -660 }, { x: -1660, y: 280 }, { x: -2020, y: 1160 },
+  { x: -1020, y: 1460 }, { x: -460, y: 520 },
+];
+const SECTORS = [
+  { id: 'S1', name: '霓虹8车宽发车直道', startS: 0.00, endS: 0.16, drift: false, narrow: 1.00, choke: false },
+  { id: 'S2', name: '赛博死亡发卡弯',   startS: 0.16, endS: 0.34, drift: true,  narrow: 0.80, choke: true  },
+  { id: 'S3', name: '立交激光 S 险道',  startS: 0.34, endS: 0.52, drift: true,  narrow: 0.70, choke: true  },
+  { id: 'S4', name: '超导油污加速隧道', startS: 0.52, endS: 0.68, drift: false, narrow: 0.88, choke: false },
+  { id: 'S5', name: '量子捷径急弯',     startS: 0.68, endS: 0.84, drift: true,  narrow: 0.75, choke: true  },
+  { id: 'S6', name: '终极冲刺减速弯',   startS: 0.84, endS: 1.00, drift: true,  narrow: 0.92, choke: false },
+];
+const BASE_HALF_W = 168;
+const FEATURES = [
+  { s: 0.11, lane: -0.55, kind: 'ITEM_BOX' }, { s: 0.11, lane: 0.00, kind: 'ITEM_BOX' }, { s: 0.11, lane: 0.55, kind: 'ITEM_BOX' },
+  { s: 0.28, lane: -0.40, kind: 'ITEM_BOX' }, { s: 0.28, lane: 0.40, kind: 'ITEM_BOX' },
+  { s: 0.45, lane: -0.45, kind: 'ITEM_BOX' }, { s: 0.45, lane: 0.45, kind: 'ITEM_BOX' },
+  { s: 0.62, lane: -0.35, kind: 'ITEM_BOX' }, { s: 0.62, lane: 0.35, kind: 'ITEM_BOX' },
+  { s: 0.78, lane: 0.00, kind: 'ITEM_BOX' },  { s: 0.78, lane: -0.55, kind: 'ITEM_BOX' },
+  { s: 0.92, lane: -0.40, kind: 'ITEM_BOX' }, { s: 0.92, lane: 0.40, kind: 'ITEM_BOX' },
+  { s: 0.06, lane: 0.00, kind: 'BOOST_PAD' }, { s: 0.57, lane: 0.00, kind: 'BOOST_PAD' },
+  { s: 0.96, lane: 0.00, kind: 'BOOST_PAD' }, { s: 0.73, lane: -0.78, kind: 'SHORTCUT' },
+  { s: 0.22, lane: -0.25, kind: 'OIL_SLICK' }, { s: 0.59, lane: 0.42, kind: 'OIL_SLICK' }, { s: 0.87, lane: -0.30, kind: 'OIL_SLICK' },
+  { s: 0.39, lane: -0.45, kind: 'LASER_GATE', phase: 0 },
+  { s: 0.48, lane: 0.40, kind: 'LASER_GATE', phase: 120 },
+  { s: 0.81, lane: 0.00, kind: 'LASER_GATE', phase: 60 },
+];
+
+function cr(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+const trackSamples = [];
+let trackTotalLen = 0;
+(function buildTrack() {
+  const raw = [], n = CTRL_PTS.length, perSeg = 44;
+  for (let i = 0; i < n; i++) {
+    const p0 = CTRL_PTS[(i - 1 + n) % n], p1 = CTRL_PTS[i], p2 = CTRL_PTS[(i + 1) % n], p3 = CTRL_PTS[(i + 2) % n];
+    for (let j = 0; j < perSeg; j++) {
+      const t = j / perSeg;
+      raw.push({ x: cr(p0.x, p1.x, p2.x, p3.x, t), y: cr(p0.y, p1.y, p2.y, p3.y, t) });
+    }
+  }
+  const m = raw.length;
+  for (let i = 0; i < m; i++) {
+    const cur = raw[i], prev = raw[(i - 1 + m) % m], next = raw[(i + 1) % m];
+    if (i > 0) trackTotalLen += Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    const dx = next.x - prev.x, dy = next.y - prev.y, l = Math.hypot(dx, dy) || 1;
+    const sNorm = i / m;
+    const sec = SECTORS.find(x => sNorm >= x.startS && sNorm < x.endS) || SECTORS[0];
+    trackSamples.push({ x: cur.x, y: cur.y, tx: dx / l, ty: dy / l, nx: -dy / l, ny: dx / l, halfW: BASE_HALF_W * sec.narrow });
+  }
+  trackTotalLen += Math.hypot(raw[0].x - raw[m - 1].x, raw[0].y - raw[m - 1].y);
+})();
+
+function sampleTrack(sNorm, lane = 0) {
+  const s = ((sNorm % 1) + 1) % 1;
+  const f = s * trackSamples.length;
+  const i0 = Math.floor(f) % trackSamples.length, i1 = (i0 + 1) % trackSamples.length, frac = f - Math.floor(f);
+  const a = trackSamples[i0], b = trackSamples[i1];
+  const cx = a.x + (b.x - a.x) * frac, cy = a.y + (b.y - a.y) * frac;
+  const nx = a.nx + (b.nx - a.nx) * frac, ny = a.ny + (b.ny - a.ny) * frac;
+  const tx = a.tx + (b.tx - a.tx) * frac, ty = a.ty + (b.ty - a.ty) * frac;
+  const hw = a.halfW + (b.halfW - a.halfW) * frac;
+  const sector = SECTORS.find(sec => s >= sec.startS && s < sec.endS) || SECTORS[0];
+  return { x: cx + nx * (lane * (hw - 16)), y: cy + ny * (lane * (hw - 16)), heading: Math.atan2(ty, tx), sector, halfW: hw };
+}
+
+// =============================================================================
+// 2. 6 大差异化驾驶流派 + 4 大道具策略 + 宿敌记忆 + 异步 LLM 战术大脑
+// =============================================================================
+const STYLE_LABELS = {
+  APEX_CUTTER: '🔪 极限切弯',
+  ITEM_HUNTER: '📦 道具老六',
+  SAFE_DRAFTER: '📐 稳健算盘',
+  RIVAL_RAMMER: '💢 路怒撞宿敌',
+  SHORTCUT_GAMBLER: '🎲 捷径赌狗',
+  TEAM_GUARDIAN: '🛡 忠犬护航',
+};
+const POLICY_LABELS = {
+  FIRE_IMMEDIATELY: '拿到就轰',
+  HOLD_FOR_CHOKEPOINT: '险道阴人',
+  HOLD_FOR_RIVAL: '憋给仇家',
+  SAVE_FOR_DEFENSE: '留盾护航',
+};
+const TEAM_PALETTES = {
+  ALPHA: { name: '蓝队', color: '#00d2ff' },
+  BETA:  { name: '红队', color: '#ff4560' },
+  GAMMA: { name: '紫队', color: '#a78bfa' },
+  DELTA: { name: '金队', color: '#fbbf24' },
+};
+const ITEMS = {
+  OVERLOAD_SEEKER: { name: '追踪弹' },
+  EMP_WEB:         { name: '电磁网' },
+  QUANTUM_MAGNET:  { name: '量子磁铁' },
+  PHASE_SHIELD:    { name: '相位护盾' },
+  NITRO_SURGE:     { name: '超频氮气' },
+};
+
+let teamMode = '4v4', humanMode = false, simSpeed = 1, focusIdx = 2; // 默认跟拍「红温老六」看差异化最直观！
+let tick = 0, totalLogs = 0, finished = false, finalLapAnnounced = false;
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const keys = {};
+let karts = [], chatLog = [];
+
+function getTopRival(k) {
+  let best = null, cnt = 0;
+  for (const [name, c] of Object.entries(k.grudges)) {
+    if (c > cnt) { cnt = c; best = name; }
+  }
+  return { name: best, count: cnt };
+}
+
+function decideLocalPersonaIntent(k) {
+  const rival = getTopRival(k);
+  if ((k.tilt >= 48 || rival.count >= 2) && k.persona.tilt_resistance < 15 && rival.name) {
+    return { driving_style: 'RIVAL_RAMMER', item_policy: 'HOLD_FOR_RIVAL', target_rival_name: rival.name };
+  }
+  if (k.persona.altruism >= 50 && k.tilt < 45) {
+    return { driving_style: 'TEAM_GUARDIAN', item_policy: 'SAVE_FOR_DEFENSE' };
+  }
+  if (k.stats.LCK >= 72 && k.persona.altruism < 0) {
+    return { driving_style: 'ITEM_HUNTER', item_policy: 'HOLD_FOR_CHOKEPOINT' };
+  }
+  if (k.persona.risk_tolerance >= 45) {
+    return { driving_style: 'SHORTCUT_GAMBLER', item_policy: 'FIRE_IMMEDIATELY' };
+  }
+  if (k.persona.aggression >= 35) {
+    return { driving_style: 'APEX_CUTTER', item_policy: 'FIRE_IMMEDIATELY' };
+  }
+  return { driving_style: 'SAFE_DRAFTER', item_policy: 'HOLD_FOR_CHOKEPOINT' };
+}
+
+// 异步调用大模型：实时输出驾驶流派 JSON + 现场垃圾话，绝不卡顿 60FPS 物理层
+async function requestAsyncBrainUpdate(k, reasonLabel, targetName = '') {
+  if (k.isHuman || k.thinkingLlm) return;
+  const prevStyle = k.style;
+  const pos = sampleTrack(k.dist, k.lane);
+  const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+  const rival = getTopRival(k);
+  const useLlm = Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model);
+
+  if (!useLlm) {
+    const intent = decideLocalPersonaIntent(k);
+    k.style = intent.driving_style;
+    k.itemPolicy = intent.item_policy;
+    k.targetRival = intent.target_rival_name || rival.name || null;
+    if (k.style !== prevStyle) {
+      const msg = `切换为【${STYLE_LABELS[k.style]}】(${POLICY_LABELS[k.itemPolicy]})${k.targetRival ? ` · 锁定 ${k.targetRival}` : ''}`;
+      k.bubbleText = msg; k.bubbleUntil = tick + 165; k.bubbleKind = 'brain';
+      addLog(k.codename, k.teamId, 'brain', msg, `🧠 性格变阵 · ${reasonLabel}`);
+    }
+    return;
+  }
+
+  k.thinkingLlm = true;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1600);
+  try {
+    const recent = chatLog.slice(-3).map(m => `${m.who}:${m.text}`).join('\n');
+    const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+      body: JSON.stringify({
+        model: llmCfg.model,
+        temperature: 0.85,
+        max_tokens: 130,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: '你是赛博道具赛车AI车手大脑。按角色性格、六维短板与仇恨做决策，只返回JSON：{"driving_style":"APEX_CUTTER|ITEM_HUNTER|SAFE_DRAFTER|RIVAL_RAMMER|SHORTCUT_GAMBLER|TEAM_GUARDIAN","item_policy":"FIRE_IMMEDIATELY|HOLD_FOR_CHOKEPOINT|HOLD_FOR_RIVAL|SAVE_FOR_DEFENSE","taunt":"<=22字有梗中文台词"}' },
+          { role: 'user', content: `车手:${k.codename} 第${lap}/3圈 ${pos.sector.name} 第${k.rank}名 红温:${Math.round(k.tilt)} 道具:${k.item||'无'} 触发:${reasonLabel}(${targetName})\n人格:激进${k.persona.aggression},利他${k.persona.altruism},赌性${k.persona.risk_tolerance},抗压${k.persona.tilt_resistance}\n六维:POW${k.stats.POW},AGI${k.stats.AGI},TEC${k.stats.TEC},LCK${k.stats.LCK} 宿敌:${rival.name||'无'}(${rival.count}次)\n公屏:\n${recent}` },
+        ],
+      }),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) throw new Error('HTTP');
+    const data = await resp.json();
+    const parsed = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+    if (STYLE_LABELS[parsed.driving_style]) k.style = parsed.driving_style;
+    if (POLICY_LABELS[parsed.item_policy]) k.itemPolicy = parsed.item_policy;
+    if (rival.name) k.targetRival = rival.name;
+    const taunt = (parsed.taunt || '').replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 28);
+    if (taunt) {
+      k.bubbleText = taunt; k.bubbleUntil = tick + 190; k.bubbleKind = 'reply';
+      addLog(k.codename, k.teamId, 'brain', `[${STYLE_LABELS[k.style]}] ${taunt}`, `🧠 LLM决策 · ${reasonLabel}`);
+    }
+  } catch {
+    const intent = decideLocalPersonaIntent(k);
+    k.style = intent.driving_style; k.itemPolicy = intent.item_policy;
+  } finally {
+    clearTimeout(timer);
+    k.thinkingLlm = false;
+  }
+}
+
+function addLog(who, teamId, css, text, tag) {
+  totalLogs++;
+  document.getElementById('banterCount').textContent = `${totalLogs} 条`;
+  chatLog.push({ who, teamId, css, text, tag });
+  if (chatLog.length > 60) chatLog.shift();
+  const box = document.getElementById('chatBox');
+  box.innerHTML = chatLog.slice().reverse().map(m => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head">
+        <span style="color:${TEAM_PALETTES[m.teamId].color};font-weight:700;">[${TEAM_PALETTES[m.teamId].name}] ${m.who}</span>
+        <span>${m.tag}</span>
+      </div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+}
+
+function initRace() {
+  tick = 0; totalLogs = 0; finished = false; finalLapAnnounced = false; chatLog = [];
+  // 8 个基因与人格极度反差的车手，一眼看出不同跑法！
+  const defs = [
+    { name: humanMode ? '你 (队长)' : '星轨算盘', stats: { POW: 40, AGI: 62, VIT: 55, TEC: 78, INT: 75, LCK: 40 }, persona: { aggression: -35, altruism: 30, risk_tolerance: -30, tilt_resistance: 85 } },
+    { name: '忠犬盾卫', stats: { POW: 60, AGI: 58, VIT: 78, TEC: 60, INT: 50, LCK: 45 }, persona: { aggression: -25, altruism: 90, risk_tolerance: -20, tilt_resistance: 65 } },
+    { name: '红温老六', stats: { POW: 72, AGI: 68, VIT: 35, TEC: 38, INT: 30, LCK: 82 }, persona: { aggression: 75, altruism: -88, risk_tolerance: 55, tilt_resistance: -80 } },
+    { name: '极速切弯王', stats: { POW: 30, AGI: 88, VIT: 25, TEC: 85, INT: 42, LCK: 30 }, persona: { aggression: 70, altruism: -15, risk_tolerance: 30, tilt_resistance: 25 } },
+    { name: '赤焰狂徒', stats: { POW: 85, AGI: 74, VIT: 50, TEC: 32, INT: 25, LCK: 34 }, persona: { aggression: 92, altruism: -60, risk_tolerance: 75, tilt_resistance: -60 } },
+    { name: '道具赌圣', stats: { POW: 35, AGI: 56, VIT: 45, TEC: 50, INT: 40, LCK: 90 }, persona: { aggression: 15, altruism: -70, risk_tolerance: 35, tilt_resistance: 20 } },
+    { name: '捷径赌狗', stats: { POW: 35, AGI: 80, VIT: 30, TEC: 42, INT: 35, LCK: 78 }, persona: { aggression: 45, altruism: -25, risk_tolerance: 92, tilt_resistance: -10 } },
+    { name: '冷血铁壁', stats: { POW: 65, AGI: 60, VIT: 80, TEC: 76, INT: 65, LCK: 30 }, persona: { aggression: -45, altruism: 20, risk_tolerance: -55, tilt_resistance: 92 } },
+  ];
+
+  const teams = teamMode === '4v4'
+    ? ['ALPHA', 'ALPHA', 'ALPHA', 'ALPHA', 'BETA', 'BETA', 'BETA', 'BETA']
+    : ['ALPHA', 'ALPHA', 'BETA', 'BETA', 'GAMMA', 'GAMMA', 'DELTA', 'DELTA'];
+
+  karts = defs.map((d, i) => {
+    const k = {
+      slotId: `KART_${i + 1}`, codename: d.name, teamId: teams[i], isHuman: humanMode && i === 0,
+      stats: d.stats, persona: d.persona, grudges: {}, targetRival: null,
+      // 拉开基因速度曲线与弹射起步延迟！
+      maxSpeed: (3.00 + ((d.stats.AGI - 15) / 75) * 0.95) / trackTotalLen,
+      accel: (0.042 + ((d.stats.AGI - 15) / 75) * 0.036) / trackTotalLen,
+      launchDelay: Math.max(0, Math.round((90 - d.stats.TEC) * 0.45)), // 高TEC秒弹射，低TEC慢半拍
+      driftEff: 0.78 + ((d.stats.TEC - 15) / 75) * 0.65,
+      luck: 0.65 + ((d.stats.LCK - 15) / 75) * 0.95,
+      dist: 0,
+      lane: -0.84 + (i * (1.68 / 7)), // 严格 8 车一字并排发车
+      speed: 0, driftCharge: 0, boost: 0, shield: 0, stun: 0, tilt: 0,
+      item: null, lastFeatKey: '', style: 'SAFE_DRAFTER', itemPolicy: 'HOLD_FOR_CHOKEPOINT',
+      finished: false, finishTick: null, rank: i + 1, prevRank: i + 1,
+      bubbleText: '', bubbleUntil: 0, bubbleKind: 'brain', thinkingLlm: false,
+      nextBrainTick: 90 + i * 35,
+    };
+    const initIntent = decideLocalPersonaIntent(k);
+    k.style = initIntent.driving_style;
+    k.itemPolicy = initIntent.item_policy;
+    return k;
+  });
+
+  if (humanMode) focusIdx = 0;
+  document.getElementById('stormBanner').classList.remove('show');
+  document.getElementById('raceState').textContent = `8车并排飙车中 (${teamMode})`;
+  document.getElementById('raceState').style.color = '#34d399';
+  document.getElementById('chatBox').innerHTML = '';
+  addLog('系统裁判', 'ALPHA', 'brain', '8车按不同性格+基因初始化独立驾驶流派！点右上角可接入同一个真实LLM验证千人千面。', '🏁 基准启动');
+}
+
+function rollItem(k) {
+  const r = Math.random() * k.luck;
+  if (k.rank <= 2) return r > 0.68 ? 'PHASE_SHIELD' : (r > 0.35 ? 'EMP_WEB' : 'NITRO_SURGE');
+  if (r > 0.86) return 'OVERLOAD_SEEKER';
+  if (r > 0.56) return 'QUANTUM_MAGNET';
+  if (r > 0.32) return 'NITRO_SURGE';
+  if (r > 0.15) return 'EMP_WEB';
+  return 'PHASE_SHIELD';
+}
+
+function useItem(k) {
+  const it = k.item;
+  if (!it) return;
+  k.item = null;
+  if (it === 'NITRO_SURGE' || it === 'QUANTUM_MAGNET') { k.boost = Math.max(k.boost, 115); return; }
+  if (it === 'PHASE_SHIELD') { k.shield = Math.max(k.shield, 260); return; }
+
+  const rivals = karts.filter(x => x.teamId !== k.teamId && !x.finished);
+  if (!rivals.length) return;
+  // 按道具策略选目标：HOLD_FOR_RIVAL 优先炸宿敌，否则炸排最前的对手！
+  let target = rivals.sort((a, b) => a.rank - b.rank)[0];
+  if (k.itemPolicy === 'HOLD_FOR_RIVAL' && k.targetRival) {
+    const found = rivals.find(r => r.codename === k.targetRival);
+    if (found) target = found;
+  }
+
+  if (target.shield > 0) {
+    target.shield = 0;
+    target.bubbleText = `相位护盾白嫖挡下 ${k.codename}！`; target.bubbleUntil = tick + 150; target.bubbleKind = 'team';
+    addLog(target.codename, target.teamId, 'team', `相位护盾完美挡下 ${k.codename} 的${ITEMS[it].name}！`, '🛡 护盾反嘲');
+  } else {
+    target.stun = Math.max(target.stun, it === 'OVERLOAD_SEEKER' ? 78 : 55);
+    target.tilt = Math.min(100, target.tilt + 32);
+    target.grudges[k.codename] = (target.grudges[k.codename] || 0) + 1;
+    const cnt = target.grudges[k.codename];
+    addLog(k.codename, k.teamId, 'attack', `[${STYLE_LABELS[k.style]}] 用${ITEMS[it].name}精准命中 ${target.codename}！`, '💥 道具命中');
+    addLog(target.codename, target.teamId, 'reply', `${k.codename} 你都炸我第 ${cnt} 次了！给我等着！`, '🤬 记仇红温');
+    // 挨炸后触发受害者大脑重新评估（低心态角色会立刻切入 RIVAL_RAMMER 路怒追撞模式！）
+    requestAsyncBrainUpdate(target, '挨炸记仇', k.codename);
+  }
+}
+
+function stepOneTick() {
+  if (finished) return;
+  tick++;
+  const maxLap = Math.max(...karts.map(k => Math.floor(Math.max(0, k.dist)) + 1));
+  const stormActive = maxLap === 2;
+  document.getElementById('stormBanner').classList.toggle('show', stormActive);
+
+  for (const k of karts) {
+    if (k.finished) continue;
+    k.prevRank = k.rank;
+    const sNorm = ((k.dist % 1) + 1) % 1;
+    const sec = SECTORS.find(x => sNorm >= x.startS && sNorm < x.endS) || SECTORS[0];
+
+    // 定时异步刷新 AI 战术大脑（错峰触发，8辆车各想各的，绝不阻塞 60Hz！）
+    if (!k.isHuman && tick >= k.nextBrainTick) {
+      k.nextBrainTick = tick + 420 + Math.floor(Math.random() * 180);
+      requestAsyncBrainUpdate(k, '定时战术评估');
+    }
+
+    let throttle = 1, steer = 0, drift = false, fire = false;
+    if (tick < k.launchDelay && !k.isHuman) {
+      throttle = 0.25; // 起步反应差异
+    }
+
+    if (k.isHuman) {
+      throttle = (keys['KeyW'] || keys['ArrowUp']) ? 1 : ((keys['KeyS'] || keys['ArrowDown']) ? -0.8 : 0.25);
+      steer = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      drift = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      fire = Boolean(keys['Space']);
+    } else {
+      // ========== 核心：6 大驾驶流派在 60Hz 物理层的肉眼级差异化执行！ ==========
+      let targetLane = sec.drift ? -0.42 : 0;
+      let avoidDist = 0.04;
+      let driftRatio = 0.72;
+
+      if (k.style === 'APEX_CUTTER') {
+        targetLane = sec.drift ? -0.80 : -0.22;
+        avoidDist = 0.030; driftRatio = 0.60;
+      } else if (k.style === 'SHORTCUT_GAMBLER') {
+        targetLane = (sNorm > 0.66 && sNorm < 0.76) ? -0.80 : (sec.drift ? -0.78 : -0.35);
+        avoidDist = 0.024; driftRatio = 0.56;
+      } else if (k.style === 'ITEM_HUNTER') {
+        targetLane = sec.drift ? -0.35 : 0.0;
+        avoidDist = 0.038; driftRatio = 0.75;
+        if (!k.item) {
+          for (const ft of FEATURES) {
+            if (ft.kind === 'ITEM_BOX' && ft.s > sNorm && ft.s - sNorm < 0.07) { targetLane = ft.lane; break; }
+          }
+        }
+      } else if (k.style === 'RIVAL_RAMMER') {
+        avoidDist = 0.022; driftRatio = 0.78;
+        const rival = karts.find(x => x.codename === k.targetRival && !x.finished);
+        if (rival && Math.abs(rival.dist - k.dist) < 0.06) {
+          targetLane = rival.lane; // 主动往仇家车道挤过去撞！
+        }
+      } else if (k.style === 'TEAM_GUARDIAN') {
+        avoidDist = 0.050; driftRatio = 0.70;
+        const leader = karts.find(x => x.teamId === k.teamId && x.slotId !== k.slotId);
+        if (leader && Math.abs(leader.dist - k.dist) < 0.08) targetLane = leader.lane * 0.8;
+      } else { // SAFE_DRAFTER
+        targetLane = sec.drift ? -0.40 : 0.0;
+        avoidDist = 0.058; driftRatio = 0.70;
+      }
+
+      // 按流派避障灵敏度躲避油污和激光门
+      for (const ft of FEATURES) {
+        if ((ft.kind === 'OIL_SLICK' || ft.kind === 'LASER_GATE') && ft.s > sNorm && ft.s - sNorm < avoidDist) {
+          if (Math.abs(k.lane - ft.lane) < 0.30) targetLane = ft.lane > 0 ? -0.58 : 0.58;
+        }
+      }
+
+      // 低 TEC 强行切弯/赌命时的失控抖动（可能擦墙翻车！）
+      const lowTecJitter = (k.style === 'APEX_CUTTER' || k.style === 'SHORTCUT_GAMBLER') && k.stats.TEC < 50
+        ? (Math.sin(tick * 0.18 + k.rank) * 0.18) : 0;
+
+      steer = Math.max(-1, Math.min(1, (targetLane + lowTecJitter - k.lane) * 2.8));
+      drift = sec.drift && k.speed > k.maxSpeed * driftRatio;
+
+      // 按大模型下达的道具策略决定释放时机
+      if (k.item) {
+        if (k.itemPolicy === 'FIRE_IMMEDIATELY') fire = true;
+        else if (k.itemPolicy === 'HOLD_FOR_CHOKEPOINT') fire = sec.choke || k.item === 'NITRO_SURGE';
+        else if (k.itemPolicy === 'HOLD_FOR_RIVAL') fire = Boolean(k.targetRival) || k.item === 'NITRO_SURGE';
+        else if (k.itemPolicy === 'SAVE_FOR_DEFENSE') fire = k.item === 'PHASE_SHIELD' || k.rank > 4;
+      }
+    }
+
+    if (fire && k.item) useItem(k);
+    if (k.boost > 0) k.boost--;
+    if (k.shield > 0) k.shield--;
+    if (k.stun > 0) k.stun--;
+
+    if (drift && k.speed > k.maxSpeed * 0.55) {
+      k.driftCharge += 1.38 * k.driftEff;
+      if (k.driftCharge >= 100) { k.driftCharge = 0; k.boost = Math.max(k.boost, 68); }
+    } else {
+      k.driftCharge = Math.max(0, k.driftCharge - 0.5);
+    }
+
+    const wallFriction = Math.abs(k.lane) > 0.86 ? 0.82 : 1.0;
+    const cap = k.maxSpeed * (k.boost > 0 ? 1.30 : 1.0) * (k.stun > 0 ? 0.48 : 1.0) * wallFriction;
+    if (throttle > 0) k.speed = Math.min(cap, k.speed + k.accel * throttle);
+    else k.speed = Math.max(0, k.speed + k.accel * 1.4 * throttle);
+    if (k.speed > cap) k.speed = k.speed * 0.93 + cap * 0.07;
+
+    const stormPush = stormActive && sec.drift ? 0.0085 : 0;
+    k.lane = Math.max(-0.92, Math.min(0.92, k.lane + steer * 0.038 + stormPush));
+
+    const prevS = ((k.dist % 1) + 1) % 1;
+    k.dist += k.speed;
+    const curS = ((k.dist % 1) + 1) % 1;
+    const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+
+    if (lap === 3 && !finalLapAnnounced) {
+      finalLapAnnounced = true;
+      addLog(k.codename, k.teamId, 'attack', '进入最终圈！全员压箱底道具大乱斗开启！', '🏁 最终圈');
+    }
+    if (k.dist >= 3.0) { k.finished = true; k.finishTick = tick; }
+
+    for (let fIdx = 0; fIdx < FEATURES.length; fIdx++) {
+      const ft = FEATURES[fIdx];
+      if (prevS < ft.s && curS >= ft.s && Math.abs(k.lane - ft.lane) < 0.28) {
+        const fKey = `${lap}_${fIdx}`;
+        if (k.lastFeatKey !== fKey) {
+          k.lastFeatKey = fKey;
+          if (ft.kind === 'ITEM_BOX' && !k.item) k.item = rollItem(k);
+          else if (ft.kind === 'BOOST_PAD') k.boost = Math.max(k.boost, 88);
+          else if (ft.kind === 'SHORTCUT') {
+            k.boost = Math.max(k.boost, 125);
+            k.bubbleText = '🎲 赌命切量子捷径成功！'; k.bubbleUntil = tick + 150; k.bubbleKind = 'reply';
+            addLog(k.codename, k.teamId, 'reply', '贴内线切入量子捷径，瞬间甩开两个身位！', '⚡ 捷径成功');
+          } else if (ft.kind === 'OIL_SLICK' && k.shield <= 0) {
+            k.stun = Math.max(k.stun, 45);
+          } else if (ft.kind === 'LASER_GATE' && k.shield <= 0 && ((tick + ft.phase) % 240) < 120) {
+            k.stun = Math.max(k.stun, 65);
+          }
+        }
+      }
+    }
+    k.tilt = Math.max(0, k.tilt - 0.025);
+  }
+
+  // 物理车体挤撞结算（路怒症高 POW 把对手挤到护栏！）
+  for (let i = 0; i < karts.length; i++) {
+    for (let j = i + 1; j < karts.length; j++) {
+      const a = karts[i], b = karts[j];
+      if (a.finished || b.finished || a.teamId === b.teamId) continue;
+      if (Math.abs(a.dist - b.dist) < 0.0028 && Math.abs(a.lane - b.lane) < 0.14) {
+        const pushDir = a.lane < b.lane ? -1 : 1;
+        const powDiff = (a.stats.POW - b.stats.POW) / 100;
+        a.lane = Math.max(-0.92, Math.min(0.92, a.lane + pushDir * (0.04 - powDiff * 0.03)));
+        b.lane = Math.max(-0.92, Math.min(0.92, b.lane - pushDir * (0.04 + powDiff * 0.03)));
+      }
+    }
+  }
+
+  const ranked = [...karts].sort((a, b) => {
+    if (a.finished && b.finished) return a.finishTick - b.finishTick;
+    if (a.finished) return -1;
+    if (b.finished) return 1;
+    return b.dist - a.dist;
+  });
+  ranked.forEach((k, idx) => k.rank = idx + 1);
+
+  const firstFinish = karts.reduce((m, k) => k.finishTick !== null ? (m === null ? k.finishTick : Math.min(m, k.finishTick)) : m, null);
+  if (karts.every(k => k.finished) || (firstFinish !== null && tick - firstFinish >= 240)) {
+    finished = true;
+    const sc = computeTeamScores()[0];
+    document.getElementById('raceState').textContent = `完赛 · ${TEAM_PALETTES[sc.teamId].name}夺冠 (${sc.pts}分)`;
+    document.getElementById('raceState').style.color = '#fbbf24';
+  }
+}
+
+window.sendCmd = function(cmd) {
+  const myTeam = karts[0].teamId;
+  addLog(karts[0].codename, myTeam, 'team', `[队长指令] ${cmd}`, '📡 队内频道');
+  for (const m of karts) {
+    if (m.teamId !== myTeam || m.isHuman) continue;
+    requestAsyncBrainUpdate(m, `队长下令:${cmd}`);
+  }
+};
+
+function computeTeamScores() {
+  const pts = [10, 8, 6, 5, 4, 3, 2, 1];
+  const map = {};
+  karts.forEach(k => { map[k.teamId] = (map[k.teamId] || 0) + pts[k.rank - 1]; });
+  return Object.entries(map).map(([teamId, p]) => ({ teamId, pts: p })).sort((a, b) => b.pts - a.pts);
+}
+
+// =============================================================================
+// 3. 主画布与小地图渲染
+// =============================================================================
+const mainCanvas = document.getElementById('mainCanvas');
+const ctx = mainCanvas.getContext('2d');
+const miniCanvas = document.getElementById('miniCanvas');
+const mctx = miniCanvas.getContext('2d');
+
+function formatTime(sec) {
+  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+}
+
+function drawMain() {
+  const focus = karts[focusIdx] || karts[0];
+  const cam = sampleTrack(focus.dist, focus.lane);
+
+  ctx.clearRect(0, 0, 960, 575);
+  ctx.save();
+  ctx.translate(480 - cam.x, 288 - cam.y);
+
+  // 变宽赛道
+  ctx.beginPath();
+  trackSamples.forEach((p, i) => { const x = p.x + p.nx * p.halfW, y = p.y + p.ny * p.halfW; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.closePath();
+  for (let i = trackSamples.length - 1; i >= 0; i--) {
+    const p = trackSamples[i], x = p.x - p.nx * p.halfW, y = p.y - p.ny * p.halfW;
+    if (i === trackSamples.length - 1) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#151d30'; ctx.fill('evenodd');
+  ctx.strokeStyle = 'rgba(0, 210, 255, 0.42)'; ctx.lineWidth = 4; ctx.stroke();
+
+  const st0 = sampleTrack(0, -1), st1 = sampleTrack(0, 1);
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(st0.x, st0.y); ctx.lineTo(st1.x, st1.y); ctx.stroke();
+
+  for (const ft of FEATURES) {
+    const p = sampleTrack(ft.s, ft.lane);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.heading);
+    if (ft.kind === 'ITEM_BOX') { ctx.rotate(tick * 0.04); ctx.fillStyle = 'rgba(251, 191, 36, 0.9)'; ctx.fillRect(-11, -11, 22, 22); }
+    else if (ft.kind === 'BOOST_PAD') { ctx.fillStyle = 'rgba(52, 211, 153, 0.85)'; ctx.fillRect(-18, -14, 36, 28); }
+    else if (ft.kind === 'SHORTCUT') { ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.stroke(); }
+    else if (ft.kind === 'OIL_SLICK') { ctx.fillStyle = 'rgba(88, 28, 135, 0.82)'; ctx.beginPath(); ctx.ellipse(0, 0, 32, 20, 0, 0, Math.PI * 2); ctx.fill(); }
+    else if (ft.kind === 'LASER_GATE') { ctx.fillStyle = ((tick + ft.phase) % 240) < 120 ? 'rgba(239,68,68,0.88)' : 'rgba(100,116,139,0.35)'; ctx.fillRect(-7, -36, 14, 72); }
+    ctx.restore();
+  }
+
+  for (let i = 0; i < karts.length; i++) {
+    const k = karts[i];
+    const p = sampleTrack(k.dist, k.lane);
+    const col = TEAM_PALETTES[k.teamId].color;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.heading);
+    if (k.shield > 0) { ctx.strokeStyle = '#34d399'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.stroke(); }
+    if (k.boost > 0) { ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.moveTo(-16, -6); ctx.lineTo(-38, 0); ctx.lineTo(-16, 6); ctx.fill(); }
+    ctx.shadowColor = col; ctx.shadowBlur = i === focusIdx ? 24 : 10;
+    ctx.fillStyle = k.stun > 0 ? '#94a3b8' : col;
+    ctx.beginPath(); ctx.roundRect(-16, -9, 32, 18, 5); ctx.fill();
+    if (i === focusIdx) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    ctx.restore();
+
+    ctx.fillStyle = i === focusIdx ? '#fbbf24' : '#e2e8f0';
+    ctx.font = '700 11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(`#${k.rank} ${k.codename} (${STYLE_LABELS[k.style].slice(0, 2)})`, p.x, p.y - 18);
+
+    if ((k.bubbleText && tick < k.bubbleUntil) || k.thinkingLlm) {
+      const txt = k.thinkingLlm ? '🧠 大模型决策中...' : k.bubbleText.slice(0, 22);
+      ctx.font = '700 11px sans-serif';
+      const tw = Math.min(255, ctx.measureText(txt).width + 18);
+      ctx.fillStyle = k.bubbleKind === 'brain' ? 'rgba(6, 78, 59, 0.92)' : 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeStyle = k.thinkingLlm ? '#34d399' : '#fbbf24'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(p.x - tw / 2, p.y - 52, tw, 23, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, p.x, p.y - 36);
+    }
+  }
+  ctx.restore();
+}
+
+function drawMinimap() {
+  mctx.clearRect(0, 0, 188, 140);
+  const toM = (x, y) => ({ x: 96 + x * 0.033, y: 78 + y * 0.033 });
+  mctx.beginPath();
+  trackSamples.forEach((p, i) => { const mp = toM(p.x, p.y); if (i === 0) mctx.moveTo(mp.x, mp.y); else mctx.lineTo(mp.x, mp.y); });
+  mctx.closePath(); mctx.strokeStyle = 'rgba(255,255,255,0.28)'; mctx.lineWidth = 4; mctx.stroke();
+  karts.forEach((k, i) => {
+    const p = sampleTrack(k.dist, k.lane), mp = toM(p.x, p.y);
+    mctx.fillStyle = i === focusIdx ? '#fff' : TEAM_PALETTES[k.teamId].color;
+    mctx.beginPath(); mctx.arc(mp.x, mp.y, i === focusIdx ? 4.4 : 3, 0, Math.PI * 2); mctx.fill();
+  });
+}
+
+window.focusKart = function(idx) { focusIdx = idx; };
+
+function updateHud() {
+  const f = karts[focusIdx] || karts[0];
+  const pos = sampleTrack(f.dist, f.lane);
+  document.getElementById('hudFocusName').textContent = f.codename;
+  document.getElementById('hudLap').textContent = `${Math.min(3, Math.floor(Math.max(0, f.dist)) + 1)}/3`;
+  document.getElementById('hudRank').textContent = `#${f.rank}`;
+  document.getElementById('hudTime').textContent = formatTime(tick / 60);
+  document.getElementById('hudSector').textContent = `赛段 ${pos.sector.id} · ${pos.sector.name}`;
+  document.getElementById('hudStyle').textContent = STYLE_LABELS[f.style];
+  document.getElementById('hudPolicy').textContent = `道具策略: ${POLICY_LABELS[f.itemPolicy]} ｜ 集气 ${Math.round(f.driftCharge)}%`;
+
+  const scores = computeTeamScores();
+  document.getElementById('teamScores').innerHTML = scores.map(s => `
+    <div class="team-chip" style="border-color:${TEAM_PALETTES[s.teamId].color};color:${TEAM_PALETTES[s.teamId].color};">
+      ${TEAM_PALETTES[s.teamId].name}: ${s.pts}分
+    </div>
+  `).join('');
+
+  const sorted = karts.map((k, idx) => ({ k, idx })).sort((a, b) => a.k.rank - b.k.rank);
+  document.getElementById('rankList').innerHTML = sorted.map(({ k, idx }) => `
+    <div class="rank-row ${idx === focusIdx ? 'focused' : ''}" style="border-left-color:${TEAM_PALETTES[k.teamId].color};" onclick="focusKart(${idx})">
+      <strong>#${k.rank}</strong>
+      <span>${k.codename} ${k.stun > 0 ? '⚡' : ''}${k.shield > 0 ? '🛡' : ''}</span>
+      <span class="style-pill">${STYLE_LABELS[k.style]}</span>
+      <span class="item-tag">${k.item ? ITEMS[k.item].name : `${Math.min(100, Math.round((k.dist / 3) * 100))}%`}</span>
+    </div>
+  `).join('');
+}
+
+function loop() {
+  for (let i = 0; i < simSpeed; i++) stepOneTick();
+  drawMain();
+  if (tick % 4 === 0) { drawMinimap(); updateHud(); }
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Digit1') sendCmd('PROTECT_ME');
+  if (e.code === 'Digit2') sendCmd('TARGET_LEADER');
+  if (e.code === 'Digit3') sendCmd('FREE_ROAM');
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+document.getElementById('team4Btn').addEventListener('click', () => { teamMode = '4v4'; document.getElementById('team4Btn').classList.add('active'); document.getElementById('team2Btn').classList.remove('active'); initRace(); });
+document.getElementById('team2Btn').addEventListener('click', () => { teamMode = '2v2v2v2'; document.getElementById('team2Btn').classList.add('active'); document.getElementById('team4Btn').classList.remove('active'); initRace(); });
+document.getElementById('humanBtn').addEventListener('click', (e) => {
+  humanMode = !humanMode;
+  e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类亲自驾驶' : '🤖 8 AI 差异化观战';
+  initRace();
+});
+document.getElementById('speedBtn').addEventListener('click', (e) => {
+  simSpeed = simSpeed === 1 ? 2 : (simSpeed === 2 ? 4 : 1);
+  e.target.textContent = `⏩ ${simSpeed}x`;
+});
+document.getElementById('restartBtn').addEventListener('click', initRace);
+
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model) {
+    btn.classList.add('llm-on');
+    btn.textContent = `🧠 真实 LLM: ${llmCfg.model.slice(0, 12)}`;
+  } else {
+    btn.classList.remove('llm-on');
+    btn.textContent = '🧠 接入真实 LLM: 未开启';
+  }
+});
+
+initRace();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
