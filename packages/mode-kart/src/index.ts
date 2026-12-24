@@ -6,3 +6,4 @@ export * from './kart-llm-banter.js';
 export * from './ai-driver-brain.js';
 export * from './natural-driver-brain.js';
 export * from './complete-circuit-map.js';
+export * from './kart-3d-track.js';

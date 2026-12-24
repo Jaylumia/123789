@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 玄天四方台 v1.0 (古风武侠大平台 · 6大兵器 · 悬崖击落)</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: rgba(16, 20, 32, 0.88);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #f3f6fc;
+    --muted: #94a3b8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #ff4560;
+    --cyan: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: #07090f; color: var(--text); min-height: 100vh; overflow-x: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px; background: rgba(10, 13, 22, 0.94); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #fbbf24, #ef4444, #7c3aed);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .brand h1 { font-size: 15px; }
+  .brand span { font-size: 11px; color: var(--muted); display: block; }
+  .top-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 6px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); }
+  .btn.active { background: rgba(251, 191, 36, 0.22); border-color: #fbbf24; color: #fde68a; }
+  .btn.primary { background: linear-gradient(135deg, #d97706, #dc2626); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.22); border-color: #34d399; color: #6ee7b7; }
+
+  main {
+    max-width: 1500px; margin: 0 auto; padding: 14px 18px 28px;
+    display: grid; grid-template-columns: 1fr 395px; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1140px) { main { grid-template-columns: 1fr; } }
+
+  .glass {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 13px;
+  }
+  .stage-wrap {
+    position: relative; border-radius: 16px; overflow: hidden;
+    border: 1px solid rgba(251, 191, 36, 0.28); background: #050810;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.68);
+  }
+  canvas#arenaCanvas { width: 100%; height: 590px; display: block; }
+
+  .hud-top {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
+  }
+  .hud-box {
+    background: rgba(8, 11, 20, 0.88); border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 12px; padding: 8px 13px; font-size: 12px; backdrop-filter: blur(8px);
+  }
+  .hud-box strong { font-size: 15.5px; color: var(--gold); margin: 0 3px; }
+  .sub-pill { display: inline-block; margin-top: 3px; font-size: 11px; color: var(--cyan); font-weight: 700; }
+
+  .weapon-bar {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    display: flex; gap: 6px; background: rgba(8, 11, 20, 0.88);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 6px 8px;
+  }
+  .wp-chip {
+    padding: 5px 9px; border-radius: 8px; font-size: 11px; font-weight: 700;
+    background: rgba(255,255,255,0.05); border: 1px solid transparent; cursor: pointer; color: #cbd5e1;
+  }
+  .wp-chip.active { background: rgba(251, 191, 36, 0.22); border-color: #fbbf24; color: #fff; }
+
+  .controls-bar {
+    margin-top: 10px; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--muted);
+  }
+  .kbd {
+    display: inline-block; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; font-weight: 700; font-size: 11px; margin: 0 2px;
+  }
+
+  .side-col { display: flex; flex-direction: column; gap: 12px; }
+  .roster-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .roster-row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
+    padding: 6px 9px; border-radius: 9px; background: rgba(255,255,255,0.035);
+    border-left: 4px solid #38bdf8; font-size: 11.5px; cursor: pointer;
+  }
+  .roster-row.dead { opacity: 0.45; }
+  .roster-row.focused { background: rgba(251, 191, 36, 0.14); }
+  .hp-mini { width: 64px; height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; }
+  .hp-mini-fill { height: 100%; background: #34d399; }
+
+  .chat-box {
+    height: 285px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    margin-top: 8px; padding-right: 4px;
+  }
+  .chat-msg {
+    padding: 7px 10px; border-radius: 10px; font-size: 12px; line-height: 1.4;
+    background: rgba(255,255,255,0.04); border-left: 3px solid var(--gold);
+  }
+  .chat-msg.ko { border-left-color: #ff4560; background: rgba(255, 69, 96, 0.12); }
+  .chat-head { font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 2px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 470px; }
+  .field { margin-bottom: 11px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; background: rgba(6, 9, 16, 0.9); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 9px; padding: 8px 10px; font-size: 12.5px; outline: none;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">侠</div>
+    <div>
+      <h1>玄天四方台 v1.0 · 古风武侠大平台乱斗</h1>
+      <span>6大兵器切换(剑/匕/枪/刀/锤/镖) · 三段连击/破防/60%小绝/100%必杀 · 悬崖击落(Ring-Out) · 酒坛回血</span>
+    </div>
+  </div>
+  <div class="top-controls">
+    <button class="btn active" id="modeFfaBtn">⚔ 6人江湖混战</button>
+    <button class="btn" id="modeTeamBtn">🛡 3v3 阵营死斗</button>
+    <button class="btn active" id="humanBtn">🎮 人类手操参战</button>
+    <button class="btn" id="llmBtn">🧠 接入真实 LLM: 未开启</button>
+    <button class="btn primary" id="restartBtn">▶ 重新论剑</button>
+  </div>
+</header>
+
+<main>
+  <div>
+    <div class="stage-wrap">
+      <canvas id="arenaCanvas" width="980" height="590"></canvas>
+      <div class="hud-top">
+        <div class="hud-box">
+          侠客：<strong id="hudName">你 (青衫客)</strong> ｜ 兵器 <strong id="hudWp">青冥长剑</strong>
+          <div class="sub-pill" id="hudMoveHint">连招：J三连 / K破防 / L小绝(60%怒) / O必杀(100%怒)</div>
+        </div>
+        <div class="hud-box" style="text-align:right;">
+          气血 <strong id="hudHp">1000</strong> ｜ 怒气 <strong id="hudRage">20%</strong>
+          <div class="sub-pill" id="hudBuff" style="color:var(--green);">存活：6 / 6</div>
+        </div>
+      </div>
+
+      <div class="weapon-bar" id="weaponBar"></div>
+    </div>
+
+    <div class="glass controls-bar">
+      <div>
+        操作：<span class="kbd">WASD</span>自由走位 <span class="kbd">Shift</span>轻功闪避 <span class="kbd">F</span>格挡
+        <span class="kbd">J</span>三连击 <span class="kbd">K</span>破防重击 <span class="kbd">L</span>60%小绝 <span class="kbd">O/Space</span>100%怒气必杀 <span class="kbd">1~6</span>切兵器
+      </div>
+      <div>⚠ 平台四周是万丈悬崖，重击可把对手直接轰下悬崖淘汰！</div>
+    </div>
+  </div>
+
+  <div class="side-col">
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">江湖侠客榜（点击切换跟拍）</h3>
+        <span id="matchState" style="font-size:11px;color:var(--green);font-weight:700;">激战中</span>
+      </div>
+      <div class="roster-list" id="rosterList"></div>
+    </div>
+
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">江湖传音（MBTI 自然侠客对话）</h3>
+        <span id="chatCount" style="font-size:11px;color:var(--gold);font-weight:700;">0 条</span>
+      </div>
+      <div class="chat-box" id="chatBox"></div>
+    </div>
+  </div>
+</main>
+
+<div class="modal-bg" id="llmModal">
+  <div class="glass modal-card">
+    <h3 style="font-size:15px;margin-bottom:6px;">🧠 接入真实大模型（武侠江湖自然对白）</h3>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">
+      填入 OpenAI 兼容接口后，各位 AI 侠客会在破防、抢酒坛、把人轰下悬崖时，按各自 MBTI 性格自然说出武侠风对白（拥有沉默权，绝不卡顿）。
+    </p>
+    <div class="field"><label>Base URL</label><input type="text" id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key</label><input type="password" id="llmKey" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input type="text" id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// =============================================================================
+// 1. 6 大兵器系统 & 玄天四方台大地图定义
+// =============================================================================
+const WEAPONS = {
+  LONG_SWORD:    { id: 'LONG_SWORD',    name: '青冥长剑', speed: 1.00, color: '#38bdf8', range: 78,  dmg: 58,  kb: 42,  proj: false, ultName: '凤鸣九霄', minorName: '青莲剑舞', gbName: '孤鹤破云' },
+  DAGGER:        { id: 'DAGGER',        name: '寒影匕首', speed: 1.18, color: '#a78bfa', range: 56,  dmg: 45,  kb: 28,  proj: false, ultName: '幽冥绝杀', minorName: '暗夜突袭', gbName: '鱼肠穿心' },
+  SPEAR:         { id: 'SPEAR',         name: '龙胆长枪', speed: 0.96, color: '#34d399', range: 112, dmg: 64,  kb: 55,  proj: false, ultName: '伏龙翔天', minorName: '狂龙穿心', gbName: '破甲钻心' },
+  HEAVY_BLADE:   { id: 'HEAVY_BLADE',   name: '斩岳重刀', speed: 0.90, color: '#ff4560', range: 92,  dmg: 78,  kb: 68,  proj: false, ultName: '血风乱舞', minorName: '惊雷旋斩', gbName: '单刀劈马' },
+  WAR_HAMMER:    { id: 'WAR_HAMMER',    name: '震天巨锤', speed: 0.84, color: '#fbbf24', range: 82,  dmg: 92,  kb: 98,  proj: false, ultName: '天崩地裂', minorName: '焚雷震八方', gbName: '金钟震裂' },
+  THROWING_DART: { id: 'THROWING_DART', name: '玄铁飞镖', speed: 1.12, color: '#f472b6', range: 260, dmg: 42,  kb: 26,  proj: true,  ultName: '落樱漫天', minorName: '八方飞蝗', gbName: '雷神透骨锥' },
+};
+const WP_KEYS = Object.keys(WEAPONS);
+
+const PLAT = { minX: 110, maxX: 1010, minY: 95, maxY: 665 };
+const CENTER = { minX: 350, maxX: 770, minY: 220, maxY: 540 };
+const PILLARS = [
+  { x: 310, y: 195, r: 26 }, { x: 810, y: 195, r: 26 },
+  { x: 310, y: 565, r: 26 }, { x: 810, y: 565, r: 26 },
+];
+const PICKUP_DEFS = [
+  { id: 'jar_n', x: 560, y: 145, kind: 'HEAL_JAR', cd: 720 },
+  { id: 'jar_s', x: 560, y: 615, kind: 'HEAL_JAR', cd: 720 },
+  { id: 'jar_w', x: 175, y: 380, kind: 'HEAL_JAR', cd: 720 },
+  { id: 'jar_e', x: 945, y: 380, kind: 'HEAL_JAR', cd: 720 },
+  { id: 'atk',   x: 430, y: 380, kind: 'ATK_BUFF', cd: 900 },
+  { id: 'def',   x: 690, y: 380, kind: 'DEF_BUFF', cd: 900 },
+  { id: 'wp0',   x: 210, y: 160, kind: 'WEAPON', wp: 'LONG_SWORD', cd: 240 },
+  { id: 'wp1',   x: 910, y: 160, kind: 'WEAPON', wp: 'DAGGER', cd: 240 },
+  { id: 'wp2',   x: 210, y: 600, kind: 'WEAPON', wp: 'SPEAR', cd: 240 },
+  { id: 'wp3',   x: 910, y: 600, kind: 'WEAPON', wp: 'HEAVY_BLADE', cd: 240 },
+  { id: 'wp4',   x: 560, y: 270, kind: 'WEAPON', wp: 'WAR_HAMMER', cd: 240 },
+  { id: 'wp5',   x: 560, y: 490, kind: 'WEAPON', wp: 'THROWING_DART', cd: 240 },
+];
+
+let teamMode = 'ffa', humanMode = true, focusIdx = 0;
+let tick = 0, totalChats = 0, matchOver = false, shake = 0;
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const keys = {};
+let fighters = [], pickups = [], projectiles = [], slashFx = [], chatLog = [];
+
+function addChat(who, mbti, text, tag, css = '') {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  chatLog.push({ who, mbti, text, tag, css });
+  if (chatLog.length > 50) chatLog.shift();
+  const box = document.getElementById('chatBox');
+  box.innerHTML = chatLog.slice().reverse().map(m => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head"><span><b>${m.who}</b> ${m.mbti ? `(${m.mbti})` : ''}</span><span>${m.tag}</span></div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+}
+
+async function speakWuxia(f, eventDesc, targetName = '') {
+  if (f.isHuman || tick - f.lastTalk < 180) return;
+  const isE = f.mbti[0] === 'E';
+  if (!isE && Math.random() < 0.45 && !eventDesc.includes('悬崖')) return;
+  f.lastTalk = tick;
+
+  const useLlm = Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model);
+  if (useLlm) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1400);
+    try {
+      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+        body: JSON.stringify({
+          model: llmCfg.model, temperature: 0.88, max_tokens: 80, response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: `你是古风武侠擂台侠客「${f.name}」(${f.mbti})，手持${WEAPONS[f.weapon].name}。像真人玩家开黑一样带点武侠味自然说话，拥有沉默权：不想说返回{"speak":false}，想说返回{"speak":true,"text":"<=24字中文"}。` },
+            { role: 'user', content: `事件:${eventDesc} 对象:${targetName||'无'} 气血:${Math.round(f.hp)}/1000 怒气:${Math.round(f.rage)}%` },
+          ],
+        }),
+        signal: ctrl.signal,
+      });
+      if (resp.ok) {
+        const d = await resp.json();
+        const p = JSON.parse(d.choices?.[0]?.message?.content || '{}');
+        if (p.speak && p.text) {
+          const txt = String(p.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 28);
+          f.bubble = txt; f.bubbleUntil = tick + 170;
+          addChat(f.name, f.mbti, txt, `🧠LLM · ${eventDesc}`, eventDesc.includes('悬崖') ? 'ko' : '');
+        }
+        return;
+      }
+    } catch {} finally { clearTimeout(timer); }
+  }
+
+  let line = '';
+  if (eventDesc.includes('悬崖')) line = isE ? `哈哈，${targetName} 你怎么自己飞下玄天台了！` : `${targetName}，站位太靠崖边了。`;
+  else if (eventDesc.includes('必杀')) line = `接我一招「${WEAPONS[f.weapon].ultName}」！`;
+  else if (eventDesc.includes('破防')) line = isE ? `龟缩格挡？吃我${WEAPONS[f.weapon].gbName}！` : `破防了。`;
+  else if (eventDesc.includes('酒坛')) line = `好酒！气血回满，继续再战！`;
+  else line = isE ? `换把${WEAPONS[f.weapon].name}试试手感！` : `兵器顺手。`;
+  f.bubble = line; f.bubbleUntil = tick + 160;
+  addChat(f.name, f.mbti, line, eventDesc, eventDesc.includes('悬崖') ? 'ko' : '');
+}
+
+function initMatch() {
+  tick = 0; totalChats = 0; matchOver = false; shake = 0;
+  projectiles = []; slashFx = []; chatLog = [];
+  pickups = PICKUP_DEFS.map(p => ({ ...p, readyAt: 0 }));
+
+  const defs = [
+    { name: humanMode ? '你 (青衫客)' : '叶孤舟', mbti: 'INTP', wp: 'LONG_SWORD',    x: 280, y: 270, team: 'A', col: '#38bdf8' },
+    { name: '冷霜',   mbti: 'ISTP', wp: 'DAGGER',        x: 840, y: 270, team: 'B', col: '#a78bfa' },
+    { name: '赵云澜', mbti: 'ENTJ', wp: 'SPEAR',         x: 280, y: 490, team: 'A', col: '#34d399' },
+    { name: '狂刀客', mbti: 'ESTP', wp: 'HEAVY_BLADE',   x: 840, y: 490, team: 'B', col: '#ff4560' },
+    { name: '铁震山', mbti: 'ISFJ', wp: 'WAR_HAMMER',    x: 560, y: 190, team: 'A', col: '#fbbf24' },
+    { name: '花无影', mbti: 'ENTP', wp: 'THROWING_DART', x: 560, y: 570, team: 'B', col: '#f472b6' },
+  ];
+
+  fighters = defs.map((d, i) => ({
+    id: `F_${i}`, name: d.name, mbti: d.mbti, isHuman: humanMode && i === 0,
+    team: teamMode === 'team' ? d.team : `SOLO_${i}`,
+    color: teamMode === 'team' ? (d.team === 'A' ? '#38bdf8' : '#ff4560') : d.col,
+    weapon: d.wp, x: d.x, y: d.y, vx: 0, vy: 0, angle: 0,
+    hp: 1000, maxHp: 1000, rage: 25, alive: true, falling: 0,
+    atkBuff: 0, defBuff: 0, blocking: false, dashCd: 0, dashTimer: 0,
+    attackTimer: 0, comboStep: 0, comboResetTick: 0, stunTimer: 0,
+    kills: 0, lastTalk: -999, bubble: '', bubbleUntil: 0, aiThinkTick: 15 + i * 7,
+  }));
+
+  if (humanMode) focusIdx = 0;
+  document.getElementById('matchState').textContent = teamMode === 'team' ? '3v3 阵营死斗' : '6人江湖混战';
+  document.getElementById('matchState').style.color = '#34d399';
+  document.getElementById('chatBox').innerHTML = '';
+  addChat('江湖裁判', '', '玄天四方台论剑开始！重击可将对手直接击落悬崖！', '⚔ 开战');
+  renderWeaponBar();
+}
+
+function renderWeaponBar() {
+  const me = fighters[focusIdx] || fighters[0];
+  document.getElementById('weaponBar').innerHTML = WP_KEYS.map((wk, idx) => `
+    <div class="wp-chip ${me.weapon === wk ? 'active' : ''}" onclick="switchMyWeapon('${wk}')">
+      ${idx + 1}. ${WEAPONS[wk].name}
+    </div>
+  `).join('');
+}
+window.switchMyWeapon = function(wk) {
+  const me = fighters[0];
+  if (me && me.isHuman && me.alive) { me.weapon = wk; renderWeaponBar(); }
+};
+
+function performAttack(f, kind) {
+  if (!f.alive || f.attackTimer > 0 || f.stunTimer > 0) return;
+  const wp = WEAPONS[f.weapon];
+  let dmg = wp.dmg, kb = wp.kb, range = wp.range, guardBreak = false, arc = 1.6, moveName = '连击';
+
+  if (kind === 'COMBO') {
+    f.comboStep = tick < f.comboResetTick ? (f.comboStep % 3) + 1 : 1;
+    f.comboResetTick = tick + 42;
+    dmg = wp.dmg * (f.comboStep === 3 ? 1.45 : (f.comboStep === 2 ? 1.15 : 1.0));
+    kb = wp.kb * (f.comboStep === 3 ? 1.55 : 0.7);
+    f.attackTimer = f.weapon === 'DAGGER' ? 12 : (f.weapon === 'WAR_HAMMER' ? 24 : 16);
+    moveName = `${f.comboStep}段连击`;
+  } else if (kind === 'GUARD_BREAK') {
+    dmg = wp.dmg * 1.55; kb = wp.kb * 1.5; guardBreak = true;
+    f.attackTimer = 24; moveName = wp.gbName;
+  } else if (kind === 'MINOR_ULT') {
+    if (f.rage < 60) return;
+    f.rage -= 60; dmg = wp.dmg * 2.2; kb = wp.kb * 1.9; range = wp.range * 1.25; arc = 3.14; guardBreak = true;
+    f.attackTimer = 26; moveName = wp.minorName; shake = 8;
+  } else if (kind === 'RAGE_ULT') {
+    if (f.rage < 100) return;
+    f.rage = 0; dmg = wp.dmg * 3.3; kb = wp.kb * 2.6; range = wp.range * 1.45; arc = 3.14; guardBreak = true;
+    f.attackTimer = 32; moveName = wp.ultName; shake = 15;
+    speakWuxia(f, `释放满气必杀 ${moveName}`);
+  }
+
+  if (f.atkBuff > 0) dmg *= 1.35;
+
+  // 远程暗器 / 剑气必杀
+  if (wp.proj || (f.weapon === 'LONG_SWORD' && kind === 'RAGE_ULT')) {
+    const count = kind === 'RAGE_ULT' ? 5 : (kind === 'MINOR_ULT' ? 8 : 1);
+    for (let i = 0; i < count; i++) {
+      const spread = count === 1 ? 0 : (kind === 'MINOR_ULT' ? (i * Math.PI * 2) / count : (i - 2) * 0.18);
+      const ang = f.angle + spread;
+      projectiles.push({
+        owner: f, x: f.x + Math.cos(ang) * 20, y: f.y + Math.sin(ang) * 20,
+        vx: Math.cos(ang) * 11, vy: Math.sin(ang) * 11,
+        dmg: dmg / (count > 1 ? 1.8 : 1), kb, guardBreak, color: wp.color, life: 32,
+      });
+    }
+    return;
+  }
+
+  // 近战扇形挥砍特效与判定
+  slashFx.push({ x: f.x, y: f.y, angle: f.angle, range, arc, color: guardBreak ? '#fbbf24' : wp.color, life: 12 });
+  f.vx += Math.cos(f.angle) * 3.8; f.vy += Math.sin(f.angle) * 3.8;
+
+  for (const opp of fighters) {
+    if (!opp.alive || opp.id === f.id || opp.team === f.team) continue;
+    const dx = opp.x - f.x, dy = opp.y - f.y, dist = Math.hypot(dx, dy);
+    if (dist > range + 16) continue;
+    let diff = Math.atan2(dy, dx) - f.angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) <= arc * 0.65 || arc >= 3.0) {
+      applyDamage(f, opp, dmg, kb, dx / (dist || 1), dy / (dist || 1), guardBreak, moveName);
+    }
+  }
+}
+
+function applyDamage(atk, vic, dmg, kb, nx, ny, guardBreak, moveName) {
+  if (vic.dashTimer > 0) return; // 轻功闪避无敌帧
+  if (vic.blocking && !guardBreak) {
+    vic.hp = Math.max(1, vic.hp - dmg * 0.18);
+    vic.vx += nx * kb * 0.08; vic.vy += ny * kb * 0.08;
+    atk.rage = Math.min(100, atk.rage + 6);
+    return;
+  }
+  if (vic.blocking && guardBreak) speakWuxia(atk, '破防命中', vic.name);
+  const finalDmg = vic.defBuff > 0 ? dmg * 0.65 : dmg;
+  vic.hp = Math.max(0, vic.hp - finalDmg);
+  vic.vx += nx * (kb * 0.17);
+  vic.vy += ny * (kb * 0.17);
+  vic.stunTimer = 14;
+  atk.rage = Math.min(100, atk.rage + 13);
+  vic.rage = Math.min(100, vic.rage + 10);
+  vic.lastHitBy = atk;
+
+  if (vic.hp <= 0) {
+    vic.alive = false;
+    atk.kills++;
+    addChat('江湖战报', '', `${atk.name} 以「${moveName}」击倒了 ${vic.name}！`, '⚔ 击败', 'ko');
+  }
+}
+
+function stepAi(ai) {
+  if (tick < ai.aiThinkTick) return;
+  ai.aiThinkTick = tick + 10 + Math.floor(Math.random() * 10);
+
+  // 1. 崖边保命：离悬崖太近立刻往台心冲！
+  if (ai.x < PLAT.minX + 65 || ai.x > PLAT.maxX - 65 || ai.y < PLAT.minY + 65 || ai.y > PLAT.maxY - 65) {
+    ai.aiGoal = { x: 560, y: 380, mode: 'CENTER' };
+    return;
+  }
+  // 2. 残血找酒坛回血
+  if (ai.hp < 460) {
+    const jar = pickups.find(p => p.kind === 'HEAL_JAR' && p.readyAt <= tick);
+    if (jar) { ai.aiGoal = { x: jar.x, y: jar.y, mode: 'HEAL' }; return; }
+  }
+  // 3. 寻找最近的敌人交战
+  let best = null, bestD = 1e9;
+  for (const o of fighters) {
+    if (!o.alive || o.id === ai.id || o.team === ai.team) continue;
+    const d = Math.hypot(o.x - ai.x, o.y - ai.y);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  if (best) ai.aiGoal = { target: best, mode: 'FIGHT' };
+}
+
+let prevJ = false, prevK = false, prevL = false, prevO = false;
+function stepOneTick() {
+  if (matchOver) return;
+  tick++;
+
+  for (const f of fighters) {
+    if (!f.alive) { if (f.falling > 0) f.falling = Math.min(1, f.falling + 0.04); continue; }
+    if (f.atkBuff > 0) f.atkBuff--;
+    if (f.defBuff > 0) f.defBuff--;
+    if (f.dashCd > 0) f.dashCd--;
+    if (f.dashTimer > 0) f.dashTimer--;
+    if (f.attackTimer > 0) f.attackTimer--;
+    if (f.stunTimer > 0) f.stunTimer--;
+
+    const wp = WEAPONS[f.weapon];
+    let mx = 0, my = 0;
+    f.blocking = false;
+
+    if (f.isHuman) {
+      mx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      my = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+      f.blocking = Boolean(keys['KeyF']);
+      if ((keys['ShiftLeft'] || keys['ShiftRight']) && f.dashCd <= 0) {
+        f.dashCd = 45; f.dashTimer = 10;
+        const ang = (mx || my) ? Math.atan2(my, mx) : f.angle;
+        f.vx = Math.cos(ang) * 11; f.vy = Math.sin(ang) * 11;
+      }
+      const cJ = Boolean(keys['KeyJ']), cK = Boolean(keys['KeyK']), cL = Boolean(keys['KeyL']), cO = Boolean(keys['KeyO'] || keys['Space']);
+      if (cO && !prevO) performAttack(f, 'RAGE_ULT');
+      else if (cL && !prevL) performAttack(f, 'MINOR_ULT');
+      else if (cK && !prevK) performAttack(f, 'GUARD_BREAK');
+      else if (cJ && !prevJ) performAttack(f, 'COMBO');
+      prevJ = cJ; prevK = cK; prevL = cL; prevO = cO;
+    } else {
+      stepAi(f);
+      if (f.aiGoal && f.aiGoal.mode === 'FIGHT' && f.aiGoal.target && f.aiGoal.target.alive) {
+        const t = f.aiGoal.target;
+        const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy) || 1;
+        f.angle = Math.atan2(dy, dx);
+        if (d > wp.range * 0.85) { mx = dx / d; my = dy / d; }
+        else if (wp.proj && d < 120) { mx = -dx / d; my = -dy / d; }
+        if (d <= wp.range + 14 && f.attackTimer <= 0) {
+          if (f.rage >= 100 && Math.random() < 0.35) performAttack(f, 'RAGE_ULT');
+          else if (f.rage >= 60 && Math.random() < 0.25) performAttack(f, 'MINOR_ULT');
+          else if (t.blocking && Math.random() < 0.5) performAttack(f, 'GUARD_BREAK');
+          else performAttack(f, Math.random() < 0.22 ? 'GUARD_BREAK' : 'COMBO');
+        }
+      } else if (f.aiGoal) {
+        const dx = f.aiGoal.x - f.x, dy = f.aiGoal.y - f.y, d = Math.hypot(dx, dy) || 1;
+        mx = dx / d; my = dy / d;
+      }
+    }
+
+    if ((mx !== 0 || my !== 0) && f.stunTimer <= 0 && !f.blocking) {
+      const l = Math.hypot(mx, my);
+      const spd = 3.5 * wp.speed;
+      f.vx = f.vx * 0.65 + (mx / l) * spd * 0.35;
+      f.vy = f.vy * 0.65 + (my / l) * spd * 0.35;
+      if (f.isHuman || !f.aiGoal || f.aiGoal.mode !== 'FIGHT') f.angle = Math.atan2(my, mx);
+    } else {
+      f.vx *= 0.82; f.vy *= 0.82;
+    }
+
+    f.x += f.vx; f.y += f.vy;
+
+    // 石柱碰撞推开
+    for (const pl of PILLARS) {
+      const dx = f.x - pl.x, dy = f.y - pl.y, d = Math.hypot(dx, dy) || 1;
+      if (d < pl.r + 16) { f.x = pl.x + (dx / d) * (pl.r + 16); f.y = pl.y + (dy / d) * (pl.r + 16); }
+    }
+
+    // 悬崖坠落淘汰检测（Ring-Out!）
+    if (f.x < PLAT.minX || f.x > PLAT.maxX || f.y < PLAT.minY || f.y > PLAT.maxY) {
+      f.alive = false; f.falling = 0.05;
+      const killer = f.lastHitBy;
+      if (killer) {
+        killer.kills++;
+        speakWuxia(killer, '轰下悬崖淘汰', f.name);
+        addChat('玄天悬崖', '', `${killer.name} 一记重击将 ${f.name} 轰落万丈悬崖！`, '💀 Ring-Out', 'ko');
+      } else {
+        addChat('玄天悬崖', '', `${f.name} 轻功失足坠落悬崖！`, '💀 坠崖', 'ko');
+      }
+      continue;
+    }
+
+    // 拾取酒坛 / 增益符 / 兵器架
+    for (const pk of pickups) {
+      if (pk.readyAt > tick) continue;
+      if (Math.hypot(f.x - pk.x, f.y - pk.y) < 28) {
+        if (pk.kind === 'HEAL_JAR' && f.hp < f.maxHp) {
+          pk.readyAt = tick + pk.cd;
+          f.hp = Math.min(f.maxHp, f.hp + 240);
+          speakWuxia(f, '打破酒坛回血');
+        } else if (pk.kind === 'ATK_BUFF') {
+          pk.readyAt = tick + pk.cd; f.atkBuff = 480;
+        } else if (pk.kind === 'DEF_BUFF') {
+          pk.readyAt = tick + pk.cd; f.defBuff = 480;
+        } else if (pk.kind === 'WEAPON' && !f.isHuman && f.weapon !== pk.wp && Math.random() < 0.05) {
+          pk.readyAt = tick + pk.cd; f.weapon = pk.wp; speakWuxia(f, '切换兵器');
+        }
+      }
+    }
+  }
+
+  // 飞镖与剑气弹道更新
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i];
+    pr.x += pr.vx; pr.y += pr.vy; pr.life--;
+    let hit = false;
+    for (const o of fighters) {
+      if (!o.alive || o.id === pr.owner.id || o.team === pr.owner.team) continue;
+      if (Math.hypot(o.x - pr.x, o.y - pr.y) < 20) {
+        const l = Math.hypot(pr.vx, pr.vy) || 1;
+        applyDamage(pr.owner, o, pr.dmg, pr.kb, pr.vx / l, pr.vy / l, pr.guardBreak, '暗器/剑气');
+        hit = true; break;
+      }
+    }
+    if (hit || pr.life <= 0) projectiles.splice(i, 1);
+  }
+
+  const aliveTeams = new Set(fighters.filter(f => f.alive).map(f => f.team));
+  if (aliveTeams.size <= 1) {
+    matchOver = true;
+    const winners = fighters.filter(f => f.alive);
+    const label = winners.length ? (teamMode === 'team' ? `${winners[0].team === 'A' ? '青龙阵营' : '朱雀阵营'} 胜出！` : `${winners[0].name} 独步武林！`) : '同归于尽！';
+    document.getElementById('matchState').textContent = label;
+    document.getElementById('matchState').style.color = '#fbbf24';
+  }
+}
+
+// =============================================================================
+// 2. 玄天四方台渲染器
+// =============================================================================
+const canvas = document.getElementById('arenaCanvas');
+const ctx = canvas.getContext('2d');
+
+function drawArena() {
+  const focus = fighters[focusIdx] && fighters[focusIdx].alive ? fighters[focusIdx] : (fighters.find(f => f.alive) || fighters[0]);
+  ctx.clearRect(0, 0, 980, 590);
+  ctx.save();
+  if (shake > 0) { shake--; ctx.translate((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9); }
+  ctx.translate(490 - focus.x, 295 - focus.y);
+
+  // 万丈云海深渊背景
+  ctx.fillStyle = '#050812'; ctx.fillRect(-400, -400, 2000, 1600);
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.25)'; ctx.lineWidth = 4; ctx.setLineDash([12, 12]);
+  ctx.strokeRect(PLAT.minX - 6, PLAT.minY - 6, PLAT.maxX - PLAT.minX + 12, PLAT.maxY - PLAT.minY + 12);
+  ctx.setLineDash([]);
+
+  // 大石台底座与石砖纹理
+  ctx.fillStyle = '#1b2234';
+  ctx.fillRect(PLAT.minX, PLAT.minY, PLAT.maxX - PLAT.minX, PLAT.maxY - PLAT.minY);
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1;
+  for (let x = PLAT.minX; x <= PLAT.maxX; x += 45) { ctx.beginPath(); ctx.moveTo(x, PLAT.minY); ctx.lineTo(x, PLAT.maxY); ctx.stroke(); }
+  for (let y = PLAT.minY; y <= PLAT.maxY; y += 45) { ctx.beginPath(); ctx.moveTo(PLAT.minX, y); ctx.lineTo(PLAT.maxX, y); ctx.stroke(); }
+
+  // 中央主擂台
+  ctx.fillStyle = '#252f47';
+  ctx.fillRect(CENTER.minX, CENTER.minY, CENTER.maxX - CENTER.minX, CENTER.maxY - CENTER.minY);
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)'; ctx.lineWidth = 3;
+  ctx.strokeRect(CENTER.minX, CENTER.minY, CENTER.maxX - CENTER.minX, CENTER.maxY - CENTER.minY);
+
+  // 4 根朱红盘龙石柱
+  for (const pl of PILLARS) {
+    ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3; ctx.stroke();
+  }
+
+  // 拾取物：酒坛 / 加攻符 / 护体符 / 兵器架
+  for (const pk of pickups) {
+    if (pk.readyAt > tick) continue;
+    if (pk.kind === 'HEAL_JAR') {
+      ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(pk.x, pk.y, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '800 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('酒', pk.x, pk.y + 4);
+    } else if (pk.kind === 'ATK_BUFF' || pk.kind === 'DEF_BUFF') {
+      ctx.fillStyle = pk.kind === 'ATK_BUFF' ? '#ef4444' : '#38bdf8';
+      ctx.beginPath(); ctx.arc(pk.x, pk.y, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '800 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(pk.kind === 'ATK_BUFF' ? '攻' : '盾', pk.x, pk.y + 4);
+    } else if (pk.kind === 'WEAPON') {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)'; ctx.strokeStyle = WEAPONS[pk.wp].color; ctx.lineWidth = 2;
+      ctx.fillRect(pk.x - 16, pk.y - 10, 32, 20); ctx.strokeRect(pk.x - 16, pk.y - 10, 32, 20);
+      ctx.fillStyle = '#fff'; ctx.font = '700 10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(WEAPONS[pk.wp].name.slice(2), pk.x, pk.y + 4);
+    }
+  }
+
+  // 挥砍刀光剑影
+  for (let i = slashFx.length - 1; i >= 0; i--) {
+    const sf = slashFx[i]; sf.life--;
+    if (sf.life <= 0) { slashFx.splice(i, 1); continue; }
+    ctx.strokeStyle = sf.color; ctx.lineWidth = 6; ctx.globalAlpha = sf.life / 12;
+    ctx.beginPath(); ctx.arc(sf.x, sf.y, sf.range * 0.85, sf.angle - sf.arc / 2, sf.angle + sf.arc / 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // 暗器与剑气弹道
+  for (const pr of projectiles) {
+    ctx.fillStyle = pr.color; ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.guardBreak ? 7 : 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 6 位侠客
+  fighters.forEach((f, idx) => {
+    if (!f.alive && f.falling >= 1) return;
+    const scale = f.alive ? 1 : Math.max(0.1, 1 - f.falling);
+    ctx.save(); ctx.translate(f.x, f.y); ctx.scale(scale, scale);
+
+    if (f.blocking) {
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (f.atkBuff > 0) {
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // 角色身体与手持兵器朝向
+    ctx.fillStyle = f.stunTimer > 0 ? '#94a3b8' : f.color;
+    ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+    if (idx === focusIdx) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke(); }
+
+    const wx = Math.cos(f.angle) * 26, wy = Math.sin(f.angle) * 26;
+    ctx.strokeStyle = WEAPONS[f.weapon].color; ctx.lineWidth = f.weapon === 'WAR_HAMMER' ? 7 : 4;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(wx, wy); ctx.stroke();
+    ctx.restore();
+
+    if (f.alive) {
+      // 头顶血条 + 名字
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(f.x - 22, f.y - 28, 44, 5);
+      ctx.fillStyle = '#34d399'; ctx.fillRect(f.x - 22, f.y - 28, 44 * (f.hp / f.maxHp), 5);
+      ctx.fillStyle = '#fff'; ctx.font = '700 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`${f.name}`, f.x, f.y - 32);
+
+      if (f.bubble && tick < f.bubbleUntil) {
+        ctx.font = '700 11px sans-serif';
+        const tw = Math.min(240, ctx.measureText(f.bubble).width + 16);
+        ctx.fillStyle = 'rgba(12, 18, 30, 0.94)'; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.roundRect(f.x - tw / 2, f.y - 62, tw, 23, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillText(f.bubble.slice(0, 22), f.x, f.y - 46);
+      }
+    }
+  });
+
+  ctx.restore();
+}
+
+window.focusFighter = function(idx) { focusIdx = idx; renderWeaponBar(); };
+
+function updateHud() {
+  const f = fighters[focusIdx] || fighters[0];
+  document.getElementById('hudName').textContent = `${f.name} (${f.mbti})`;
+  document.getElementById('hudWp').textContent = WEAPONS[f.weapon].name;
+  document.getElementById('hudHp').textContent = Math.round(f.hp);
+  document.getElementById('hudRage').textContent = `${Math.round(f.rage)}%`;
+  const aliveCnt = fighters.filter(x => x.alive).length;
+  document.getElementById('hudBuff').textContent = `存活：${aliveCnt} / ${fighters.length} ｜ 击败：${f.kills}`;
+
+  document.getElementById('rosterList').innerHTML = fighters.map((x, idx) => `
+    <div class="roster-row ${!x.alive ? 'dead' : ''} ${idx === focusIdx ? 'focused' : ''}" style="border-left-color:${x.color};" onclick="focusFighter(${idx})">
+      <div><b>${x.name}</b> <span style="color:var(--muted);font-size:10px;">${x.mbti} · ${WEAPONS[x.weapon].name}</span></div>
+      <div class="hp-mini"><div class="hp-mini-fill" style="width:${(x.hp / x.maxHp) * 100}%"></div></div>
+      <span style="font-size:10.5px;color:var(--gold);">${x.alive ? `${x.kills}杀` : '淘汰'}</span>
+    </div>
+  `).join('');
+}
+
+function loop() {
+  stepOneTick();
+  drawArena();
+  if (tick % 4 === 0) updateHud();
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code.startsWith('Digit')) {
+    const n = Number(e.code.replace('Digit', '')) - 1;
+    if (n >= 0 && n < WP_KEYS.length) window.switchMyWeapon(WP_KEYS[n]);
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+document.getElementById('modeFfaBtn').addEventListener('click', () => { teamMode = 'ffa'; document.getElementById('modeFfaBtn').classList.add('active'); document.getElementById('modeTeamBtn').classList.remove('active'); initMatch(); });
+document.getElementById('modeTeamBtn').addEventListener('click', () => { teamMode = 'team'; document.getElementById('modeTeamBtn').classList.add('active'); document.getElementById('modeFfaBtn').classList.remove('active'); initMatch(); });
+document.getElementById('humanBtn').addEventListener('click', (e) => {
+  humanMode = !humanMode; e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类手操参战' : '🤖 6 AI 江湖观战'; initMatch();
+});
+document.getElementById('restartBtn').addEventListener('click', initMatch);
+
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model) { btn.classList.add('llm-on'); btn.textContent = `🧠 LLM: ${llmCfg.model.slice(0, 10)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入真实 LLM: 未开启'; }
+});
+
+initMatch();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

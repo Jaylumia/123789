@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 街机格斗场 v3.1 (已修复) (完整骨架 · 全招式动作 · 3大场景)</title>
+<style>
+  :root {
+    --bg: #05070c;
+    --panel: rgba(14, 19, 31, 0.86);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --p1: #00d2ff;
+    --p2: #ff4560;
+    --gold: #fbbf24;
+    --green: #34d399;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: #05070c; color: var(--text); min-height: 100vh; overflow-x: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px; background: rgba(8, 11, 18, 0.92); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #00d2ff, #a78bfa, #ff4560);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .brand h1 { font-size: 15px; }
+  .brand span { font-size: 11px; color: var(--muted); display: block; }
+  .top-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 6px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); }
+  .btn.active { background: rgba(0, 210, 255, 0.22); border-color: #00d2ff; color: #7be7ff; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.22); border-color: #34d399; color: #6ee7b7; }
+
+  main {
+    max-width: 1480px; margin: 0 auto; padding: 14px 18px 28px;
+    display: grid; grid-template-columns: 1fr 370px; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1120px) { main { grid-template-columns: 1fr; } }
+
+  .glass {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 13px;
+  }
+  .stage-wrap {
+    position: relative; border-radius: 16px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.18); background: #070b14;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.68);
+  }
+  canvas#fightCanvas { width: 100%; height: 540px; display: block; }
+
+  /* 经典街机顶部血条 + 气槽 + 倒计时 HUD */
+  .arcade-hud {
+    position: absolute; top: 14px; left: 16px; right: 16px;
+    display: grid; grid-template-columns: 1fr 84px 1fr; gap: 12px; align-items: start;
+    pointer-events: none;
+  }
+  .fighter-bar { display: flex; flex-direction: column; gap: 5px; }
+  .fighter-bar.p2 { align-items: flex-end; }
+  .name-row { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; }
+  .mbti-badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 5px;
+    background: rgba(167, 139, 250, 0.25); color: #e9d5ff; border: 1px solid rgba(167,139,250,0.4);
+  }
+  .hp-track {
+    width: 100%; height: 22px; background: rgba(5, 8, 15, 0.85);
+    border: 2px solid rgba(255,255,255,0.45); border-radius: 5px; overflow: hidden; position: relative;
+  }
+  .hp-trail {
+    position: absolute; top: 0; bottom: 0; background: #ef4444; transition: width 0.35s ease;
+  }
+  .hp-fill {
+    position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, #0284c7, #38bdf8);
+    transition: width 0.08s linear;
+  }
+  .p2 .hp-fill { right: 0; background: linear-gradient(270deg, #e11d48, #fb7185); }
+  .p2 .hp-trail { right: 0; }
+  .meter-track {
+    width: 72%; height: 9px; background: rgba(5, 8, 15, 0.82);
+    border: 1px solid rgba(251, 191, 36, 0.5); border-radius: 999px; overflow: hidden;
+  }
+  .meter-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #fde047); transition: width 0.1s; }
+  .p2 .meter-fill { margin-left: auto; }
+
+  .timer-box {
+    text-align: center; background: rgba(6, 10, 18, 0.88);
+    border: 2px solid var(--gold); border-radius: 12px; padding: 4px 0;
+  }
+  .timer-num { font-size: 28px; font-weight: 900; color: var(--gold); line-height: 1.05; }
+  .round-lbl { font-size: 10px; color: var(--muted); font-weight: 700; }
+
+  .controls-bar {
+    margin-top: 10px; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--muted);
+  }
+  .kbd {
+    display: inline-block; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; font-weight: 700; font-size: 11px; margin: 0 2px;
+  }
+
+  .side-col { display: flex; flex-direction: column; gap: 12px; }
+  .stage-selector { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .chat-box {
+    height: 365px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
+    margin-top: 8px; padding-right: 4px;
+  }
+  .chat-msg {
+    padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.42;
+    background: rgba(255,255,255,0.04); border-left: 3px solid var(--p1);
+  }
+  .chat-msg.p2 { border-left-color: var(--p2); background: rgba(255, 69, 96, 0.08); }
+  .chat-msg.sys { border-left-color: var(--gold); background: rgba(251, 191, 36, 0.08); }
+  .chat-head { font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 2px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 470px; }
+  .field { margin-bottom: 11px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; background: rgba(6, 9, 16, 0.9); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 9px; padding: 8px 10px; font-size: 12.5px; outline: none;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">F3</div>
+    <div>
+      <h1>Agent Arena · 街机格斗场 v3.1 (已修复)</h1>
+      <span>多关节骨骼动画 · 轻重拳脚/扫腿/升龙/投技/弹反/超必杀暗屏 · 3大动态场景 · MBTI 自然对话</span>
+    </div>
+  </div>
+  <div class="top-controls">
+    <button class="btn active" id="modeAiBtn">🤖 AI vs AI 观战</button>
+    <button class="btn" id="modeHumanBtn">🎮 人类手操 P1 vs AI</button>
+    <button class="btn" id="llmBtn">🧠 接入真实 LLM: 未开启</button>
+    <button class="btn primary" id="restartBtn">▶ 重新开打</button>
+  </div>
+</header>
+
+<main>
+  <div>
+    <div class="stage-wrap">
+      <canvas id="fightCanvas" width="960" height="540"></canvas>
+
+      <div class="arcade-hud">
+        <div class="fighter-bar p1">
+          <div class="name-row">
+            <span style="color:var(--p1);" id="p1Name">苏白</span>
+            <span class="mbti-badge" id="p1Mbti">ENTP</span>
+            <span style="font-size:11px;color:var(--muted);" id="p1Combo"></span>
+          </div>
+          <div class="hp-track">
+            <div class="hp-trail" id="p1Trail" style="width:100%"></div>
+            <div class="hp-fill" id="p1Hp" style="width:100%"></div>
+          </div>
+          <div class="meter-track"><div class="meter-fill" id="p1Meter" style="width:20%"></div></div>
+        </div>
+
+        <div class="timer-box">
+          <div class="timer-num" id="timerNum">99</div>
+          <div class="round-lbl" id="roundLbl">ROUND 1</div>
+        </div>
+
+        <div class="fighter-bar p2">
+          <div class="name-row">
+            <span style="font-size:11px;color:var(--muted);" id="p2Combo"></span>
+            <span class="mbti-badge" id="p2Mbti">INTJ</span>
+            <span style="color:var(--p2);" id="p2Name">陆沉</span>
+          </div>
+          <div class="hp-track">
+            <div class="hp-trail" id="p2Trail" style="width:100%"></div>
+            <div class="hp-fill" id="p2Hp" style="width:100%"></div>
+          </div>
+          <div class="meter-track"><div class="meter-fill" id="p2Meter" style="width:20%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass controls-bar">
+      <div>
+        人类 P1 键位：<span class="kbd">A/D</span>移动 <span class="kbd">S</span>防御 <span class="kbd">J</span>轻拳
+        <span class="kbd">K</span>重脚 <span class="kbd">L</span>扫腿 <span class="kbd">I</span>对空升龙
+        <span class="kbd">U</span>破防投技 <span class="kbd">O/Space</span>满气超必杀
+      </div>
+      <div>
+        💡 按 <span class="kbd">Shift</span> 精准弹反（Parry）
+      </div>
+    </div>
+  </div>
+
+  <div class="side-col">
+    <div class="glass">
+      <h3 style="font-size:13.5px;">切换基础场景（带视差与动态天气）</h3>
+      <div class="stage-selector">
+        <button class="btn active" data-stage="neon_rooftop">🌧 霓虹天台</button>
+        <button class="btn" data-stage="cyber_harbor">🔦 赛博港口</button>
+        <button class="btn" data-stage="crimson_ruins">🔥 烈焰废墟</button>
+      </div>
+    </div>
+
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">擂台自然对话（事件打断 + 沉默权）</h3>
+        <span id="stateBadge" style="font-size:11px;color:var(--green);font-weight:700;">FIGHT!</span>
+      </div>
+      <div class="chat-box" id="chatBox"></div>
+    </div>
+  </div>
+</main>
+
+<!-- 真实 LLM 接入弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="glass modal-card">
+    <h3 style="font-size:15px;margin-bottom:6px;">🧠 接入真实大模型（格斗自然对话）</h3>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">
+      填入 OpenAI 兼容接口后，双方 AI 格斗家会在弹反、破防、残血被逼墙角时，按各自 MBTI 与情绪状态在后台异步生成自然对话（拥有沉默权，绝不卡顿 60FPS 格斗帧）。
+    </p>
+    <div class="field"><label>Base URL</label><input type="text" id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key（仅存本页内存）</label><input type="password" id="llmKey" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input type="text" id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// =============================================================================
+// 1. 3 座街机基础场景 + 15 种多关节骨架姿势 + 完整出招帧数据
+// =============================================================================
+const STAGES = {
+  neon_rooftop: { name: '霓虹天台道场', skyTop: '#060918', skyBot: '#182042', glow: '#00d2ff', floorTop: '#1c2438', floorBot: '#0a0e18', weather: 'rain' },
+  cyber_harbor: { name: '赛博铁笼港口', skyTop: '#08101c', skyBot: '#1b2b3b', glow: '#fbbf24', floorTop: '#262b34', floorBot: '#101319', weather: 'lights' },
+  crimson_ruins:{ name: '烈焰废墟擂台', skyTop: '#1a070d', skyBot: '#4c161d', glow: '#ff4560', floorTop: '#2b1b1d', floorBot: '#120a0b', weather: 'embers' },
+};
+
+const MOVES = {
+  LIGHT_STRIKE: { start: 5, active: 5, rec: 9,  dmg: 68,  meter: 12, range: 112, hitstop: 4,  kb: 32,  unblock: false, superMove: false, label: '轻拳' },
+  HEAVY_STRIKE: { start: 11,active: 6, rec: 16, dmg: 138, meter: 18, range: 144, hitstop: 8,  kb: 78,  unblock: false, superMove: false, label: '重脚' },
+  LOW_SWEEP:    { start: 9, active: 6, rec: 15, dmg: 105, meter: 14, range: 134, hitstop: 7,  kb: 56,  unblock: false, superMove: false, label: '扫腿' },
+  ANTI_AIR:     { start: 6, active: 8, rec: 18, dmg: 145, meter: 16, range: 110, hitstop: 9,  kb: 88,  unblock: false, superMove: false, label: '升龙' },
+  THROW:        { start: 6, active: 4, rec: 18, dmg: 125, meter: 14, range: 88,  hitstop: 10, kb: 115, unblock: true,  superMove: false, label: '破防投技' },
+  OVERDRIVE_ULT:{ start: 14,active: 14,rec: 22, dmg: 285, meter: 0,  range: 178, hitstop: 14, kb: 155, unblock: false, superMove: true,  label: '超必杀·星穹连斩' },
+};
+
+const POSES = {
+  IDLE:         { lean: 0.12, hy: 0,   ht: -0.05, fs: -0.65, fe: -1.45, bs: -0.25, be: -1.65, fh: -0.35, fk: 0.45, bh: 0.35, bk: 0.25 },
+  WALK_FWD:     { lean: 0.22, hy: -3,  ht: -0.08, fs: -0.55, fe: -1.35, bs: -0.15, be: -1.55, fh: -0.62, fk: 0.55, bh: 0.48, bk: 0.35 },
+  WALK_BACK:    { lean: -0.05,hy: -2,  ht: 0.05,  fs: -0.75, fe: -1.55, bs: -0.35, be: -1.65, fh: -0.22, fk: 0.35, bh: 0.55, bk: 0.42 },
+  LIGHT_STRIKE: { lean: 0.28, hy: 2,   ht: -0.10, fs: -1.52, fe: -0.06, bs: 0.45,  be: -1.65, fh: -0.55, fk: 0.50, bh: 0.45, bk: 0.25 },
+  HEAVY_STRIKE: { lean: -0.22,hy: -6,  ht: 0.12,  fs: 0.45,  fe: -1.10, bs: -0.65, be: -1.20, fh: -1.68, fk: 0.08, bh: 0.30, bk: 0.20 },
+  LOW_SWEEP:    { lean: -0.45,hy: 28,  ht: 0.22,  fs: 0.65,  fe: -0.25, bs: -0.55, be: -0.95, fh: -1.35, fk: 0.05, bh: 0.95, bk: 1.35 },
+  ANTI_AIR:     { lean: -0.18,hy: -38, ht: -0.35, fs: -2.65, fe: -0.12, bs: 0.55,  be: -1.25, fh: -1.10, fk: 1.45, bh: 0.25, bk: 0.15 },
+  THROW:        { lean: 0.38, hy: 6,   ht: -0.15, fs: -1.35, fe: -0.45, bs: -1.15, be: -0.55, fh: -0.65, fk: 0.65, bh: 0.55, bk: 0.35 },
+  GUARD:        { lean: -0.10,hy: 8,   ht: 0.08,  fs: -0.95, fe: -1.95, bs: -0.85, be: -1.85, fh: -0.45, fk: 0.68, bh: 0.48, bk: 0.45 },
+  PARRY:        { lean: 0.18, hy: 2,   ht: -0.05, fs: -1.75, fe: -0.35, bs: 0.35,  be: -1.45, fh: -0.52, fk: 0.55, bh: 0.45, bk: 0.28 },
+  HITSTUN:      { lean: -0.42,hy: 5,   ht: -0.38, fs: -0.25, fe: -0.45, bs: 0.45,  be: -0.35, fh: -0.15, fk: 0.35, bh: 0.55, bk: 0.45 },
+  OVERDRIVE_ULT:{ lean: 0.42, hy: -10, ht: -0.18, fs: -1.60, fe: -0.05, bs: -1.45, be: -0.15, fh: -0.92, fk: 0.85, bh: 0.78, bk: 0.30 },
+  KO:           { lean: -1.45,hy: 54,  ht: -0.20, fs: -0.85, fe: -0.20, bs: 0.65,  be: -0.25, fh: -0.25, fk: 0.25, bh: 0.15, bk: 0.35 },
+  VICTORY:      { lean: -0.08,hy: -4,  ht: -0.15, fs: -2.45, fe: -0.25, bs: 0.35,  be: -1.15, fh: -0.28, fk: 0.22, bh: 0.28, bk: 0.18 },
+};
+
+function lerpPose(a, b, t) {
+  const out = {};
+  for (const k of Object.keys(a)) out[k] = a[k] + (b[k] - a[k]) * t;
+  return out;
+}
+
+// =============================================================================
+// 2. 格斗状态机 + 打击感（顿帧/震屏/暗屏/火花）+ MBTI 自然对话
+// =============================================================================
+let currentStage = 'neon_rooftop', humanP1 = false;
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+let tick = 0, timerSec = 99, hitstop = 0, shakeTimer = 0, superFlashTimer = 0, matchOver = false;
+let sparks = [], weatherParticles = [], chatLog = [];
+const keys = {};
+let p1, p2;
+
+function createFighter(side, name, mbti, color, scarfCol, props) {
+  return {
+    side, name, mbti, color, scarfCol, props,
+    x: side === 'p1' ? 300 : 660, y: 428, vx: 0,
+    facing: side === 'p1' ? 1 : -1,
+    hp: 1000, maxHp: 1000, meter: 25,
+    state: 'IDLE', stateFrame: 0, moveHitDone: false,
+    combo: 0, tilt: 0, lastTalkTick: -999,
+    curPose: { ...POSES.IDLE },
+    bubble: '', bubbleUntil: 0,
+    aiNextDecisionTick: 25,
+  };
+}
+
+function initMatch() {
+  tick = 0; timerSec = 99; hitstop = 0; shakeTimer = 0; superFlashTimer = 0; matchOver = false;
+  sparks = []; chatLog = [];
+  p1 = createFighter('p1', humanP1 ? '你 (P1)' : '苏白', 'ENTP', '#00d2ff', '#38bdf8', { scale: 1.0, thick: 10.5, scarf: 42 });
+  p2 = createFighter('p2', '陆沉', 'INTJ', '#ff4560', '#fb7185', { scale: 1.05, thick: 12.2, scarf: 30 });
+  document.getElementById('p1Name').textContent = p1.name;
+  document.getElementById('p2Name').textContent = p2.name;
+  document.getElementById('stateBadge').textContent = 'FIGHT!';
+  document.getElementById('stateBadge').style.color = '#34d399';
+  document.getElementById('chatBox').innerHTML = '';
+
+  weatherParticles = Array.from({ length: 55 }, () => ({
+    x: Math.random() * 960, y: Math.random() * 440,
+    vy: 2 + Math.random() * 5, vx: -1.5 + Math.random() * 3, size: 1.5 + Math.random() * 2.5,
+  }));
+
+  addChat('sys', 'SYSTEM', 'ROUND 1 · 欢迎来到 ' + STAGES[currentStage].name + '！');
+  triggerDialogue(p1, '开局热身', p2.name);
+}
+
+function addChat(side, who, text, tag = '') {
+  chatLog.push({ side, who, text, tag });
+  if (chatLog.length > 40) chatLog.shift();
+  const box = document.getElementById('chatBox');
+  box.innerHTML = chatLog.slice().reverse().map(m => `
+    <div class="chat-msg ${m.side}">
+      <div class="chat-head"><span><b>${m.who}</b></span><span>${m.tag}</span></div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+}
+
+async function triggerDialogue(f, eventDesc, rivalName) {
+  if (f.side === 'p1' && humanP1) return;
+  if (tick - f.lastTalkTick < 150) return;
+  const isE = f.mbti[0] === 'E';
+  if (!isE && f.tilt < 40 && eventDesc === '开局热身' && Math.random() < 0.5) return;
+  f.lastTalkTick = tick;
+
+  const useLlm = Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model);
+  if (useLlm) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1400);
+    try {
+      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+        body: JSON.stringify({
+          model: llmCfg.model, temperature: 0.85, max_tokens: 80, response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: `你是2D格斗选手「${f.name}」(${f.mbti})。像真实玩家一样自然说话，拥有沉默权：不想说返回{"speak":false}，想说返回{"speak":true,"text":"<=22字自然中文"}。` },
+            { role: 'user', content: `场景:${STAGES[currentStage].name} HP:${f.hp}/1000 气槽:${Math.round(f.meter)}% 事件:${eventDesc} 对手:${rivalName}` },
+          ],
+        }),
+        signal: ctrl.signal,
+      });
+      if (resp.ok) {
+        const d = await resp.json();
+        const parsed = JSON.parse(d.choices?.[0]?.message?.content || '{}');
+        if (parsed.speak && parsed.text) {
+          const txt = String(parsed.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 28);
+          f.bubble = txt; f.bubbleUntil = tick + 170;
+          addChat(f.side, `${f.name} (${f.mbti})`, txt, `🧠LLM · ${eventDesc}`);
+        }
+        return;
+      }
+    } catch {} finally { clearTimeout(timer); }
+  }
+
+  let line = '';
+  if (eventDesc === '开局热身') line = isE ? `${rivalName}，在这${STAGES[currentStage].name}热热身，别一上来就龟缩啊。` : `开始吧，让我看看你的起手习惯。`;
+  else if (eventDesc.includes('弹反')) line = isE ? `漂亮！这下精准弹反直接把你节奏断了！` : `出招太明显了。`;
+  else if (eventDesc.includes('投技')) line = isE ? `哈哈，就知道你要防御，吃我破防投技！` : `一直按防御是防不住投技的。`;
+  else if (eventDesc.includes('超必杀')) line = isE ? `满气超必杀！接好这套星穹连斩！` : `结束了。`;
+  else if (eventDesc.includes('残血')) line = isE ? `别慌，残血翻盘才最有节目效果！` : `血量见底了，必须稳住防反。`;
+  else line = isE ? `这波换血不亏，继续！` : `记下了。`;
+  f.bubble = line; f.bubbleUntil = tick + 165;
+  addChat(f.side, `${f.name} (${f.mbti})`, line, eventDesc);
+}
+
+function startMove(f, moveName) {
+  if (f.state !== 'IDLE' && f.state !== 'WALK_FWD' && f.state !== 'WALK_BACK' && f.state !== 'GUARD') return;
+  if (moveName === 'OVERDRIVE_ULT' && f.meter < 100) return;
+  if (moveName === 'OVERDRIVE_ULT') {
+    f.meter = 0;
+    superFlashTimer = 22;
+    triggerDialogue(f, '释放超必杀', f === p1 ? p2.name : p1.name);
+  }
+  f.state = moveName;
+  f.stateFrame = 0;
+  f.moveHitDone = false;
+}
+
+function spawnSparks(x, y, color, count = 14) {
+  for (let i = 0; i < count; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 2.5 + Math.random() * 6.5;
+    sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, color, life: 16 + Math.floor(Math.random() * 10) });
+  }
+}
+
+function runAiBrain(ai, opp) {
+  if (tick < ai.aiNextDecisionTick) return;
+  ai.aiNextDecisionTick = tick + 12 + Math.floor(Math.random() * 14);
+  if (ai.state !== 'IDLE' && ai.state !== 'WALK_FWD' && ai.state !== 'WALK_BACK' && ai.state !== 'GUARD') return;
+
+  const dist = Math.abs(ai.x - opp.x);
+  const oppAttacking = Boolean(MOVES[opp.state]);
+
+  if (oppAttacking && dist < 165) {
+    const r = Math.random();
+    if (r < 0.24) { ai.state = 'PARRY'; ai.stateFrame = 0; return; }
+    if (r < 0.68) { ai.state = 'GUARD'; ai.stateFrame = 0; return; }
+  }
+  if (ai.meter >= 100 && dist < 175 && Math.random() < 0.55) {
+    startMove(ai, 'OVERDRIVE_ULT'); return;
+  }
+  if (dist < 85 && opp.state === 'GUARD' && Math.random() < 0.65) {
+    startMove(ai, 'THROW'); return;
+  }
+  if (dist < 135) {
+    const pool = ['LIGHT_STRIKE', 'HEAVY_STRIKE', 'LOW_SWEEP', 'ANTI_AIR', 'THROW'];
+    startMove(ai, pool[Math.floor(Math.random() * pool.length)]);
+    return;
+  }
+  ai.state = dist > 130 ? 'WALK_FWD' : 'WALK_BACK';
+}
+
+function updateFighter(f, opp, isHuman) {
+  if (!MOVES[f.state]) f.facing = opp.x >= f.x ? 1 : -1;
+
+  if (isHuman && !matchOver) {
+    if (keys['KeyO'] || keys['Space']) startMove(f, 'OVERDRIVE_ULT');
+    else if (keys['KeyJ']) startMove(f, 'LIGHT_STRIKE');
+    else if (keys['KeyK']) startMove(f, 'HEAVY_STRIKE');
+    else if (keys['KeyL']) startMove(f, 'LOW_SWEEP');
+    else if (keys['KeyI']) startMove(f, 'ANTI_AIR');
+    else if (keys['KeyU']) startMove(f, 'THROW');
+    else if (keys['ShiftLeft'] || keys['ShiftRight']) {
+      if (f.state === 'IDLE' || f.state === 'WALK_FWD' || f.state === 'WALK_BACK') { f.state = 'PARRY'; f.stateFrame = 0; }
+    } else if (f.state === 'IDLE' || f.state === 'WALK_FWD' || f.state === 'WALK_BACK' || f.state === 'GUARD') {
+      if (keys['KeyS']) f.state = 'GUARD';
+      else if (keys['KeyD']) f.state = f.facing === 1 ? 'WALK_FWD' : 'WALK_BACK';
+      else if (keys['KeyA']) f.state = f.facing === 1 ? 'WALK_BACK' : 'WALK_FWD';
+      else f.state = 'IDLE';
+    }
+  } else if (!matchOver) {
+    runAiBrain(f, opp);
+  }
+
+  f.stateFrame++;
+
+  // 位移处理
+  if (f.state === 'WALK_FWD') f.vx = f.facing * 4.4;
+  else if (f.state === 'WALK_BACK') f.vx = -f.facing * 3.4;
+  else f.vx *= 0.80;
+
+  f.x = Math.max(85, Math.min(875, f.x + f.vx));
+
+  // 状态结束流转
+  if (f.state === 'PARRY' && f.stateFrame > 14) { f.state = 'IDLE'; f.stateFrame = 0; }
+  if (f.state === 'HITSTUN' && f.stateFrame > 18) { f.state = 'IDLE'; f.stateFrame = 0; f.combo = 0; }
+
+  const mv = MOVES[f.state];
+  if (mv) {
+    // 判定帧命中检测
+    if (!f.moveHitDone && f.stateFrame >= mv.start && f.stateFrame < mv.start + mv.active) {
+      const dist = Math.abs(f.x - opp.x);
+      if (dist <= mv.range && opp.state !== 'KO') {
+        f.moveHitDone = true;
+        const hitX = (f.x + opp.x) / 2;
+        const hitY = f.state === 'LOW_SWEEP' ? 405 : 352;
+
+        if (opp.state === 'PARRY' && !mv.unblock) {
+          // 完美弹反！
+          hitstop = 10; shakeTimer = 6;
+          opp.meter = Math.min(100, opp.meter + 25);
+          spawnSparks(hitX, hitY, '#34d399', 22);
+          triggerDialogue(opp, '完美弹反成功', f.name);
+        } else if (opp.state === 'GUARD' && !mv.unblock) {
+          // 防御格挡
+          hitstop = 5;
+          opp.hp = Math.max(1, opp.hp - Math.round(mv.dmg * 0.14));
+          opp.vx = f.facing * (mv.kb * 0.12);
+          f.meter = Math.min(100, f.meter + Math.round(mv.meter * 0.5));
+          spawnSparks(hitX, hitY, '#38bdf8', 12);
+        } else {
+          // 实打实命中！
+          hitstop = mv.hitstop;
+          shakeTimer = mv.superMove ? 18 : 8;
+          opp.hp = Math.max(0, opp.hp - mv.dmg);
+          opp.vx = f.facing * (mv.kb * 0.16);
+          opp.state = opp.hp <= 0 ? 'KO' : 'HITSTUN';
+          opp.stateFrame = 0;
+          opp.tilt = Math.min(100, opp.tilt + 18);
+          f.meter = Math.min(100, f.meter + mv.meter);
+          opp.meter = Math.min(100, opp.meter + 8);
+          f.combo++;
+          spawnSparks(hitX, hitY, mv.superMove ? '#fbbf24' : '#ff4560', mv.superMove ? 30 : 16);
+
+          if (mv.unblock) triggerDialogue(f, '破防投技命中', opp.name);
+          else if (opp.hp > 0 && opp.hp <= 280) triggerDialogue(opp, '残血反击宣言', f.name);
+
+          if (opp.hp <= 0) {
+            matchOver = true;
+            f.state = 'VICTORY'; f.stateFrame = 0;
+            document.getElementById('stateBadge').textContent = `K.O. · ${f.name} 胜出！`;
+            document.getElementById('stateBadge').style.color = '#fbbf24';
+            addChat('sys', 'K.O.', `${f.name} 以 ${mv.label} 终结比赛！`);
+          }
+        }
+      }
+    }
+    if (f.stateFrame >= mv.start + mv.active + mv.rec) {
+      f.state = 'IDLE'; f.stateFrame = 0;
+    }
+  }
+
+  // 骨架姿态平滑插值 + 待机呼吸感
+  let targetPose = { ...(POSES[f.state] || POSES.IDLE) };
+  if (f.state === 'IDLE') {
+    const breath = Math.sin(tick * 0.11 + (f.side === 'p1' ? 0 : 2)) * 3.5;
+    targetPose.hy += breath;
+    targetPose.fs += breath * 0.015;
+  } else if (f.state === 'WALK_FWD' || f.state === 'WALK_BACK') {
+    const stride = Math.sin(tick * 0.28);
+    targetPose.fh = stride * 0.65;
+    targetPose.bh = -stride * 0.65;
+  }
+  f.curPose = lerpPose(f.curPose, targetPose, 0.34);
+}
+
+// =============================================================================
+// 3. 场景视差渲染 + 多关节 2D 骨骼渲染器
+// =============================================================================
+const canvas = document.getElementById('fightCanvas');
+const ctx = canvas.getContext('2d');
+
+function drawStage() {
+  const st = STAGES[currentStage];
+  const g = ctx.createLinearGradient(0, 0, 0, 410);
+  g.addColorStop(0, st.skyTop); g.addColorStop(1, st.skyBot);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 420);
+
+  // 远景剪影建筑 / 铁笼 / 石柱
+  if (currentStage === 'neon_rooftop') {
+    ctx.fillStyle = '#0d1326';
+    [40, 140, 260, 430, 580, 720, 840].forEach((bx, idx) => {
+      const h = 150 + (idx % 3) * 55;
+      ctx.fillRect(bx, 390 - h, 85, h);
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(0,210,255,0.22)' : 'rgba(255,69,96,0.22)';
+      ctx.fillRect(bx + 12, 390 - h + 16, 60, 10);
+      ctx.fillStyle = '#0d1326';
+    });
+  } else if (currentStage === 'cyber_harbor') {
+    // 探照灯扫射
+    ctx.save();
+    for (let i = 0; i < 2; i++) {
+      const ang = Math.sin(tick * 0.02 + i * 2.2) * 0.45;
+      ctx.translate(280 + i * 400, 390); ctx.rotate(ang);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.09)';
+      ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-90, -380); ctx.lineTo(90, -380); ctx.lineTo(18, 0); ctx.fill();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    ctx.restore();
+    // 围观剪影（随节拍上下欢呼）
+    ctx.fillStyle = '#0a0f18';
+    for (let cx = 50; cx < 920; cx += 48) {
+      const hop = Math.abs(Math.sin(tick * 0.09 + cx)) * 7;
+      ctx.beginPath(); ctx.arc(cx, 366 - hop, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(cx - 12, 376 - hop, 24, 30);
+    }
+  } else {
+    // 烈焰废墟残阳 + 断柱
+    ctx.fillStyle = 'rgba(255, 69, 96, 0.28)';
+    ctx.beginPath(); ctx.arc(480, 260, 115, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#200c10';
+    [110, 290, 650, 810].forEach((px, i) => { ctx.fillRect(px, 210 + (i % 2) * 45, 42, 200); });
+  }
+
+  // 擂台透视地板
+  const fg = ctx.createLinearGradient(0, 395, 0, 540);
+  fg.addColorStop(0, st.floorTop); fg.addColorStop(1, st.floorBot);
+  ctx.fillStyle = fg; ctx.fillRect(0, 395, 960, 145);
+  ctx.strokeStyle = st.glow; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(0, 396); ctx.lineTo(960, 396); ctx.stroke();
+
+  // 天气粒子（细雨 / 火星）
+  weatherParticles.forEach(pt => {
+    if (st.weather === 'rain') {
+      pt.y += pt.vy * 1.8; pt.x -= 1.2;
+      if (pt.y > 410) { pt.y = 0; pt.x = Math.random() * 960; }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(pt.x, pt.y); ctx.lineTo(pt.x - 4, pt.y + 12); ctx.stroke();
+    } else if (st.weather === 'embers') {
+      pt.y -= pt.vy * 0.45; pt.x += Math.sin(tick * 0.04 + pt.y) * 0.8;
+      if (pt.y < 0) { pt.y = 410; pt.x = Math.random() * 960; }
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.78)';
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+}
+
+function drawLimb(x1, y1, ang1, len1, ang2, len2, thick, col1, col2) {
+  const mx = x1 - Math.sin(ang1) * len1;
+  const my = y1 + Math.cos(ang1) * len1;
+  const ex = mx - Math.sin(ang1 + ang2) * len2;
+  const ey = my + Math.cos(ang1 + ang2) * len2;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = col1; ctx.lineWidth = thick;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(mx, my); ctx.stroke();
+  ctx.strokeStyle = col2; ctx.lineWidth = thick * 0.88;
+  ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(ex, ey); ctx.stroke();
+  return { ex, ey };
+}
+
+function drawFighterSkeleton(f) {
+  const p = f.curPose;
+  const s = f.props.scale;
+  const th = f.props.thick;
+
+  // 地面投影
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath(); ctx.ellipse(f.x, 434, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(f.x, f.y + p.hy);
+  ctx.scale(f.facing * s, s);
+
+  const hipX = 0, hipY = -58;
+  const shX = hipX + Math.sin(p.lean) * 48;
+  const shY = hipY - Math.cos(p.lean) * 48;
+
+  // 飘动头带 / 围巾
+  ctx.strokeStyle = f.scarfCol; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(shX - 4, shY - 6);
+  const wave = Math.sin(tick * 0.18 + (f.side === 'p1' ? 0 : 2)) * 8;
+  ctx.quadraticCurveTo(shX - f.props.scarf * 0.6, shY - 12 + wave, shX - f.props.scarf, shY + 6 - wave);
+  ctx.stroke();
+
+  // 后腿 & 后臂（稍暗体现立体纵深）
+  drawLimb(hipX - 4, hipY, p.bh, 32, p.bk, 32, th, '#334155', '#1e293b');
+  drawLimb(shX - 5, shY + 4, p.bs, 26, p.be, 26, th * 0.85, '#475569', f.color);
+
+  // 躯干
+  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = th * 1.45; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(shX, shY); ctx.stroke();
+  ctx.strokeStyle = f.color; ctx.lineWidth = th * 0.55;
+  ctx.beginPath(); ctx.moveTo(hipX, hipY - 4); ctx.lineTo(shX, shY + 4); ctx.stroke();
+
+  // 头部 + 护目镜高光
+  const headX = shX + Math.sin(p.lean + p.headTilt) * 18;
+  const headY = shY - Math.cos(p.lean + p.headTilt) * 18;
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath(); ctx.arc(headX, headY, 13.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = f.color;
+  ctx.fillRect(headX + 2, headY - 5, 11, 5);
+
+  // 前腿 & 前臂
+  const foot = drawLimb(hipX + 4, hipY, p.fh, 33, p.fk, 33, th, '#64748b', f.color);
+  const hand = drawLimb(shX + 5, shY + 4, p.fs, 27, p.fe, 27, th * 0.9, '#cbd5e1', f.color);
+
+  // 招式光效拖尾（重击 / 升龙 / 超必杀）
+  if (f.state === 'LIGHT_STRIKE' || f.state === 'ANTI_AIR' || f.state === 'OVERDRIVE_ULT') {
+    ctx.fillStyle = f.state === 'OVERDRIVE_ULT' ? 'rgba(251,191,36,0.75)' : 'rgba(255,255,255,0.55)';
+    ctx.beginPath(); ctx.arc(hand.ex, hand.ey, f.state === 'OVERDRIVE_ULT' ? 22 : 11, 0, Math.PI * 2); ctx.fill();
+  }
+  if (f.state === 'HEAVY_STRIKE' || f.state === 'LOW_SWEEP') {
+    ctx.fillStyle = 'rgba(251,191,36,0.55)';
+    ctx.beginPath(); ctx.arc(foot.ex, foot.ey, 13, 0, Math.PI * 2); ctx.fill();
+  }
+  if (f.state === 'GUARD' || f.state === 'PARRY') {
+    ctx.strokeStyle = f.state === 'PARRY' ? '#34d399' : '#38bdf8';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(shX + 16, shY + 12, 36, -1.1, 1.1); ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // 头顶实时对话气泡
+  if (f.bubble && tick < f.bubbleUntil) {
+    ctx.font = '700 12px sans-serif';
+    const txt = f.bubble.slice(0, 24);
+    const tw = Math.min(265, ctx.measureText(txt).width + 20);
+    const bx = Math.max(12, Math.min(948 - tw, f.x - tw / 2));
+    ctx.fillStyle = 'rgba(12, 18, 32, 0.94)'; ctx.strokeStyle = f.color; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(bx, 250, tw, 28, 9); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+    ctx.fillText(txt, bx + tw / 2, 268);
+  }
+}
+
+function loop() {
+  if (superFlashTimer > 0) {
+    superFlashTimer--;
+  } else if (hitstop > 0) {
+    hitstop--;
+  } else {
+    tick++;
+    if (!matchOver && tick % 60 === 0 && timerSec > 0) {
+      timerSec--;
+      if (timerSec === 0) {
+        matchOver = true;
+        const win = p1.hp >= p2.hp ? p1 : p2;
+        document.getElementById('stateBadge').textContent = `TIME OVER · ${win.name} 胜！`;
+      }
+    }
+    updateFighter(p1, p2, humanP1);
+    updateFighter(p2, p1, false);
+    // 防穿模身体碰撞推开
+    const bodyDist = p2.x - p1.x;
+    const minBodyDist = 56;
+    if (Math.abs(bodyDist) < minBodyDist) {
+      const push = (minBodyDist - Math.abs(bodyDist)) * 0.5;
+      const dir = bodyDist >= 0 ? 1 : -1;
+      p1.x = Math.max(85, Math.min(875, p1.x - dir * push));
+      p2.x = Math.max(85, Math.min(875, p2.x + dir * push));
+    }
+  }
+
+  ctx.save();
+  if (shakeTimer > 0) {
+    shakeTimer--;
+    ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+  }
+  drawStage();
+
+  // 超必杀暗屏特写遮罩
+  if (superFlashTimer > 0) {
+    ctx.fillStyle = 'rgba(4, 6, 15, 0.72)';
+    ctx.fillRect(0, 0, 960, 540);
+    ctx.fillStyle = '#fbbf24'; ctx.font = '900 32px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('⚡ OVERDRIVE SUPER ART ⚡', 480, 195);
+  }
+
+  drawFighterSkeleton(p1);
+  drawFighterSkeleton(p2);
+
+  // 打击火花
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const sp = sparks[i];
+    sp.x += sp.vx; sp.y += sp.vy; sp.life--;
+    if (sp.life <= 0) { sparks.splice(i, 1); continue; }
+    ctx.fillStyle = sp.color;
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, 3.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+
+  // 更新 HUD
+  document.getElementById('p1Hp').style.width = `${(p1.hp / p1.maxHp) * 100}%`;
+  document.getElementById('p1Trail').style.width = `${(p1.hp / p1.maxHp) * 100}%`;
+  document.getElementById('p1Meter').style.width = `${p1.meter}%`;
+  document.getElementById('p1Combo').textContent = p1.combo >= 2 ? `${p1.combo} HITS!` : '';
+
+  document.getElementById('p2Hp').style.width = `${(p2.hp / p2.maxHp) * 100}%`;
+  document.getElementById('p2Trail').style.width = `${(p2.hp / p2.maxHp) * 100}%`;
+  document.getElementById('p2Meter').style.width = `${p2.meter}%`;
+  document.getElementById('p2Combo').textContent = p2.combo >= 2 ? `${p2.combo} HITS!` : '';
+  document.getElementById('timerNum').textContent = String(timerSec).padStart(2, '0');
+
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+document.querySelectorAll('[data-stage]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentStage = btn.getAttribute('data-stage');
+    document.querySelectorAll('[data-stage]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  });
+});
+document.getElementById('modeAiBtn').addEventListener('click', () => {
+  humanP1 = false;
+  document.getElementById('modeAiBtn').classList.add('active');
+  document.getElementById('modeHumanBtn').classList.remove('active');
+  initMatch();
+});
+document.getElementById('modeHumanBtn').addEventListener('click', () => {
+  humanP1 = true;
+  document.getElementById('modeHumanBtn').classList.add('active');
+  document.getElementById('modeAiBtn').classList.remove('active');
+  initMatch();
+});
+document.getElementById('restartBtn').addEventListener('click', initMatch);
+
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model) { btn.classList.add('llm-on'); btn.textContent = `🧠 LLM: ${llmCfg.model.slice(0, 10)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入真实 LLM: 未开启'; }
+});
+
+initMatch();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
