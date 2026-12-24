@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 极速道具赛完整大地图 v7.0 (8赛段 · 62道具箱 · 10道具双槽)</title>
+<style>
+  :root {
+    --bg: #05070c;
+    --panel: rgba(14, 19, 31, 0.86);
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: #05070c; color: var(--text); min-height: 100vh; overflow-x: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px; background: rgba(8, 11, 18, 0.92); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #00d2ff, #a78bfa, #ff4560);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .brand h1 { font-size: 15px; }
+  .brand span { font-size: 11px; color: var(--muted); display: block; }
+  .top-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 6px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); }
+  .btn.active { background: rgba(0, 210, 255, 0.22); border-color: #00d2ff; color: #7be7ff; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.22); border-color: #34d399; color: #6ee7b7; }
+
+  main {
+    max-width: 1520px; margin: 0 auto; padding: 14px 18px 28px;
+    display: grid; grid-template-columns: 1fr 420px; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1150px) { main { grid-template-columns: 1fr; } }
+
+  .glass {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 13px;
+  }
+  .stage-wrap {
+    position: relative; border-radius: 16px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.16); background: #070b14;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  canvas#mainCanvas { width: 100%; height: 590px; display: block; }
+
+  .hud-top {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
+  }
+  .hud-box {
+    background: rgba(6, 10, 18, 0.86); border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 12px; padding: 8px 13px; font-size: 12px; backdrop-filter: blur(8px);
+  }
+  .hud-box strong { font-size: 16px; color: var(--gold); margin: 0 3px; }
+  .sub-pill { display: inline-block; margin-top: 3px; font-size: 11px; color: #38bdf8; font-weight: 700; }
+
+  /* 双道具槽 HUD */
+  .dual-slots {
+    position: absolute; left: 14px; bottom: 14px; display: flex; gap: 8px; pointer-events: none;
+  }
+  .slot-card {
+    width: 116px; padding: 7px 10px; border-radius: 12px;
+    background: rgba(6, 10, 18, 0.88); border: 1px solid rgba(255,255,255,0.2);
+    text-align: center;
+  }
+  .slot-card.primary-slot { border-color: #fbbf24; box-shadow: 0 0 14px rgba(251,191,36,0.25); }
+  .slot-label { font-size: 10px; color: var(--muted); }
+  .slot-val { font-size: 13px; font-weight: 800; color: #fff; margin-top: 2px; }
+
+  .alert-banner {
+    position: absolute; top: 72px; left: 50%; transform: translateX(-50%);
+    padding: 5px 14px; border-radius: 999px;
+    background: rgba(239, 68, 68, 0.24); border: 1px solid rgba(239, 68, 68, 0.72);
+    color: #fca5a5; font-size: 11.5px; font-weight: 800; display: none; pointer-events: none;
+  }
+  .alert-banner.show { display: block; }
+
+  .minimap-wrap {
+    position: absolute; right: 14px; bottom: 14px;
+    width: 204px; height: 152px; border-radius: 12px;
+    background: rgba(5, 8, 15, 0.88); border: 1px solid rgba(255,255,255,0.16);
+    padding: 4px; pointer-events: none;
+  }
+  canvas#miniCanvas { width: 100%; height: 100%; display: block; }
+
+  .controls-bar {
+    margin-top: 10px; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--muted);
+  }
+  .kbd {
+    display: inline-block; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; font-weight: 700; font-size: 11px; margin: 0 2px;
+  }
+
+  .side-col { display: flex; flex-direction: column; gap: 12px; }
+  .team-scores { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .team-chip {
+    flex: 1; min-width: 70px; padding: 5px 8px; border-radius: 9px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    font-size: 11px; text-align: center; font-weight: 700;
+  }
+  .rank-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .rank-row {
+    display: grid; grid-template-columns: 24px 1fr auto auto; gap: 6px; align-items: center;
+    padding: 5px 9px; border-radius: 9px; background: rgba(255,255,255,0.035);
+    border-left: 4px solid #00d2ff; font-size: 11.5px; cursor: pointer;
+  }
+  .rank-row:hover { background: rgba(255,255,255,0.08); }
+  .rank-row.focused { background: rgba(0, 210, 255, 0.14); border-top: 1px solid rgba(0, 210, 255, 0.4); border-bottom: 1px solid rgba(0, 210, 255, 0.4); }
+  .mbti-tag {
+    font-size: 10px; padding: 1px 5px; border-radius: 5px;
+    background: rgba(167, 139, 250, 0.18); color: #ddd6fe; font-weight: 700;
+  }
+  .item-tag {
+    font-size: 10px; padding: 2px 6px; border-radius: 999px;
+    background: rgba(251, 191, 36, 0.16); color: var(--gold); font-weight: 700;
+  }
+
+  .cmd-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .chat-box {
+    height: 255px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    margin-top: 8px; padding-right: 4px;
+  }
+  .chat-msg {
+    padding: 7px 10px; border-radius: 10px; font-size: 12px; line-height: 1.4;
+    background: rgba(255,255,255,0.04); border-left: 3px solid var(--violet);
+  }
+  .chat-msg.event { border-left-color: #ff4560; background: rgba(255, 69, 96, 0.10); }
+  .chat-msg.ambient { border-left-color: #34d399; background: rgba(52, 211, 153, 0.08); }
+  .chat-msg.followup { border-left-color: #fbbf24; background: rgba(251, 191, 36, 0.09); }
+  .chat-msg.team { border-left-color: #00d2ff; background: rgba(0, 210, 255, 0.09); }
+  .chat-head { font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 2px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 480px; }
+  .field { margin-bottom: 11px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; background: rgba(6, 9, 16, 0.9); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 9px; padding: 8px 10px; font-size: 12.5px; outline: none;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">V7</div>
+    <div>
+      <h1>霓虹天际大环线 v7.0 · 完整街机级高难度道具赛</h1>
+      <span>8 大赛段 · 9排×6~8道具箱(单圈62个) · 10种道具双槽连招 · 实体地雷 & 天基雷暴 · MBTI自然双轨对话</span>
+    </div>
+  </div>
+  <div class="top-controls">
+    <button class="btn active" id="team4Btn">4人组队</button>
+    <button class="btn" id="team2Btn">2人组队</button>
+    <button class="btn active" id="humanBtn">🎮 人类亲自驾驶</button>
+    <button class="btn" id="speedBtn">⏩ 1x</button>
+    <button class="btn" id="llmBtn">🧠 接入真实 LLM: 未开启</button>
+    <button class="btn primary" id="restartBtn">▶ 重新8车并排发车</button>
+  </div>
+</header>
+
+<main>
+  <div>
+    <div class="stage-wrap">
+      <canvas id="mainCanvas" width="980" height="590"></canvas>
+      <div class="hud-top">
+        <div class="hud-box">
+          视角：<strong id="hudFocus">你 (队长)</strong> ｜ 圈数 <strong id="hudLap">1/3</strong> ｜ 名次 <strong id="hudRank">#1</strong> ｜ 用时 <strong id="hudTime">00:00</strong>
+          <div class="sub-pill" id="hudSector">S1 · 8车宽发车直道</div>
+        </div>
+        <div class="hud-box" style="text-align:right;">
+          流派 <strong id="hudStyle">📐 稳健算盘</strong> ｜ 集气 <strong id="hudDrift">0%</strong>
+          <div class="sub-pill" id="hudSpeed" style="color:var(--green);">时速 0 km/h</div>
+        </div>
+      </div>
+
+      <div class="alert-banner" id="alertBanner">⚡ 高空强侧风 / 电磁风暴警报！</div>
+
+      <!-- 双道具槽 HUD -->
+      <div class="dual-slots">
+        <div class="slot-card primary-slot">
+          <div class="slot-label">主道具槽 [Space]</div>
+          <div class="slot-val" id="slot0Val">空</div>
+        </div>
+        <div class="slot-card">
+          <div class="slot-label">副道具槽 [自动递补]</div>
+          <div class="slot-val" id="slot1Val">空</div>
+        </div>
+      </div>
+
+      <div class="minimap-wrap">
+        <canvas id="miniCanvas" width="196" height="144"></canvas>
+      </div>
+    </div>
+
+    <div class="glass controls-bar">
+      <div>
+        操控：<span class="kbd">W/↑</span>加速 <span class="kbd">S/↓</span>刹车 <span class="kbd">A/D</span>转向
+        <span class="kbd">Shift</span>漂移集气 <span class="kbd">Space</span>释放主槽道具 ｜ 躲避实体地雷、红灯激光门、紫黑油污与外弯砂石！
+      </div>
+      <div>
+        指挥队友：<span class="kbd">1</span>掩护 <span class="kbd">2</span>集火第1 <span class="kbd">3</span>自由
+      </div>
+    </div>
+  </div>
+
+  <div class="side-col">
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">实时排名 & MBTI 人格（点击切换跟拍）</h3>
+        <span id="raceState" style="font-size:11px;color:var(--green);font-weight:700;">8车并排发车</span>
+      </div>
+      <div class="team-scores" id="teamScores"></div>
+      <div class="rank-list" id="rankList"></div>
+    </div>
+
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:13.5px;">双轨自然语音房（事件打断 + 闲聊接梗）</h3>
+        <span id="chatCount" style="font-size:11px;color:var(--gold);font-weight:700;">0 条</span>
+      </div>
+      <div class="cmd-bar">
+        <button class="btn" onclick="sendCmd('PROTECT_ME')">1 · 掩护我</button>
+        <button class="btn" onclick="sendCmd('TARGET_LEADER')">2 · 集火第1</button>
+        <button class="btn" onclick="sendCmd('FREE_ROAM')">3 · 自由发挥</button>
+      </div>
+      <div class="chat-box" id="chatBox"></div>
+    </div>
+  </div>
+</main>
+
+<!-- 真实 LLM 接入弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="glass modal-card">
+    <h3 style="font-size:15px;margin-bottom:6px;">🧠 接入真实大模型（自然对话 + 差异化决策）</h3>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">
+      填入任意 OpenAI 兼容接口（如 DeepSeek / GPT / 本地 Ollama）。开启后，AI 车手将按各自 MBTI、钟形四轴和当前高难度赛道环境，自由决定<b>要不要说话（拥有沉默权）</b>以及如何接梗互怼，绝不阻塞 60FPS 画面。
+    </p>
+    <div class="field"><label>Base URL</label><input type="text" id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key（仅存本页内存）</label><input type="password" id="llmKey" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input type="text" id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// =============================================================================
+// 1. 完整 8 赛段高难度大地图 + 9排×6~8道具箱(单圈62个) + 10 种原创道具
+// =============================================================================
+const CTRL_PTS = [
+  { x: 0, y: 0 }, { x: 1200, y: 0 }, { x: 2250, y: -180 }, { x: 2780, y: -960 },
+  { x: 2050, y: -1680 }, { x: 1320, y: -1120 }, { x: 640, y: -1880 }, { x: -160, y: -1460 },
+  { x: -880, y: -2150 }, { x: -1950, y: -2060 }, { x: -2720, y: -1240 }, { x: -2420, y: -220 },
+  { x: -1620, y: 240 }, { x: -2280, y: 1120 }, { x: -1460, y: 1840 }, { x: -320, y: 1620 },
+  { x: 480, y: 1080 }, { x: -380, y: 420 },
+];
+const SECTORS = [
+  { id: 'S1', name: '8车宽发车直道',   startS: 0.00, endS: 0.11, drift: false, wScale: 1.00, choke: false, wind: false },
+  { id: 'S2', name: '双发卡连环急弯', startS: 0.11, endS: 0.27, drift: true,  wScale: 0.78, choke: true,  wind: false },
+  { id: 'S3', name: '立交连续 S 险弯', startS: 0.27, endS: 0.42, drift: true,  wScale: 0.70, choke: true,  wind: false },
+  { id: 'S4', name: '高空极窄风阻桥', startS: 0.42, endS: 0.56, drift: false, wScale: 0.58, choke: true,  wind: true  },
+  { id: 'S5', name: '量子飞跃捷径弯', startS: 0.56, endS: 0.69, drift: true,  wScale: 0.76, choke: false, wind: false },
+  { id: 'S6', name: '深渊回头死亡弯', startS: 0.69, endS: 0.80, drift: true,  wScale: 0.66, choke: true,  wind: false },
+  { id: 'S7', name: '超导连环加速道', startS: 0.80, endS: 0.91, drift: false, wScale: 0.88, choke: false, wind: false },
+  { id: 'S8', name: '终极冲刺减速弯', startS: 0.91, endS: 1.00, drift: true,  wScale: 0.82, choke: true,  wind: false },
+];
+const BASE_HALF_W = 176;
+
+const ITEM_ROWS = [
+  { s: 0.075, count: 8 }, { s: 0.175, count: 7 }, { s: 0.285, count: 7 },
+  { s: 0.395, count: 6 }, { s: 0.505, count: 6 }, { s: 0.615, count: 7 },
+  { s: 0.735, count: 7 }, { s: 0.845, count: 7 }, { s: 0.945, count: 7 },
+];
+
+const FEATURES = [];
+ITEM_ROWS.forEach((row, rIdx) => {
+  for (let i = 0; i < row.count; i++) {
+    const lane = -0.82 + (i * 1.64) / (row.count - 1);
+    FEATURES.push({ id: `box_${rIdx}_${i}`, s: row.s, lane, kind: 'ITEM_BOX', cooldownUntil: 0 });
+  }
+});
+[
+  { s: 0.04, lane: 0.0, kind: 'BOOST_PAD' }, { s: 0.04, lane: -0.55, kind: 'BOOST_PAD' }, { s: 0.04, lane: 0.55, kind: 'BOOST_PAD' },
+  { s: 0.59, lane: -0.76, kind: 'SHORTCUT' }, { s: 0.65, lane: 0.0, kind: 'JUMP_RAMP' },
+  { s: 0.82, lane: -0.35, kind: 'BOOST_PAD' }, { s: 0.82, lane: 0.35, kind: 'BOOST_PAD' },
+  { s: 0.88, lane: 0.0, kind: 'JUMP_RAMP' }, { s: 0.97, lane: 0.0, kind: 'BOOST_PAD' },
+  { s: 0.145, lane: -0.35, kind: 'OIL_SLICK' }, { s: 0.235, lane: 0.40, kind: 'OIL_SLICK' },
+  { s: 0.335, lane: -0.45, kind: 'LASER_GATE', phase: 0 }, { s: 0.365, lane: 0.45, kind: 'LASER_GATE', phase: 110 },
+  { s: 0.465, lane: 0.0, kind: 'LASER_GATE', phase: 45 }, { s: 0.535, lane: -0.42, kind: 'OIL_SLICK' },
+  { s: 0.715, lane: 0.52, kind: 'GRAVEL' }, { s: 0.775, lane: -0.30, kind: 'LASER_GATE', phase: 90 },
+  { s: 0.865, lane: 0.48, kind: 'OIL_SLICK' }, { s: 0.925, lane: -0.48, kind: 'GRAVEL' },
+].forEach((f, idx) => FEATURES.push({ id: `ft_${idx}`, ...f }));
+
+// 10 种全原创道具
+const ITEMS = {
+  OVERLOAD_SEEKER: { name: '🚀 追踪弹',   color: '#ff4560' },
+  ORBITAL_STRIKE:  { name: '⚡ 天基雷暴', color: '#f97316' },
+  EMP_BOMB:        { name: '💣 脉冲水雷', color: '#a78bfa' },
+  STATIC_MINE:     { name: '☢ 后置地雷', color: '#facc15' },
+  QUANTUM_MAGNET:  { name: '🧲 量子磁铁', color: '#38bdf8' },
+  PHASE_SHIELD:    { name: '🛡 相位护盾', color: '#34d399' },
+  TEAM_AEGIS:      { name: '✨ 全队圣盾', color: '#2dd4bf' },
+  NITRO_SURGE:     { name: '🔥 超频氮气', color: '#fbbf24' },
+  GLITCH_VIRUS:    { name: '👾 干扰病毒', color: '#e879f9' },
+  WARP_SLIPSTREAM: { name: '🌌 时空跃迁', color: '#818cf8' },
+};
+
+const STYLE_LABELS = {
+  APEX_CUTTER: '🔪 极限切弯', ITEM_HUNTER: '📦 道具狂魔', SAFE_DRAFTER: '📐 稳健算盘',
+  RIVAL_RAMMER: '💢 路怒追撞', SHORTCUT_GAMBLER: '🎲 捷径赌狗', TEAM_GUARDIAN: '🛡 队友护航',
+};
+const TEAM_PALETTES = {
+  ALPHA: { name: '蓝队', color: '#00d2ff' }, BETA: { name: '红队', color: '#ff4560' },
+  GAMMA: { name: '紫队', color: '#a78bfa' }, DELTA: { name: '金队', color: '#fbbf24' },
+};
+
+function cr(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+const trackSamples = [];
+let trackTotalLen = 0;
+(function buildTrack() {
+  const raw = [], n = CTRL_PTS.length, perSeg = 42;
+  for (let i = 0; i < n; i++) {
+    const p0 = CTRL_PTS[(i - 1 + n) % n], p1 = CTRL_PTS[i], p2 = CTRL_PTS[(i + 1) % n], p3 = CTRL_PTS[(i + 2) % n];
+    for (let j = 0; j < perSeg; j++) {
+      const t = j / perSeg;
+      raw.push({ x: cr(p0.x, p1.x, p2.x, p3.x, t), y: cr(p0.y, p1.y, p2.y, p3.y, t) });
+    }
+  }
+  const m = raw.length;
+  for (let i = 0; i < m; i++) {
+    const cur = raw[i], prev = raw[(i - 1 + m) % m], next = raw[(i + 1) % m];
+    if (i > 0) trackTotalLen += Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    const dx = next.x - prev.x, dy = next.y - prev.y, l = Math.hypot(dx, dy) || 1;
+    const sNorm = i / m;
+    const sec = SECTORS.find(x => sNorm >= x.startS && sNorm < x.endS) || SECTORS[0];
+    trackSamples.push({ x: cur.x, y: cur.y, tx: dx / l, ty: dy / l, nx: -dy / l, ny: dx / l, halfW: BASE_HALF_W * sec.wScale });
+  }
+  trackTotalLen += Math.hypot(raw[0].x - raw[m - 1].x, raw[0].y - raw[m - 1].y);
+})();
+
+function sampleTrack(sNorm, lane = 0) {
+  const s = ((sNorm % 1) + 1) % 1;
+  const f = s * trackSamples.length;
+  const i0 = Math.floor(f) % trackSamples.length, i1 = (i0 + 1) % trackSamples.length, frac = f - Math.floor(f);
+  const a = trackSamples[i0], b = trackSamples[i1];
+  const cx = a.x + (b.x - a.x) * frac, cy = a.y + (b.y - a.y) * frac;
+  const nx = a.nx + (b.nx - a.nx) * frac, ny = a.ny + (b.ny - a.ny) * frac;
+  const tx = a.tx + (b.tx - a.tx) * frac, ty = a.ty + (b.ty - a.ty) * frac;
+  const hw = a.halfW + (b.halfW - a.halfW) * frac;
+  const sector = SECTORS.find(sec => s >= sec.startS && s < sec.endS) || SECTORS[0];
+  return { x: cx + nx * (lane * (hw - 16)), y: cy + ny * (lane * (hw - 16)), heading: Math.atan2(ty, tx), sector, halfW: hw };
+}
+
+// =============================================================================
+// 2. 游戏状态、实体地雷、特效、双轨自然对话与 LLM 接入
+// =============================================================================
+let teamMode = '4v4', humanMode = true, simSpeed = 1, focusIdx = 0;
+let tick = 0, totalChats = 0, finished = false, finalLapAnnounced = false, lastAmbientTick = -999;
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const keys = {};
+let karts = [], chatLog = [], droppedMines = [], visualFx = [], skidMarks = [];
+
+function addChat(k, css, text, tag) {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  chatLog.push({ who: k.codename, mbti: k.mbti, teamId: k.teamId, css, text, tag });
+  if (chatLog.length > 65) chatLog.shift();
+  const box = document.getElementById('chatBox');
+  box.innerHTML = chatLog.slice().reverse().map(m => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head">
+        <span style="color:${TEAM_PALETTES[m.teamId].color};font-weight:700;">[${TEAM_PALETTES[m.teamId].name}] ${m.who} (${m.mbti})</span>
+        <span>${m.tag}</span>
+      </div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+}
+
+async function emitNaturalDialogue(k, track, triggerSummary, targetName = '', css = 'event', tag = '💬 对话') {
+  if (tick - k.lastTalkTick < (track === 'EVENT' ? 110 : 280)) return;
+  const isE = k.mbti[0] === 'E';
+  // 沉默权：I 人在非极端红温时有一定概率安静开车不回话
+  if (!isE && k.tilt < 45 && track !== 'EVENT' && Math.random() < 0.55) return;
+
+  k.lastTalkTick = tick;
+  const pos = sampleTrack(k.dist, k.lane);
+  const useLlm = Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model);
+
+  if (useLlm) {
+    k.thinking = true;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1500);
+    try {
+      const recent = chatLog.slice(-4).map(m => `${m.who}: ${m.text}`).join('\n');
+      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+        body: JSON.stringify({
+          model: llmCfg.model, temperature: 0.88, max_tokens: 90, response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: `你是真实赛车玩家「${k.codename}」，性格${k.mbti}。像真人开黑一样自然说话，禁止硬凹夸张人设。你有沉默权，不想说就返回{"speak":false}；想说就返回{"speak":true,"text":"<=24字自然中文"}。` },
+            { role: 'user', content: `环境:${pos.sector.name} 第${k.rank}名 红温:${Math.round(k.tilt)} 触发:${triggerSummary} 对象:${targetName||'无'}\n公屏:\n${recent}` },
+          ],
+        }),
+        signal: ctrl.signal,
+      });
+      if (resp.ok) {
+        const d = await resp.json();
+        const p = JSON.parse(d.choices?.[0]?.message?.content || '{}');
+        if (p.speak && p.text) {
+          const clean = String(p.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 30);
+          k.bubbleText = clean; k.bubbleUntil = tick + 185; k.bubbleKind = css;
+          addChat(k, css, clean, `${tag} · 🧠LLM`);
+          if (track !== 'FOLLOW_UP') scheduleFollowUp(k, clean);
+        }
+        return;
+      }
+    } catch {} finally { clearTimeout(timer); k.thinking = false; }
+  }
+
+  // 自然人格兜底（区分 E/I 和 T/F 与环境）
+  const isT = k.mbti[2] === 'T';
+  let line = '';
+  if (track === 'EVENT') {
+    if (triggerSummary.includes('地雷')) line = isT ? `谁在${pos.sector.name}埋的地雷？走线全毁了。` : `啊！！哪来的阴间地雷！`;
+    else if (triggerSummary.includes('天基雷暴')) line = isT ? `领跑果然会被雷暴点名，这波算你狠 ${targetName}。` : `${targetName} 你专门劈我第一名是吧！`;
+    else if (triggerSummary.includes('全队圣盾')) line = `全队相位圣盾展开！稳住节奏往前冲！`;
+    else if (triggerSummary.includes('干扰病毒')) line = `方向盘反了！${targetName} 这病毒太恶心了！`;
+    else if (triggerSummary.includes('时空跃迁')) line = `时空跃迁启动，从后面直接超车翻盘！`;
+    else line = isT ? `${targetName}，${pos.sector.name}这笔账记下了。` : `好家伙 ${targetName}，下排道具箱必炸回来！`;
+  } else if (track === 'FOLLOW_UP') {
+    line = isT ? `${targetName} 别光顾着聊，前面就是激光门了。` : `哈哈 ${targetName} 别立Flag，一会儿踩地雷我可要笑的。`;
+  } else {
+    if (pos.sector.wind) line = isE ? `高空风阻桥太窄了！大家别挤啊！` : `窄桥稳住车身，别蹭护栏。`;
+    else line = isE ? `道具排好密集啊，这局简直是烟花大会！` : `节奏不错，准备进弯漂移。`;
+  }
+  k.bubbleText = line; k.bubbleUntil = tick + 175; k.bubbleKind = css;
+  addChat(k, css, line, tag);
+  if (track !== 'FOLLOW_UP' && Math.random() < 0.45) scheduleFollowUp(k, line);
+}
+
+function scheduleFollowUp(speaker, text) {
+  setTimeout(() => {
+    if (finished) return;
+    const others = karts.filter(x => x.slotId !== speaker.slotId && !x.isHuman && tick - x.lastTalkTick > 160);
+    if (!others.length) return;
+    const resp = others.find(x => text.includes(x.codename)) || others[Math.floor(Math.random() * others.length)];
+    if (resp && (resp.mbti[0] === 'E' || Math.random() < 0.35)) {
+      emitNaturalDialogue(resp, 'FOLLOW_UP', `回应 ${speaker.codename}: ${text}`, speaker.codename, 'followup', '💬 自然接梗');
+    }
+  }, 1100);
+}
+
+function rollItemForKart(k) {
+  const r = Math.min(0.999, Math.random() * (0.85 + k.luck * 0.25));
+  if (k.rank <= 2) {
+    if (r < 0.28) return 'STATIC_MINE';
+    if (r < 0.52) return 'PHASE_SHIELD';
+    if (r < 0.70) return 'TEAM_AEGIS';
+    if (r < 0.85) return 'EMP_BOMB';
+    return 'NITRO_SURGE';
+  }
+  if (k.rank <= 5) {
+    if (r < 0.20) return 'OVERLOAD_SEEKER';
+    if (r < 0.36) return 'EMP_BOMB';
+    if (r < 0.50) return 'QUANTUM_MAGNET';
+    if (r < 0.64) return 'NITRO_SURGE';
+    if (r < 0.76) return 'GLITCH_VIRUS';
+    if (r < 0.88) return 'PHASE_SHIELD';
+    return 'ORBITAL_STRIKE';
+  }
+  if (r < 0.24) return 'WARP_SLIPSTREAM';
+  if (r < 0.48) return 'ORBITAL_STRIKE';
+  if (r < 0.68) return 'QUANTUM_MAGNET';
+  if (r < 0.84) return 'OVERLOAD_SEEKER';
+  return 'TEAM_AEGIS';
+}
+
+function initRace() {
+  tick = 0; totalChats = 0; finished = false; finalLapAnnounced = false; lastAmbientTick = -999;
+  chatLog = []; droppedMines = []; visualFx = []; skidMarks = [];
+  FEATURES.forEach(f => { if (f.kind === 'ITEM_BOX') f.cooldownUntil = 0; });
+
+  // 正常钟形分布人格 + 多样 MBTI（拒绝全员极端脸谱）
+  const defs = [
+    { name: humanMode ? '你 (队长)' : '星轨玩家', mbti: 'INTP', stats: { POW: 52, AGI: 68, VIT: 55, TEC: 72, INT: 68, LCK: 55 }, p: { agg: 12, alt: 25, risk: 15, tiltRes: 30 } },
+    { name: '林岚', mbti: 'ISFJ', stats: { POW: 55, AGI: 64, VIT: 72, TEC: 66, INT: 58, LCK: 52 }, p: { agg: -15, alt: 62, risk: -10, tiltRes: 35 } },
+    { name: '阿火', mbti: 'ESTP', stats: { POW: 70, AGI: 74, VIT: 48, TEC: 54, INT: 42, LCK: 72 }, p: { agg: 48, alt: -28, risk: 42, tiltRes: -38 } },
+    { name: '苏白', mbti: 'ENTP', stats: { POW: 45, AGI: 78, VIT: 46, TEC: 76, INT: 64, LCK: 62 }, p: { agg: 24, alt: 5, risk: 36, tiltRes: 15 } },
+    { name: '陈骁', mbti: 'ENTJ', stats: { POW: 74, AGI: 76, VIT: 58, TEC: 64, INT: 60, LCK: 48 }, p: { agg: 38, alt: 10, risk: 28, tiltRes: 22 } },
+    { name: '陆沉', mbti: 'INTJ', stats: { POW: 50, AGI: 66, VIT: 60, TEC: 78, INT: 76, LCK: 50 }, p: { agg: -10, alt: 8, risk: -18, tiltRes: 55 } },
+    { name: '小橘', mbti: 'ENFP', stats: { POW: 42, AGI: 70, VIT: 45, TEC: 58, INT: 48, LCK: 84 }, p: { agg: 18, alt: 32, risk: 45, tiltRes: -12 } },
+    { name: '顾影', mbti: 'ISTP', stats: { POW: 62, AGI: 80, VIT: 52, TEC: 82, INT: 54, LCK: 46 }, p: { agg: 22, alt: -15, risk: 20, tiltRes: 40 } },
+  ];
+
+  const teams = teamMode === '4v4'
+    ? ['ALPHA', 'ALPHA', 'ALPHA', 'ALPHA', 'BETA', 'BETA', 'BETA', 'BETA']
+    : ['ALPHA', 'ALPHA', 'BETA', 'BETA', 'GAMMA', 'GAMMA', 'DELTA', 'DELTA'];
+
+  karts = defs.map((d, i) => ({
+    slotId: `KART_${i + 1}`, codename: d.name, mbti: d.mbti, teamId: teams[i], isHuman: humanMode && i === 0,
+    stats: d.stats, persona: d.p, grudges: {}, targetRival: null,
+    maxSpeed: (3.35 + ((d.stats.AGI - 15) / 75) * 0.85) / trackTotalLen,
+    accel: (0.052 + ((d.stats.AGI - 15) / 75) * 0.032) / trackTotalLen,
+    launchDelay: Math.max(0, Math.round((85 - d.stats.TEC) * 0.35)),
+    driftEff: 0.85 + ((d.stats.TEC - 15) / 75) * 0.60,
+    luck: 0.70 + ((d.stats.LCK - 15) / 75) * 0.85,
+    dist: 0,
+    lane: -0.82 + (i * (1.64 / 7)), // 8 车一字并排发车
+    speed: 0, driftCharge: 0, boost: 0, shield: 0, stun: 0, glitchTimer: 0, invulnTimer: 0, tilt: 0,
+    slots: [], // 双道具槽：最多同时装 2 个道具！
+    style: 'SAFE_DRAFTER', finished: false, finishTick: null, rank: i + 1,
+    bubbleText: '', bubbleUntil: 0, bubbleKind: 'ambient', lastTalkTick: -999, thinking: false,
+    nextStyleTick: 80 + i * 30,
+  }));
+
+  if (humanMode) focusIdx = 0;
+  document.getElementById('alertBanner').classList.remove('show');
+  document.getElementById('raceState').textContent = `8车并排发车 (${teamMode})`;
+  document.getElementById('raceState').style.color = '#34d399';
+  document.getElementById('chatBox').innerHTML = '';
+  addChat(karts[3], 'ambient', '8车并排 + 62个道具箱满排开启！准备进弯抢第一排道具！', '🏁 发车绿灯');
+}
+
+function updateNaturalStyle(k) {
+  const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+  const leaderDist = Math.max(...karts.map(x => x.dist));
+  const gap = Math.max(0, leaderDist - k.dist);
+  let topRival = null, topG = 0;
+  for (const [nm, c] of Object.entries(k.grudges)) { if (c > topG) { topG = c; topRival = nm; } }
+  k.targetRival = topRival;
+
+  const sc = {
+    SAFE_DRAFTER: 42 + (k.stats.TEC - 50) * 0.3 - k.persona.risk * 0.25 + (k.rank === 1 ? 15 : 0),
+    APEX_CUTTER: 34 + k.persona.agg * 0.45 + (k.stats.AGI - 50) * 0.25 + (lap === 3 && gap < 0.2 ? 22 : 0),
+    ITEM_HUNTER: 32 + (k.stats.LCK - 50) * 0.45 + (k.slots.length < 2 ? 18 : -15) + (k.rank >= 6 ? 20 : 0),
+    SHORTCUT_GAMBLER: 26 + k.persona.risk * 0.5 + (lap === 3 && gap < 0.2 ? 26 : 0),
+    TEAM_GUARDIAN: 24 + k.persona.alt * 0.55,
+    RIVAL_RAMMER: topG > 0 ? (10 + (k.tilt - 40) * 0.7 + topG * 14 - k.persona.tiltRes * 0.35) : -999,
+  };
+  let best = 'SAFE_DRAFTER', bv = -1e9;
+  for (const [st, v] of Object.entries(sc)) { if (v > bv) { bv = v; best = st; } }
+  k.style = best;
+}
+
+function firePrimaryItem(k) {
+  if (k.slots.length === 0) return;
+  const it = k.slots.shift();
+  const pos = sampleTrack(k.dist, k.lane);
+
+  if (it === 'NITRO_SURGE') {
+    k.boost = Math.max(k.boost, 115);
+    visualFx.push({ kind: 'RING', x: pos.x, y: pos.y, color: '#fbbf24', r: 10, maxR: 55, life: 22 });
+    return;
+  }
+  if (it === 'WARP_SLIPSTREAM') {
+    k.boost = Math.max(k.boost, 175);
+    k.invulnTimer = Math.max(k.invulnTimer, 175);
+    visualFx.push({ kind: 'RING', x: pos.x, y: pos.y, color: '#818cf8', r: 12, maxR: 80, life: 28 });
+    emitNaturalDialogue(k, 'EVENT', '发动时空跃迁反超', '', 'event', '🌌 时空跃迁');
+    return;
+  }
+  if (it === 'PHASE_SHIELD') {
+    k.shield = Math.max(k.shield, 280);
+    return;
+  }
+  if (it === 'TEAM_AEGIS') {
+    karts.filter(m => m.teamId === k.teamId && !m.finished).forEach(m => { m.shield = Math.max(m.shield, 240); });
+    visualFx.push({ kind: 'RING', x: pos.x, y: pos.y, color: '#2dd4bf', r: 15, maxR: 110, life: 30 });
+    emitNaturalDialogue(k, 'EVENT', '开启全队圣盾', '', 'team', '✨ 全队圣盾');
+    return;
+  }
+  if (it === 'STATIC_MINE') {
+    const mineS = ((k.dist - 0.004) % 1 + 1) % 1;
+    droppedMines.push({ s: mineS, lane: k.lane, ownerSlot: k.slotId, ownerName: k.codename, teamId: k.teamId, expireTick: tick + 1200 });
+    return;
+  }
+  if (it === 'QUANTUM_MAGNET') {
+    k.boost = Math.max(k.boost, 125);
+    visualFx.push({ kind: 'RING', x: pos.x, y: pos.y, color: '#38bdf8', r: 12, maxR: 65, life: 24 });
+    return;
+  }
+
+  const rivals = karts.filter(x => x.teamId !== k.teamId && !x.finished).sort((a, b) => a.rank - b.rank);
+  if (!rivals.length) return;
+
+  if (it === 'ORBITAL_STRIKE') {
+    const leader = rivals[0];
+    const lp = sampleTrack(leader.dist, leader.lane);
+    visualFx.push({ kind: 'BEAM', x: lp.x, y: lp.y, color: '#f97316', life: 32 });
+    applyHit(k, leader, '天基雷暴', 88);
+    return;
+  }
+  if (it === 'EMP_BOMB') {
+    const targets = rivals.filter(r => Math.abs(r.dist - k.dist) < 0.08).slice(0, 2);
+    const list = targets.length ? targets : [rivals[0]];
+    list.forEach(t => {
+      const tp = sampleTrack(t.dist, t.lane);
+      visualFx.push({ kind: 'RING', x: tp.x, y: tp.y, color: '#a78bfa', r: 10, maxR: 75, life: 26 });
+      applyHit(k, t, '脉冲水雷', 65);
+    });
+    return;
+  }
+  if (it === 'GLITCH_VIRUS') {
+    const targets = rivals.filter(r => Math.abs(r.dist - k.dist) < 0.09).slice(0, 2);
+    const list = targets.length ? targets : [rivals[0]];
+    list.forEach(t => {
+      if (t.shield > 0 || t.invulnTimer > 0) { t.shield = 0; return; }
+      t.glitchTimer = Math.max(t.glitchTimer, 130);
+      t.stun = Math.max(t.stun, 35);
+      t.tilt = Math.min(100, t.tilt + 20);
+      const tp = sampleTrack(t.dist, t.lane);
+      visualFx.push({ kind: 'RING', x: tp.x, y: tp.y, color: '#e879f9', r: 10, maxR: 60, life: 24 });
+      emitNaturalDialogue(t, 'EVENT', '中了干扰病毒', k.codename, 'event', '👾 病毒干扰');
+    });
+    return;
+  }
+  // OVERLOAD_SEEKER
+  const target = (k.style === 'RIVAL_RAMMER' && k.targetRival && rivals.find(r => r.codename === k.targetRival)) || rivals[0];
+  const tp = sampleTrack(target.dist, target.lane);
+  visualFx.push({ kind: 'RING', x: tp.x, y: tp.y, color: '#ff4560', r: 10, maxR: 60, life: 24 });
+  applyHit(k, target, '过载追踪弹', 75);
+}
+
+function applyHit(attacker, victim, itemName, stunTicks) {
+  if (victim.invulnTimer > 0) return;
+  if (victim.shield > 0) {
+    victim.shield = 0;
+    victim.bubbleText = `护盾挡下 ${attacker.codename} 的${itemName}！`; victim.bubbleUntil = tick + 140; victim.bubbleKind = 'team';
+    addChat(victim, 'team', `相位护盾稳稳吃下 ${attacker.codename} 的${itemName}！`, '🛡 护盾格挡');
+    return;
+  }
+  victim.stun = Math.max(victim.stun, stunTicks);
+  victim.tilt = Math.min(100, victim.tilt + 26);
+  victim.grudges[attacker.codename] = (victim.grudges[attacker.codename] || 0) + 1;
+  emitNaturalDialogue(victim, 'EVENT', `被${attacker.codename}用${itemName}命中`, attacker.codename, 'event', `💥 ${itemName}`);
+}
+
+let prevSpace = false;
+function stepOneTick() {
+  if (finished) return;
+  tick++;
+  const maxLap = Math.max(...karts.map(k => Math.floor(Math.max(0, k.dist)) + 1));
+  const stormActive = maxLap === 2;
+  const focusPos = sampleTrack((karts[focusIdx] || karts[0]).dist, (karts[focusIdx] || karts[0]).lane);
+  const banner = document.getElementById('alertBanner');
+  if (focusPos.sector.wind) { banner.textContent = '🌪 高空极窄风阻桥：强侧风偏移 + 窄道易擦墙！'; banner.classList.add('show'); }
+  else if (stormActive) { banner.textContent = '⚡ 第2圈电磁风暴激活：路面打滑，弯道易甩尾！'; banner.classList.add('show'); }
+  else { banner.classList.remove('show'); }
+
+  // 清理过期实体地雷
+  droppedMines = droppedMines.filter(m => m.expireTick > tick);
+
+  // 空窗期自然环境闲聊（每 ~6.5 秒尝试一次）
+  if (tick > 240 && tick - lastAmbientTick >= 390) {
+    lastAmbientTick = tick;
+    const aiPool = karts.filter(x => !x.isHuman && !x.finished);
+    const speaker = aiPool[Math.floor(Math.random() * aiPool.length)];
+    if (speaker && speaker.mbti[0] === 'E') {
+      emitNaturalDialogue(speaker, 'AMBIENT', '赛道环境闲聊', '', 'ambient', '💬 赛场闲聊');
+    }
+  }
+
+  for (const k of karts) {
+    if (k.finished) continue;
+    const sNorm = ((k.dist % 1) + 1) % 1;
+    const sec = SECTORS.find(x => sNorm >= x.startS && sNorm < x.endS) || SECTORS[0];
+
+    if (!k.isHuman && tick >= k.nextStyleTick) {
+      k.nextStyleTick = tick + 240 + Math.floor(Math.random() * 140);
+      updateNaturalStyle(k);
+    }
+
+    let throttle = 1, steer = 0, drift = false, fire = false;
+    if (tick < k.launchDelay && !k.isHuman) throttle = 0.3;
+
+    if (k.isHuman) {
+      throttle = (keys['KeyW'] || keys['ArrowUp']) ? 1 : ((keys['KeyS'] || keys['ArrowDown']) ? -0.8 : 0.25);
+      steer = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      if (k.glitchTimer > 0) steer = -steer; // 中了干扰病毒短暂反向转向！
+      drift = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      const curSpace = Boolean(keys['Space']);
+      fire = curSpace && !prevSpace;
+      prevSpace = curSpace;
+    } else {
+      let targetLane = sec.drift ? -0.45 : 0;
+      let avoidDist = 0.042;
+      if (k.style === 'APEX_CUTTER') { targetLane = sec.drift ? -0.78 : -0.20; avoidDist = 0.032; }
+      else if (k.style === 'SHORTCUT_GAMBLER') { targetLane = (sNorm > 0.54 && sNorm < 0.62) ? -0.78 : (sec.drift ? -0.74 : -0.30); avoidDist = 0.028; }
+      else if (k.style === 'ITEM_HUNTER' && k.slots.length < 2) {
+        for (const ft of FEATURES) {
+          if (ft.kind === 'ITEM_BOX' && ft.cooldownUntil <= tick && ft.s > sNorm && ft.s - sNorm < 0.055) { targetLane = ft.lane; break; }
+        }
+      } else if (k.style === 'RIVAL_RAMMER' && k.targetRival) {
+        const rv = karts.find(x => x.codename === k.targetRival && !x.finished);
+        if (rv && Math.abs(rv.dist - k.dist) < 0.05) targetLane = rv.lane;
+      }
+
+      // 主动躲避油污 / 激光门 / 实体地雷
+      for (const ft of FEATURES) {
+        if ((ft.kind === 'OIL_SLICK' || ft.kind === 'LASER_GATE' || ft.kind === 'GRAVEL') && ft.s > sNorm && ft.s - sNorm < avoidDist) {
+          if (Math.abs(k.lane - ft.lane) < 0.28) targetLane = ft.lane > 0 ? -0.58 : 0.58;
+        }
+      }
+      for (const m of droppedMines) {
+        if (m.ownerSlot !== k.slotId && m.s > sNorm && m.s - sNorm < avoidDist && Math.abs(k.lane - m.lane) < 0.24) {
+          targetLane = m.lane > 0 ? -0.55 : 0.55;
+        }
+      }
+
+      steer = Math.max(-1, Math.min(1, (targetLane - k.lane) * 2.8));
+      if (k.glitchTimer > 0) steer = Math.sin(tick * 0.25) * 0.8;
+      drift = sec.drift && k.speed > k.maxSpeed * 0.68;
+
+      if (k.slots.length > 0) {
+        const topItem = k.slots[0];
+        if (k.slots.length === 2 || topItem === 'NITRO_SURGE' || topItem === 'WARP_SLIPSTREAM' || topItem === 'TEAM_AEGIS') fire = Math.random() < 0.05;
+        else if (topItem === 'PHASE_SHIELD') fire = k.rank <= 3 || Math.random() < 0.02;
+        else fire = sec.choke ? Math.random() < 0.06 : Math.random() < 0.02;
+      }
+    }
+
+    if (fire && k.slots.length > 0) firePrimaryItem(k);
+    if (k.boost > 0) k.boost--;
+    if (k.shield > 0) k.shield--;
+    if (k.stun > 0) k.stun--;
+    if (k.glitchTimer > 0) k.glitchTimer--;
+    if (k.invulnTimer > 0) k.invulnTimer--;
+
+    // 漂移集气 + 在路面上留下漂移胎印
+    if (drift && k.speed > k.maxSpeed * 0.55) {
+      k.driftCharge += 1.45 * k.driftEff;
+      if (tick % 3 === 0) {
+        const p = sampleTrack(k.dist, k.lane);
+        skidMarks.push({ x: p.x, y: p.y, life: 120 });
+        if (skidMarks.length > 260) skidMarks.shift();
+      }
+      if (k.driftCharge >= 100) { k.driftCharge = 0; k.boost = Math.max(k.boost, 68); }
+    } else {
+      k.driftCharge = Math.max(0, k.driftCharge - 0.5);
+    }
+
+    const wallFriction = Math.abs(k.lane) > 0.86 ? 0.80 : 1.0;
+    const cap = k.maxSpeed * (k.boost > 0 ? 1.32 : 1.0) * (k.stun > 0 ? 0.48 : 1.0) * wallFriction;
+    if (throttle > 0) k.speed = Math.min(cap, k.speed + k.accel * throttle);
+    else k.speed = Math.max(0, k.speed + k.accel * 1.4 * throttle);
+    if (k.speed > cap) k.speed = k.speed * 0.93 + cap * 0.07;
+
+    const windPush = sec.wind ? 0.011 : (stormActive && sec.drift ? 0.008 : 0);
+    k.lane = Math.max(-0.92, Math.min(0.92, k.lane + steer * 0.038 + windPush));
+
+    const prevS = ((k.dist % 1) + 1) % 1;
+    k.dist += k.speed;
+    const curS = ((k.dist % 1) + 1) % 1;
+    const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+
+    if (lap === 3 && !finalLapAnnounced) {
+      finalLapAnnounced = true;
+      addChat(k, 'event', '最终圈开启！双道具槽全开，冲刺决胜负！', '🏁 最终圈');
+    }
+    if (k.dist >= 3.0) { k.finished = true; k.finishTick = tick; }
+
+    // 1. 道具箱 / 加速带 / 跳台 / 捷径 / 障碍碰撞检测
+    for (const ft of FEATURES) {
+      if (prevS < ft.s && curS >= ft.s && Math.abs(k.lane - ft.lane) < 0.22) {
+        if (ft.kind === 'ITEM_BOX' && ft.cooldownUntil <= tick) {
+          ft.cooldownUntil = tick + 95; // 1.5 秒后刷新道具箱
+          if (k.slots.length < 2) {
+            k.slots.push(rollItemForKart(k));
+          }
+        } else if (ft.kind === 'BOOST_PAD') {
+          k.boost = Math.max(k.boost, 88);
+        } else if (ft.kind === 'JUMP_RAMP') {
+          k.boost = Math.max(k.boost, 115);
+        } else if (ft.kind === 'SHORTCUT') {
+          k.boost = Math.max(k.boost, 130);
+        } else if (ft.kind === 'OIL_SLICK' && k.shield <= 0 && k.invulnTimer <= 0) {
+          k.stun = Math.max(k.stun, 45);
+        } else if (ft.kind === 'GRAVEL' && k.invulnTimer <= 0) {
+          k.stun = Math.max(k.stun, 32);
+        } else if (ft.kind === 'LASER_GATE' && k.shield <= 0 && k.invulnTimer <= 0 && ((tick + ft.phase) % 240) < 120) {
+          k.stun = Math.max(k.stun, 68);
+        }
+      }
+    }
+
+    // 2. 实体后置地雷碰撞检测
+    for (let mIdx = droppedMines.length - 1; mIdx >= 0; mIdx--) {
+      const m = droppedMines[mIdx];
+      if (m.ownerSlot === k.slotId) continue;
+      if (Math.abs(curS - m.s) < 0.008 && Math.abs(k.lane - m.lane) < 0.20) {
+        droppedMines.splice(mIdx, 1);
+        const mp = sampleTrack(m.s, m.lane);
+        visualFx.push({ kind: 'RING', x: mp.x, y: mp.y, color: '#facc15', r: 8, maxR: 52, life: 22 });
+        applyHit({ codename: m.ownerName }, k, '后置地雷', 70);
+      }
+    }
+
+    k.tilt = Math.max(0, k.tilt - 0.025);
+  }
+
+  // 车体物理挤撞
+  for (let i = 0; i < karts.length; i++) {
+    for (let j = i + 1; j < karts.length; j++) {
+      const a = karts[i], b = karts[j];
+      if (a.finished || b.finished || a.teamId === b.teamId) continue;
+      if (Math.abs(a.dist - b.dist) < 0.0025 && Math.abs(a.lane - b.lane) < 0.13) {
+        const dir = a.lane < b.lane ? -1 : 1;
+        a.lane = Math.max(-0.92, Math.min(0.92, a.lane + dir * 0.035));
+        b.lane = Math.max(-0.92, Math.min(0.92, b.lane - dir * 0.035));
+      }
+    }
+  }
+
+  const ranked = [...karts].sort((a, b) => {
+    if (a.finished && b.finished) return a.finishTick - b.finishTick;
+    if (a.finished) return -1;
+    if (b.finished) return 1;
+    return b.dist - a.dist;
+  });
+  ranked.forEach((k, idx) => k.rank = idx + 1);
+
+  const firstFinish = karts.reduce((m, k) => k.finishTick !== null ? (m === null ? k.finishTick : Math.min(m, k.finishTick)) : m, null);
+  if (karts.every(k => k.finished) || (firstFinish !== null && tick - firstFinish >= 240)) {
+    finished = true;
+    const sc = computeTeamScores()[0];
+    document.getElementById('raceState').textContent = `完赛 · ${TEAM_PALETTES[sc.teamId].name}夺冠 (${sc.pts}分)`;
+    document.getElementById('raceState').style.color = '#fbbf24';
+  }
+}
+
+window.sendCmd = function(cmd) {
+  const myTeam = karts[0].teamId;
+  addChat(karts[0], 'team', `[队长指令] ${cmd === 'PROTECT_ME' ? '掩护我！' : (cmd === 'TARGET_LEADER' ? '集火第一名！' : '自由发挥！')}`, '📡 队内频道');
+  for (const m of karts) {
+    if (m.teamId !== myTeam || m.isHuman) continue;
+    emitNaturalDialogue(m, 'EVENT', `收到队长指令:${cmd}`, karts[0].codename, 'team', '📡 队友回应');
+  }
+};
+
+function computeTeamScores() {
+  const pts = [10, 8, 6, 5, 4, 3, 2, 1];
+  const map = {};
+  karts.forEach(k => { map[k.teamId] = (map[k.teamId] || 0) + pts[k.rank - 1]; });
+  return Object.entries(map).map(([teamId, p]) => ({ teamId, pts: p })).sort((a, b) => b.pts - a.pts);
+}
+
+// =============================================================================
+// 3. 街机级完整赛道渲染（红白霓虹路肩 + 黑白格终点拱门 + 漂移胎印 + 62个道具箱 + 视觉特效）
+// =============================================================================
+const mainCanvas = document.getElementById('mainCanvas');
+const ctx = mainCanvas.getContext('2d');
+const miniCanvas = document.getElementById('miniCanvas');
+const mctx = miniCanvas.getContext('2d');
+
+function formatTime(sec) {
+  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+}
+
+function drawMain() {
+  const focus = karts[focusIdx] || karts[0];
+  const cam = sampleTrack(focus.dist, focus.lane);
+
+  ctx.clearRect(0, 0, 980, 590);
+  ctx.save();
+  ctx.translate(490 - cam.x, 295 - cam.y);
+
+  // 背景格栅
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)'; ctx.lineWidth = 1;
+  const gx0 = Math.floor((cam.x - 550) / 140) * 140, gy0 = Math.floor((cam.y - 360) / 140) * 140;
+  for (let x = gx0; x < cam.x + 580; x += 140) { ctx.beginPath(); ctx.moveTo(x, gy0); ctx.lineTo(x, cam.y + 380); ctx.stroke(); }
+  for (let y = gy0; y < cam.y + 380; y += 140) { ctx.beginPath(); ctx.moveTo(gx0, y); ctx.lineTo(cam.x + 580, y); ctx.stroke(); }
+
+  // 沥青主路面
+  ctx.beginPath();
+  trackSamples.forEach((p, i) => { const x = p.x + p.nx * p.halfW, y = p.y + p.ny * p.halfW; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.closePath();
+  for (let i = trackSamples.length - 1; i >= 0; i--) {
+    const p = trackSamples[i], x = p.x - p.nx * p.halfW, y = p.y - p.ny * p.halfW;
+    if (i === trackSamples.length - 1) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#182032'; ctx.fill('evenodd');
+
+  // 经典街机红白/蓝白交替路肩（Kerbs）
+  for (let i = 0; i < trackSamples.length; i += 2) {
+    const a = trackSamples[i], b = trackSamples[(i + 2) % trackSamples.length];
+    if (Math.hypot(a.x - cam.x, a.y - cam.y) > 760) continue;
+    const isRed = Math.floor(i / 2) % 2 === 0;
+    ctx.strokeStyle = isRed ? '#ef4444' : '#f8fafc';
+    ctx.lineWidth = 9;
+    // 外路肩
+    ctx.beginPath(); ctx.moveTo(a.x + a.nx * a.halfW, a.y + a.ny * a.halfW); ctx.lineTo(b.x + b.nx * b.halfW, b.y + b.ny * b.halfW); ctx.stroke();
+    // 内路肩
+    ctx.beginPath(); ctx.moveTo(a.x - a.nx * a.halfW, a.y - a.ny * a.halfW); ctx.lineTo(b.x - b.nx * b.halfW, b.y - b.ny * b.halfW); ctx.stroke();
+  }
+
+  // 赛道中心虚线
+  ctx.setLineDash([18, 22]);
+  ctx.beginPath();
+  trackSamples.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+  ctx.closePath(); ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 漂移胎印
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  for (let i = skidMarks.length - 1; i >= 0; i--) {
+    const sm = skidMarks[i];
+    sm.life--;
+    if (sm.life <= 0) { skidMarks.splice(i, 1); continue; }
+    ctx.fillRect(sm.x - 4, sm.y - 4, 8, 8);
+  }
+
+  // 黑白格起终点线 + 8车并排发车格
+  for (let g = 0; g < 8; g++) {
+    const ln = -0.82 + (g * 1.64) / 7;
+    const gp = sampleTrack(0, ln);
+    ctx.save(); ctx.translate(gp.x, gp.y); ctx.rotate(gp.heading);
+    ctx.fillStyle = g % 2 === 0 ? '#ffffff' : '#0f172a';
+    ctx.fillRect(-10, -18, 20, 36);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.7)'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(-26, -13, 36, 26);
+    ctx.restore();
+  }
+
+  // 绘制 62 个密集道具箱 + 跳台 + 加速带 + 油污 + 激光门 + 砂石
+  for (const ft of FEATURES) {
+    const p = sampleTrack(ft.s, ft.lane);
+    if (Math.hypot(p.x - cam.x, p.y - cam.y) > 680) continue;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.heading);
+    if (ft.kind === 'ITEM_BOX') {
+      if (ft.cooldownUntil <= tick) {
+        ctx.rotate(tick * 0.05);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+        ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 12;
+        ctx.fillRect(-11, -11, 22, 22);
+        ctx.fillStyle = '#0f172a'; ctx.font = '900 13px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('?', 0, 5);
+      } else {
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)'; ctx.strokeRect(-9, -9, 18, 18);
+      }
+    } else if (ft.kind === 'BOOST_PAD') {
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.85)';
+      ctx.fillRect(-18, -14, 36, 28);
+      ctx.fillStyle = '#052e16'; ctx.font = '900 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('»', 0, 5);
+    } else if (ft.kind === 'JUMP_RAMP') {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.beginPath(); ctx.moveTo(-22, -16); ctx.lineTo(22, -12); ctx.lineTo(22, 12); ctx.lineTo(-22, 16); ctx.closePath(); ctx.fill();
+    } else if (ft.kind === 'SHORTCUT') {
+      ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.stroke();
+    } else if (ft.kind === 'OIL_SLICK') {
+      ctx.fillStyle = 'rgba(88, 28, 135, 0.85)'; ctx.beginPath(); ctx.ellipse(0, 0, 32, 20, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (ft.kind === 'GRAVEL') {
+      ctx.fillStyle = 'rgba(180, 140, 90, 0.55)'; ctx.fillRect(-26, -24, 52, 48);
+    } else if (ft.kind === 'LASER_GATE') {
+      ctx.fillStyle = ((tick + ft.phase) % 240) < 120 ? 'rgba(239,68,68,0.90)' : 'rgba(100,116,139,0.32)';
+      ctx.fillRect(-7, -38, 14, 76);
+    }
+    ctx.restore();
+  }
+
+  // 绘制路面实体地雷
+  for (const m of droppedMines) {
+    const p = sampleTrack(m.s, m.lane);
+    ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  // 绘制 8 辆赛车
+  for (let i = 0; i < karts.length; i++) {
+    const k = karts[i];
+    const p = sampleTrack(k.dist, k.lane);
+    const col = TEAM_PALETTES[k.teamId].color;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.heading);
+    if (k.invulnTimer > 0) { ctx.strokeStyle = '#818cf8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.stroke(); }
+    if (k.shield > 0) { ctx.strokeStyle = '#34d399'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.stroke(); }
+    if (k.boost > 0) { ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.moveTo(-16, -7); ctx.lineTo(-42, 0); ctx.lineTo(-16, 7); ctx.fill(); }
+    ctx.shadowColor = col; ctx.shadowBlur = i === focusIdx ? 22 : 10;
+    ctx.fillStyle = k.stun > 0 ? '#94a3b8' : (k.glitchTimer > 0 ? '#e879f9' : col);
+    ctx.beginPath(); ctx.roundRect(-16, -9, 32, 18, 5); ctx.fill();
+    if (i === focusIdx) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    ctx.restore();
+
+    ctx.fillStyle = i === focusIdx ? '#fbbf24' : '#e2e8f0';
+    ctx.font = '700 11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(`#${k.rank} ${k.codename}`, p.x, p.y - 18);
+
+    if ((k.bubbleText && tick < k.bubbleUntil) || k.thinking) {
+      const txt = k.thinking ? '🧠 ...' : k.bubbleText.slice(0, 22);
+      ctx.font = '700 11px sans-serif';
+      const tw = Math.min(255, ctx.measureText(txt).width + 18);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)'; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(p.x - tw / 2, p.y - 52, tw, 23, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, p.x, p.y - 36);
+    }
+  }
+
+  // 绘制爆炸光环与天基雷暴光束
+  for (let i = visualFx.length - 1; i >= 0; i--) {
+    const fx = visualFx[i];
+    fx.life--;
+    if (fx.life <= 0) { visualFx.splice(i, 1); continue; }
+    if (fx.kind === 'RING') {
+      fx.r += (fx.maxR - fx.r) * 0.22;
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(fx.x, fx.y, fx.r, 0, Math.PI * 2); ctx.stroke();
+    } else if (fx.kind === 'BEAM') {
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.72)';
+      ctx.fillRect(fx.x - 16, fx.y - 320, 32, 320);
+      ctx.beginPath(); ctx.arc(fx.x, fx.y, 34, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawMinimap() {
+  mctx.clearRect(0, 0, 196, 144);
+  const toM = (x, y) => ({ x: 96 + x * 0.029, y: 78 + y * 0.029 });
+  mctx.beginPath();
+  trackSamples.forEach((p, i) => { const mp = toM(p.x, p.y); if (i === 0) mctx.moveTo(mp.x, mp.y); else mctx.lineTo(mp.x, mp.y); });
+  mctx.closePath(); mctx.strokeStyle = 'rgba(255,255,255,0.28)'; mctx.lineWidth = 4; mctx.stroke();
+  karts.forEach((k, i) => {
+    const p = sampleTrack(k.dist, k.lane), mp = toM(p.x, p.y);
+    mctx.fillStyle = i === focusIdx ? '#fff' : TEAM_PALETTES[k.teamId].color;
+    mctx.beginPath(); mctx.arc(mp.x, mp.y, i === focusIdx ? 4.2 : 2.8, 0, Math.PI * 2); mctx.fill();
+  });
+}
+
+window.focusKart = function(idx) { focusIdx = idx; };
+
+function updateHud() {
+  const f = karts[focusIdx] || karts[0];
+  const pos = sampleTrack(f.dist, f.lane);
+  document.getElementById('hudFocus').textContent = f.codename;
+  document.getElementById('hudLap').textContent = `${Math.min(3, Math.floor(Math.max(0, f.dist)) + 1)}/3`;
+  document.getElementById('hudRank').textContent = `#${f.rank}`;
+  document.getElementById('hudTime').textContent = formatTime(tick / 60);
+  document.getElementById('hudSector').textContent = `${pos.sector.id} · ${pos.sector.name}`;
+  document.getElementById('hudStyle').textContent = f.isHuman ? '🎮 人类手操' : STYLE_LABELS[f.style];
+  document.getElementById('hudDrift').textContent = `${Math.round(f.driftCharge)}%`;
+  document.getElementById('hudSpeed').textContent = `时速 ${Math.round(f.speed * trackTotalLen * 62)} km/h`;
+
+  document.getElementById('slot0Val').textContent = f.slots[0] ? ITEMS[f.slots[0]].name : '空';
+  document.getElementById('slot1Val').textContent = f.slots[1] ? ITEMS[f.slots[1]].name : '空';
+
+  const scores = computeTeamScores();
+  document.getElementById('teamScores').innerHTML = scores.map(s => `
+    <div class="team-chip" style="border-color:${TEAM_PALETTES[s.teamId].color};color:${TEAM_PALETTES[s.teamId].color};">
+      ${TEAM_PALETTES[s.teamId].name}: ${s.pts}分
+    </div>
+  `).join('');
+
+  const sorted = karts.map((k, idx) => ({ k, idx })).sort((a, b) => a.k.rank - b.k.rank);
+  document.getElementById('rankList').innerHTML = sorted.map(({ k, idx }) => `
+    <div class="rank-row ${idx === focusIdx ? 'focused' : ''}" style="border-left-color:${TEAM_PALETTES[k.teamId].color};" onclick="focusKart(${idx})">
+      <strong>#${k.rank}</strong>
+      <span>${k.codename} ${k.shield > 0 ? '🛡' : ''}${k.glitchTimer > 0 ? '👾' : ''}</span>
+      <span class="mbti-tag">${k.mbti}</span>
+      <span class="item-tag">${k.slots[0] ? ITEMS[k.slots[0]].name : `${Math.min(100, Math.round((k.dist / 3) * 100))}%`}</span>
+    </div>
+  `).join('');
+}
+
+function loop() {
+  for (let i = 0; i < simSpeed; i++) stepOneTick();
+  drawMain();
+  if (tick % 4 === 0) { drawMinimap(); updateHud(); }
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Digit1') sendCmd('PROTECT_ME');
+  if (e.code === 'Digit2') sendCmd('TARGET_LEADER');
+  if (e.code === 'Digit3') sendCmd('FREE_ROAM');
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+document.getElementById('team4Btn').addEventListener('click', () => { teamMode = '4v4'; document.getElementById('team4Btn').classList.add('active'); document.getElementById('team2Btn').classList.remove('active'); initRace(); });
+document.getElementById('team2Btn').addEventListener('click', () => { teamMode = '2v2v2v2'; document.getElementById('team2Btn').classList.add('active'); document.getElementById('team4Btn').classList.remove('active'); initRace(); });
+document.getElementById('humanBtn').addEventListener('click', (e) => {
+  humanMode = !humanMode;
+  e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类亲自驾驶' : '🤖 8 AI 观战';
+  initRace();
+});
+document.getElementById('speedBtn').addEventListener('click', (e) => { simSpeed = simSpeed === 1 ? 2 : (simSpeed === 2 ? 4 : 1); e.target.textContent = `⏩ ${simSpeed}x`; });
+document.getElementById('restartBtn').addEventListener('click', initRace);
+
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model) { btn.classList.add('llm-on'); btn.textContent = `🧠 LLM: ${llmCfg.model.slice(0, 10)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入真实 LLM: 未开启'; }
+});
+
+initRace();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

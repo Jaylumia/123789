@@ -30,3 +30,5 @@ export {
   simulateFighterMatchS11,
 } from './ruleset-s1-1.js';
 export * from './relay-match.js';
+export * from './fighter-rig.js';
+export * from './arcade-stages.js';
