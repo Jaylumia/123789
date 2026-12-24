@@ -4,3 +4,4 @@ export * from './neon-circuit-map.js';
 export * from './kart-banter.js';
 export * from './kart-llm-banter.js';
 export * from './ai-driver-brain.js';
+export * from './natural-driver-brain.js';

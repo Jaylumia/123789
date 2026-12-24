@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@agent-arena/game-sdk": "workspace:*",
+    "@agent-arena/shared-dna": "workspace:*",
     "zod": "^3.25.0"
   }
 }
