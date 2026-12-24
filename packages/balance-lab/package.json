@@ -1,0 +1,19 @@
+{
+  "name": "@agent-arena/balance-lab",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run test",
+    "report": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@agent-arena/agent-runtime": "workspace:*",
+    "@agent-arena/mode-fighter": "workspace:*",
+    "@agent-arena/shared-dna": "workspace:*",
+    "@agent-arena/engine-core": "workspace:*"
+  }
+}

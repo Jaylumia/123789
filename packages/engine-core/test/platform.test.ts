@@ -1,0 +1,9 @@
+import {describe,expect,it}from'vitest';
+import{GameManifestSchema,InMemoryGameRegistry,OFFICIAL_GAME_MANIFESTS,takedownGame,ValidatedControllerPort,validateControllerPair}from'../src/index.js';
+import{TRAITS}from'@agent-arena/shared-dna';
+describe('open platform contracts',()=>{
+ it('uses canonical mode ids and validates official game manifests',()=>{expect(OFFICIAL_GAME_MANIFESTS).toHaveLength(3);for(const t of TRAITS)expect(Object.keys(t.modeEffects).sort()).toEqual(['arena-fighter','retro-coop','drift-kart'].sort());});
+ it('prevents community career writes and requires original attestation',()=>{const community={...OFFICIAL_GAME_MANIFESTS[0]!,game_id:'community-demo',trust_tier:'community_ugc' as const};expect(GameManifestSchema.safeParse({...community,allow_official_career_write:true}).success).toBe(false);expect(GameManifestSchema.safeParse({...community,allow_official_career_write:false,original_content_attested:false}).success).toBe(false);});
+ it('lets the shared registry apply immediate takedown',()=>{const registry=new InMemoryGameRegistry();expect(takedownGame(registry,'arena-fighter').moderation_status).toBe('takedown');expect(()=>registry.setModerationStatus('missing','takedown')).toThrow();});
+ it('validates agent and human action envelopes',()=>{const ai=new ValidatedControllerPort('ai_agent','slot-a','char-a',x=>x==='move'),human=new ValidatedControllerPort('human','slot-b','char-b',x=>x==='move');expect(ai.submitAction(1,'move').controller_type).toBe('ai_agent');expect(human.submitAction(2,'move').controller_type).toBe('human');expect(()=>ai.submitAction(-1,'move')).toThrow(RangeError);expect(()=>ai.submitAction(0,'no' as 'move')).toThrow();expect(()=>validateControllerPair(ai,new ValidatedControllerPort('human','slot-a','char-b',()=>true))).toThrow();});
+});

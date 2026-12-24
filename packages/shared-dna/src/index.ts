@@ -1,1 +1,10 @@
-export * from './schema.js';export * from './prng.js';export * from './sampler.js';export * from './persona.js';export * from './traits.js';export * from './diagnosis.js';export * from './signing.js';export * from './generator.js';
+export * from './schema.js';
+export * from './prng.js';
+export * from './sampler.js';
+export * from './persona.js';
+export * from './traits.js';
+export * from './diagnosis.js';
+export * from './signing.js';
+export * from './generator.js';
+export * from './voice.js';
+export * from './ed25519-signer.js';

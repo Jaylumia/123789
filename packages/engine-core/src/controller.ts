@@ -1,0 +1,8 @@
+import { z } from 'zod';
+export const ControllerTypeSchema=z.enum(['ai_agent','human']);
+export const ActionEnvelopeSchema=z.object({frame:z.number().int().nonnegative(),controller_type:ControllerTypeSchema,slot_id:z.string().min(1).max(64),character_id:z.string().min(1),action:z.unknown()}).strict();
+export type ControllerType=z.infer<typeof ControllerTypeSchema>;
+export type ActionEnvelope<TAction>=Omit<z.infer<typeof ActionEnvelopeSchema>,'action'>&{action:TAction};
+export interface ControllerPort<TAction>{readonly controller_type:ControllerType;readonly slot_id:string;readonly character_id:string;submitAction(frame:number,action:TAction):ActionEnvelope<TAction>;}
+export class ValidatedControllerPort<TAction> implements ControllerPort<TAction>{constructor(readonly controller_type:ControllerType,readonly slot_id:string,readonly character_id:string,private readonly validateAction:(action:TAction)=>boolean){if(!slot_id.trim()||!character_id.trim())throw new Error('slot and character identifiers are required');}submitAction(frame:number,action:TAction):ActionEnvelope<TAction>{if(!Number.isSafeInteger(frame)||frame<0)throw new RangeError('frame must be a non-negative safe integer');if(!this.validateAction(action))throw new Error('action is invalid for this controller');return ActionEnvelopeSchema.parse({frame,controller_type:this.controller_type,slot_id:this.slot_id,character_id:this.character_id,action}) as ActionEnvelope<TAction>;}}
+export function validateControllerPair(a:ControllerPort<unknown>,b:ControllerPort<unknown>):void{if(a.slot_id===b.slot_id)throw new Error('controller slot ids must be unique');}

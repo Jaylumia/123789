@@ -1,2 +1,1 @@
-import { defineConfig } from 'vitest/config';
-export default defineConfig({ test: { include: ['packages/**/test/**/*.test.ts', 'apps/**/test/**/*.test.ts'], testTimeout: 30000 } });
+import {defineConfig} from 'vitest/config';import ts from 'typescript';export default defineConfig({resolve:{preserveSymlinks:true},esbuild:false,plugins:[{name:'typescript-in-process',transform(code,id){if(id.endsWith('.ts'))return ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText}}],test:{include:['packages/*/test/**/*.test.ts','apps/*/test/**/*.test.ts'],testTimeout:30000}});

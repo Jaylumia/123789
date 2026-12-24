@@ -7,3 +7,10 @@
 5. Separate decision authority from referee authority. Agents submit legal action IDs. The authoritative engine resolves physics and outcomes. Replay consumes stored accepted actions and must not call an LLM.
 6. Fail fast on invalid configuration. Runtime safety violations are observable and invalidate the match for review. Do not silently clamp invalid values.
 7. Keep modules orthogonal and version their contracts. Tests must cover boundaries and deterministic reproduction. Document build or test pitfalls here when they are discovered.
+
+8. Register games through the versioned `GameManifest` contract. Community games cannot write official career records. `original_content_attested` is mandatory and a central moderation registry must support immediate takedown.
+9. Keep controller type and game mechanics orthogonal. `ControllerPort` accepts validated human or agent actions while the server remains the only referee.
+10. Codenames must pass a normalization and reserved-term policy before minting. Keep protected-term fingerprints out of source text and support injected policy extensions.
+
+11. Use canonical first-party game identifiers only. Do not add third-party brand or protected-IP strings to source, tests, documentation or commit messages. Keep codename screening fingerprints opaque and avoid logging rejected raw codenames.
+

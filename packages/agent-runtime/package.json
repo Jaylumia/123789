@@ -1,0 +1,18 @@
+{
+  "name": "@agent-arena/agent-runtime",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run test"
+  },
+  "dependencies": {
+    "@agent-arena/mode-fighter": "workspace:*",
+    "@agent-arena/engine-core": "workspace:*",
+    "@agent-arena/shared-dna": "workspace:*",
+    "zod": "^3.25.0"
+  }
+}

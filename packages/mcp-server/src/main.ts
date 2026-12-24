@@ -1,0 +1,11 @@
+import { HmacSha256Signer } from '@agent-arena/shared-dna';
+import { DevStubAuthProvider } from './auth.js';
+import { DevInMemoryCharacterStore } from './store.js';
+import { runMcpServer } from './server.js';
+const secret=process.env.AGENT_ARENA_HMAC_SECRET??'local-development-secret-change-me';
+if(process.env.NODE_ENV==='production'&&!process.env.AGENT_ARENA_HMAC_SECRET)throw new Error('AGENT_ARENA_HMAC_SECRET is required in production');
+const keyId=process.env.AGENT_ARENA_KEY_ID??'dev-v1';
+const signer=new HmacSha256Signer({[keyId]:secret},keyId);
+const auth=new DevStubAuthProvider();
+const store=new DevInMemoryCharacterStore(signer);
+await runMcpServer({auth,store});
