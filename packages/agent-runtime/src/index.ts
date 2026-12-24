@@ -5,3 +5,4 @@ export * from './agent-registry.js';
 export * from './commentary.js';
 export * from './dialogue-orchestrator.js';
 export * from './external-agent-protocol.js';
+export * from './natural-dialogue-orchestrator.js';
