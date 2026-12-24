@@ -4,3 +4,9 @@ dist/
 *.log
 
 *.tsbuildinfo
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
