@@ -834,8 +834,8 @@ function initMatch() {
   fighters = []; projectiles3D = []; fx3D = []; chatLog = [];
   pickups3D.forEach(p => { p.readyAt = 0; p.mesh.visible = true; });
 
-  // 6 位侠客：1.8m 真人骨架 + 真实体重差异(58kg ~ 92kg) + 宽广 144m 大台初始站位
-  const defs = [
+  // 默认 6 位侠客（若由统一平台大厅启动，将 100% 被工坊新捏角色的姓名/6维基因/性格/兵器/颜色覆盖！）
+  let defs = [
     { name: humanMode ? '你 (青衫客)' : '叶孤舟', mbti: 'INTP', wp: 'LONG_SWORD',    x: -16, z: -16, team: 'A', col: 0x38bdf8, massKg: 72, trait: '均衡剑客、擅高台拉扯与剑气收割' },
     { name: '冷霜',   mbti: 'ISTP', wp: 'DAGGER',        x: 16,  z: -16, team: 'B', col: 0xa78bfa, massKg: 58, trait: '超轻刺客、轻功极快但抗击飞弱' },
     { name: '赵云澜', mbti: 'ENTJ', wp: 'SPEAR',         x: -16, z: 16,  team: 'A', col: 0x34d399, massKg: 78, trait: '中重长枪手、中距离压制与崖边戳击' },
@@ -843,6 +843,46 @@ function initMatch() {
     { name: '铁震山', mbti: 'ISFJ', wp: 'WAR_HAMMER',    x: 0,   z: -36, team: 'A', col: 0xfbbf24, massKg: 92, trait: '92kg巨锤铁塔、极难被击飞且一锤轰飞轻敌' },
     { name: '花无影', mbti: 'ENTP', wp: 'THROWING_DART', x: 0,   z: 36,  team: 'B', col: 0xf472b6, massKg: 60, trait: '灵巧飞镖风筝手、爱游走骚扰与抢酒坛' },
   ];
+
+  try {
+    const rawSess = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (rawSess) {
+      const sess = JSON.parse(rawSess);
+      if (sess && sess.gameId === 'wuxia-3d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__platformModeSynced) {
+          window.__platformModeSynced = true;
+          teamMode = sess.matchMode === 'team' ? 'team' : 'ffa';
+          humanMode = sess.slots[0]?.controllerType === 'HUMAN';
+          const fBtn = document.getElementById('modeFfaBtn'), tBtn = document.getElementById('modeTeamBtn'), hBtn = document.getElementById('humanBtn');
+          if (fBtn && tBtn) { fBtn.classList.toggle('active', teamMode === 'ffa'); tBtn.classList.toggle('active', teamMode === 'team'); }
+          if (hBtn) { hBtn.classList.toggle('active', humanMode); hBtn.textContent = humanMode ? '🎮 人类手操' : '🤖 6 AI 观战'; }
+        }
+        const spawns = [[-16, -16], [16, -16], [-16, 16], [16, 16], [0, -36], [0, 36]];
+        defs = sess.slots.slice(0, 6).map((sl, i) => {
+          const ch = sl.character || {};
+          const g = ch.genes || { POW: 65, AGI: 65, VIT: 65, INT: 65, TEC: 65, LCK: 65 };
+          const colNum = parseInt(String(ch.colorHex || '#38bdf8').replace('#', ''), 16);
+          // 按 6 维基因自动匹配最契合的 3D 兵器
+          let wp = 'LONG_SWORD';
+          if (g.VIT >= 80 && g.POW >= 75) wp = 'WAR_HAMMER';
+          else if (g.POW >= 78) wp = 'HEAVY_BLADE';
+          else if (g.AGI >= 78 && g.VIT < 65) wp = 'DAGGER';
+          else if (g.INT >= 78 || g.LCK >= 78) wp = 'THROWING_DART';
+          else if (g.TEC >= 76) wp = 'SPEAR';
+          return {
+            name: (humanMode && i === 0) ? `${ch.codename || '你'}(人)` : (ch.codename || `侠客${i + 1}`),
+            mbti: ch.mbti || 'INTP',
+            wp,
+            x: spawns[i % 6][0], z: spawns[i % 6][1],
+            team: i % 2 === 0 ? 'A' : 'B',
+            col: Number.isFinite(colNum) ? colNum : 0x38bdf8,
+            massKg: Math.round(56 + ((g.VIT || 60) - 15) / 80 * 38),
+            trait: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || '江湖高手',
+          };
+        });
+      }
+    }
+  } catch {}
 
   const labelLayer = document.getElementById('labelLayer');
   fighters = defs.map((d, i) => {

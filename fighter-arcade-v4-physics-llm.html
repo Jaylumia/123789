@@ -371,12 +371,47 @@ function createFighter(side, name, mbti, color, scarfCol, props) {
 function initMatch() {
   tick = 0; timerSec = 99; hitstop = 0; shakeTimer = 0; superFlashTimer = 0; matchOver = false;
   sparks = []; chatLog = [];
-  p1 = createFighter('p1', humanP1 ? '你 (P1)' : '苏白', 'ENTP', '#00d2ff', '#38bdf8', {
-    scale: 0.98, thick: 10.0, scarf: 44, massKg: 66, agility: 1.14, trait: '轻型敏捷、爱骗招挑衅与跳跃压制'
-  });
-  p2 = createFighter('p2', '陆沉', 'INTJ', '#ff4560', '#fb7185', {
-    scale: 1.07, thick: 12.6, scarf: 28, massKg: 84, agility: 0.94, trait: '重型硬汉、抗击退强、擅防守弹反与重拳版边压制'
-  });
+  let d1 = { name: humanP1 ? '你 (P1)' : '苏白', mbti: 'ENTP', color: '#00d2ff', scarfCol: '#38bdf8', scale: 0.98, thick: 10.0, scarf: 44, massKg: 66, agility: 1.14, trait: '轻型敏捷、爱骗招挑衅与跳跃压制' };
+  let d2 = { name: '陆沉', mbti: 'INTJ', color: '#ff4560', scarfCol: '#fb7185', scale: 1.07, thick: 12.6, scarf: 28, massKg: 84, agility: 0.94, trait: '重型硬汉、抗击退强、擅防守弹反与重拳版边压制' };
+
+  try {
+    const rawSess = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (rawSess) {
+      const sess = JSON.parse(rawSess);
+      if (sess && sess.gameId === 'fighter-2d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__platformModeSynced) {
+          window.__platformModeSynced = true;
+          humanP1 = sess.slots[0]?.controllerType === 'HUMAN';
+          const aiB = document.getElementById('modeAiBtn'), huB = document.getElementById('modeHumanBtn');
+          if (aiB && huB) { aiB.classList.toggle('active', !humanP1); huB.classList.toggle('active', humanP1); }
+        }
+        const mapSlot = (sl, fallbackCol, isP1) => {
+          const ch = sl.character || {};
+          const g = ch.genes || { POW: 65, AGI: 65, VIT: 65, INT: 65, TEC: 65, LCK: 65 };
+          const massKg = Math.round(58 + ((g.VIT || 60) - 15) / 80 * 34);
+          return {
+            name: (isP1 && humanP1) ? `${ch.codename || '你'}(人)` : (ch.codename || (isP1 ? 'P1' : 'P2')),
+            mbti: ch.mbti || 'ENTP',
+            color: ch.colorHex || fallbackCol,
+            scarfCol: ch.colorHex || fallbackCol,
+            scale: Number((0.94 + ((g.VIT || 60) - 15) / 80 * 0.16).toFixed(2)),
+            thick: Number((9.5 + ((g.VIT || 60) - 15) / 80 * 3.6).toFixed(1)),
+            scarf: 36,
+            massKg,
+            agility: Number((0.88 + ((g.AGI || 65) - 15) / 80 * 0.32).toFixed(2)),
+            trait: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || '独立思考格斗家',
+          };
+        };
+        d1 = mapSlot(sess.slots[0], '#00d2ff', true);
+        d2 = mapSlot(sess.slots[1], '#ff4560', false);
+      }
+    }
+  } catch {}
+
+  p1 = createFighter('p1', d1.name, d1.mbti, d1.color, d1.scarfCol, d1);
+  p2 = createFighter('p2', d2.name, d2.mbti, d2.color, d2.scarfCol, d2);
+  document.getElementById('p1Mbti').textContent = p1.mbti;
+  document.getElementById('p2Mbti').textContent = p2.mbti;
   document.getElementById('p1Name').textContent = `${p1.name} (${p1.massKg}kg)`;
   document.getElementById('p2Name').textContent = `${p2.name} (${p2.massKg}kg)`;
   document.getElementById('stateBadge').textContent = 'FIGHT!';

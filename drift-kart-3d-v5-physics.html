@@ -837,8 +837,8 @@ function initRace() {
   karts = []; chatLog = []; droppedMines = []; missiles3D = []; fx3D = []; sparks3D = [];
   FEATURES.forEach(f => { if (f.kind === 'ITEM_BOX') { f.cooldownUntil = 0; f.mesh.visible = true; } });
 
-  // 8 位车手拥有差异化的真实物理属性（车重 massKg、转向灵活度 agility、轮胎抓地 baseGrip）
-  const defs = [
+  // 默认 8 位车手（若由统一平台大厅启动，将 100% 被工坊新捏角色的姓名/6维基因/性格/颜色覆盖！）
+  let defs = [
     { name: humanMode ? '你' : '星轨', mbti: 'INTP', trait: '冷静理性、爱走外线保速观察', agi: 74, tec: 78, tiltTh: 65, greed: 0.40, prefS: -0.58, prefC: -0.25, caution: 0.70, massKg: 340, agility: 1.04, grip: 0.92 },
     { name: '林岚', mbti: 'ISFJ', trait: '稳健护航、组队爱保队友', agi: 70, tec: 75, tiltTh: 72, greed: 0.35, prefS:  0.52, prefC:  0.10, caution: 0.85, massKg: 365, agility: 0.95, grip: 0.96 },
     { name: '阿火', mbti: 'ESTP', trait: '重型撞击手、贴身硬拼、被超车易5秒上头别车', agi: 75, tec: 64, tiltTh: 35, greed: 0.50, prefS: -0.24, prefC: -0.76, caution: 0.20, massKg: 415, agility: 0.84, grip: 0.86 },
@@ -848,13 +848,57 @@ function initRace() {
     { name: '小橘', mbti: 'ENFP', trait: '超轻型灵巧车手、空槽就近扫荡道具箱', agi: 74, tec: 68, tiltTh: 55, greed: 0.90, prefS:  0.34, prefC: -0.10, caution: 0.50, massKg: 285, agility: 1.24, grip: 0.90 },
     { name: '顾影', mbti: 'ISTP', trait: '轻型飘移大师、贴内弯极快几乎不发公屏', agi: 80, tec: 86, tiltTh: 78, greed: 0.28, prefS: -0.12, prefC: -0.80, caution: 0.60, massKg: 295, agility: 1.20, grip: 0.94 },
   ];
+
+  // 从统一平台大厅同步工坊角色（姓名、6维基因 -> 真实物理参数、MBTI、口癖、颜色、人类/组队模式）
+  try {
+    const rawSess = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (rawSess) {
+      const sess = JSON.parse(rawSess);
+      if (sess && sess.gameId === 'drift-kart-3d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__platformModeSynced) {
+          window.__platformModeSynced = true;
+          matchMode = sess.matchMode === 'team' ? '4v4' : 'ffa';
+          humanMode = sess.slots[0]?.controllerType === 'HUMAN';
+          const ffaBtn = document.getElementById('modeFfaBtn'), tBtn = document.getElementById('mode4v4Btn'), hBtn = document.getElementById('humanBtn');
+          if (ffaBtn && tBtn) { ffaBtn.classList.toggle('active', matchMode === 'ffa'); tBtn.classList.toggle('active', matchMode === '4v4'); }
+          if (hBtn) { hBtn.classList.toggle('active', humanMode); hBtn.textContent = humanMode ? '🎮 人类驾驶' : '🤖 8 AI 差异化观战'; }
+        }
+        const lanePresets = [
+          [-0.58, -0.25], [0.52, 0.10], [-0.24, -0.76], [0.66, 0.22],
+          [-0.68, -0.82], [0.18, -0.45], [0.34, -0.10], [-0.12, -0.80],
+        ];
+        defs = sess.slots.slice(0, 8).map((sl, i) => {
+          const ch = sl.character || {};
+          const g = ch.genes || { POW: 60, AGI: 70, VIT: 60, INT: 65, TEC: 70, LCK: 60 };
+          const ax = ch.axes || { aggression: 0, teamwork: 0, composure: 0, talkativeness: 0 };
+          const colNum = parseInt(String(ch.colorHex || '#00d2ff').replace('#', ''), 16);
+          return {
+            name: (humanMode && i === 0) ? `${ch.codename || '你'}(人)` : (ch.codename || `车手${i + 1}`),
+            mbti: ch.mbti || 'INTP',
+            trait: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || '自主思考车手',
+            agi: Math.max(45, Math.min(95, g.AGI || 72)),
+            tec: Math.max(45, Math.min(95, g.TEC || 70)),
+            tiltTh: Math.max(25, Math.min(88, Math.round(56 + (ax.composure || 0) * 0.35))),
+            greed: Math.max(0.20, Math.min(0.95, 0.25 + ((g.LCK || 55) / 100) * 0.7)),
+            prefS: lanePresets[i % 8][0],
+            prefC: lanePresets[i % 8][1],
+            caution: Math.max(0.15, Math.min(0.90, 0.20 + ((g.INT || 60) / 100) * 0.7)),
+            massKg: Math.round(280 + ((g.VIT || 60) - 15) / 80 * 140),
+            agility: Number((0.82 + ((g.AGI || 65) - 15) / 80 * 0.44).toFixed(2)),
+            grip: Number((0.84 + ((g.TEC || 65) - 15) / 80 * 0.14).toFixed(2)),
+            customColor: Number.isFinite(colNum) ? colNum : SOLO_COLORS[i % 8],
+          };
+        });
+      }
+    }
+  } catch {}
   const teams = matchMode === '4v4'
     ? ['ALPHA', 'ALPHA', 'ALPHA', 'ALPHA', 'BETA', 'BETA', 'BETA', 'BETA']
     : defs.map((_, i) => `SOLO_${i}`);
 
   const labelLayer = document.getElementById('labelLayer');
   karts = defs.map((d, i) => {
-    const col = matchMode === 'ffa' ? SOLO_COLORS[i] : TEAM_COLORS[teams[i]];
+    const col = matchMode === 'ffa' ? (d.customColor ?? SOLO_COLORS[i % SOLO_COLORS.length]) : TEAM_COLORS[teams[i]];
     const tagEl = document.createElement('div'); tagEl.className = 'kart-tag'; labelLayer.appendChild(tagEl);
     return {
       slotId: `K_${i}`, codename: d.name, mbti: d.mbti, traitNote: d.trait, teamId: teams[i], color: col,
