@@ -661,140 +661,193 @@ function buildSpatialRadar(k) {
   return `你在${curPos} | 前方车流:左${leftCars}中${centerCars}右${rightCars} | 前方可用道具箱:${boxDesc} | 路况:${hzDesc}`;
 }
 
-function buildKartSystemPrompt(k) {
+// =============================================================================
+// 双轨解耦大脑：
+//   Track A (操作决策线)：极简 JSON，只管 thought / tactic / lane_choice / item_policy
+//   Track B (纯自然聊天线)：零 JSON、零字数死限制、口语化语境，像真人开黑语音频道一样自然对话！
+// =============================================================================
+function buildActionSystemPrompt(k) {
   const teammates = matchMode === '4v4'
     ? karts.filter(x => x.teamId === k.teamId && x.slotId !== k.slotId).map(x => x.codename).join('、')
     : '无（8人各自为战FFA）';
   return [
-    `【赛前简报与目标】\n${preMatchBriefing}`,
-    `【你的身份】你是赛车手「${k.codename}」，MBTI=${k.mbti}（${k.traitNote}）。队友：${teammates}。`,
-    `【思考与行动规范】`,
-    `1. 每次收到赛况雷达，请先像真人玩家一样在 thought 里盘算局势（15~45字：看清左右哪条道人少/有箱子、手里道具留给谁、要不要理刚才撞你的人、要不要护航队友）。`,
-    `2. 根据思考自主输出：`,
-    `   - tactic: "NORMAL_RACE"|"OVERTAKE_PUSH"|"REVENGE_BUMP"|"GRAB_ITEM"|"DRAFT_AND_WAIT"|"DEFEND_LINE"|"PROTECT_TEAMMATE"`,
-    `   - lane_choice: "AUTO"|"INNER"|"LEFT"|"CENTER"|"RIGHT"|"OUTER"（直接决定你接下来5秒走哪条车道，主动避开拥堵或抢空箱子！）`,
-    `   - item_policy: "USE_NOW"|"HOLD"|"SAVE_FOR_LEADER"|"SAVE_FOR_RIVAL"`,
-    `   - speak: true或false（有沉默权，专注开车可以不说话）`,
-    `   - text: 若speak=true，说一句自然真人开黑口语（2~22字，严禁播音腔、严禁复述赛道名）。`,
-    `3. 只输出一行合法 JSON，不要 Markdown 代码块：`,
-    `{"thought":"...","tactic":"...","lane_choice":"...","item_policy":"...","speak":true|false,"text":"..."}`
+    `【赛前战术目标】\n${preMatchBriefing}`,
+    `【车手身份】${k.codename} (${k.mbti} · ${k.traitNote})，队友：${teammates}。`,
+    `你只负责驾驶与道具决策（不需要聊天）。根据路况雷达输出一行合法JSON：`,
+    `{"thought":"15~40字战术盘算","tactic":"NORMAL_RACE|OVERTAKE_PUSH|REVENGE_BUMP|GRAB_ITEM|DRAFT_AND_WAIT|DEFEND_LINE|PROTECT_TEAMMATE","lane_choice":"AUTO|INNER|LEFT|CENTER|RIGHT|OUTER","item_policy":"USE_NOW|HOLD|SAVE_FOR_LEADER|SAVE_FOR_RIVAL"}`
   ].join('\n');
 }
 
-// 统一真实 LLM 多轮连续记忆调用（整局 messages[] + 空间雷达 + 自主选道 + 完整道具策略）
+function buildNaturalChatSystemPrompt(k) {
+  const teammates = matchMode === '4v4'
+    ? karts.filter(x => x.teamId === k.teamId && x.slotId !== k.slotId).map(x => x.codename).join('、')
+    : '大家各自为战';
+  return [
+    `你叫「${k.codename}」，性格 ${k.mbti}（${k.traitNote}），正在和几个朋友在语音频道里开黑打 3D 道具赛车（${teammates}）。`,
+    `【赛前约定】${preMatchBriefing}`,
+    `【说话要求】`,
+    `- 像真实人类和朋友开黑开麦那样自然聊天：有情绪、会接梗、会顺着刚才别人说的话反驳或调侃、会吐槽局势。`,
+    `- 直接说出你要说的话，不要输出 JSON，不要加引号或括号旁白，不要像解说员一样播报，不要复述赛道名。`,
+    `- 每次说话简短自然（1~2句话即可）。如果此刻你正专心过弯不想插嘴，只回复：[沉默]`
+  ].join('\n');
+}
+
+function describeEventNaturally(k, eventType, otherName, detail) {
+  const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+  const rankTxt = `你现在第${lap}圈排第${k.rank}名`;
+  if (eventType === 'PRE_MATCH_BRIEFING') return `马上发车了，大家都在起跑线上，你想在语音频道里随便聊一句开个场吗？`;
+  if (eventType === 'RAM_HIT') return `${rankTxt}。刚才 ${otherName || '旁边那辆车'} 在弯道里狠狠蹭了你一下（${detail || '别车碰撞'}），你现在有点上头。`;
+  if (eventType === 'STRIKE_HIT') return `${rankTxt}。你刚被 ${otherName || '对面'} 的攻击道具炸翻了，速度掉了一大截！`;
+  if (eventType === 'MINE_HIT') return `${rankTxt}。你一脚踩中了 ${otherName || '前面人'} 偷埋的地雷，直接被炸飞了！`;
+  if (eventType === 'SHIELD_SAVE') return `${rankTxt}。刚才 ${otherName || '对面'} 想阴你，结果刚好被你的护盾完美挡下来了！`;
+  if (eventType === 'WITNESS_LEADER_STRUCK') return `${rankTxt}。你亲眼看到跑第一的 ${otherName || '领跑者'} 在你眼前被雷暴劈翻减速了！`;
+  if (eventType === 'OVERTAKE_EVENT') return `${rankTxt}。你刚刚干净利落地把 ${otherName || '前车'} 超了过去！`;
+  if (eventType === 'FINAL_LAP_SPRINT') return `进入最后一圈冲刺了！你目前排第${k.rank}名。`;
+  if (eventType === 'TEAMMATE_IN_TROUBLE') return `${rankTxt}。你的队友 ${otherName || '队友'} 刚才在附近挨炸落难了。`;
+  if (eventType === 'REPLY_TO_CHAT') return `${rankTxt}。语音频道里 ${otherName || '有人'} 刚才说了句话（${detail}），你要接茬回一句吗？`;
+  return `${rankTxt}。${detail || '场上正在激烈缠斗'}。`;
+}
+
+// Track A: 静默操作决策线（只负责路线、战术与道具）
+async function runActionDecisionTrack(k, eventType, otherName = '', detail = '') {
+  if (k.thinkingAction || llmStats.inflight >= 4) return;
+  k.thinkingAction = true;
+  llmStats.inflight++;
+  updateLlmTelemetryUi();
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    if (!k.memory || k.memory.length === 0) {
+      k.memory = [{ role: 'system', content: buildActionSystemPrompt(k) }];
+    }
+    const itemsStr = k.slots.length ? k.slots.map(s => ITEMS[s]?.name || s).join(' + ') : '空';
+    const grudgesStr = Object.entries(k.grudgeBook).map(([n, c]) => `${n}(${c}次)`).join(', ') || '无';
+    const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+    const radar = buildSpatialRadar(k);
+    const userMsg = `第${lap}/3圈 第${k.rank}名 | 红温:${Math.round(k.tilt)} | 道具:[${itemsStr}] | 宿敌:[${grudgesStr}]\n雷达:${radar}\n事件:${eventType} 对方:${otherName || '无'} ${detail}`;
+
+    k.memory.push({ role: 'user', content: userMsg });
+    if (k.memory.length > 11) k.memory = [k.memory[0], ...k.memory.slice(-10)];
+
+    const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+      body: JSON.stringify({ model: llmCfg.model, temperature: 0.7, max_tokens: 150, messages: k.memory }),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${(await resp.text()).slice(0, 80)}`);
+    const d = await resp.json();
+    const raw = d.choices?.[0]?.message?.content || '';
+    const jm = raw.match(/\{[\s\S]*\}/);
+    if (!jm) throw new Error('操作线未返回JSON');
+    const p = JSON.parse(jm[0]);
+    k.memory.push({ role: 'assistant', content: jm[0] });
+    k.memoryTurns = Math.floor((k.memory.length - 1) / 2);
+
+    llmStats.ok++;
+    llmStats.lastMs = Math.round(performance.now() - t0);
+    llmStats.lastErr = '';
+
+    if (p.thought) k.lastThought = String(p.thought).replace(/[\r\n]/g, ' ').trim().slice(0, 88);
+    if (TACTIC_SHORT[p.tactic]) setShortBurstTactic(k, p.tactic, 320, otherName || k.targetRival);
+    if (p.lane_choice && LANE_CHOICE_LABEL[p.lane_choice]) { k.llmLaneChoice = p.lane_choice; k.llmLaneUntil = tick + 340; }
+    if (['USE_NOW', 'HOLD', 'SAVE_FOR_LEADER', 'SAVE_FOR_RIVAL'].includes(p.item_policy)) {
+      k.itemPolicy = p.item_policy;
+      if (k.itemPolicy === 'USE_NOW' && k.slots.length > 0) { fireItem(k); k.itemPolicy = 'HOLD'; }
+    }
+  } catch (err) {
+    if (k.memory && k.memory.length > 1 && k.memory[k.memory.length - 1].role === 'user') k.memory.pop();
+    llmStats.fail++;
+    const msg = err?.name === 'AbortError' ? '超时(>9s)' : String(err?.message || err);
+    llmStats.lastErr = msg.includes('Failed to fetch') ? 'CORS跨域拦截(请用网关启动)' : msg.slice(0, 60);
+  } finally {
+    clearTimeout(timer);
+    k.thinkingAction = false;
+    llmStats.inflight = Math.max(0, llmStats.inflight - 1);
+    updateLlmTelemetryUi();
+  }
+}
+
+// Track B: 纯自然语音频道聊天线（无 JSON、无字数死限、纯人类对话语境）
+async function runNaturalChatTrack(k, eventType, otherName = '', detail = '', css = 'event', tag = '🎙') {
+  if (k.thinkingChat || llmStats.inflight >= 4) return;
+  k.thinkingChat = true;
+  k.lastTalkTick = tick;
+  llmStats.inflight++;
+  updateLlmTelemetryUi();
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    if (!k.chatMemory || k.chatMemory.length === 0) {
+      k.chatMemory = [{ role: 'system', content: buildNaturalChatSystemPrompt(k) }];
+    }
+    const recentChat = chatLog.slice(-6).map(m => `${m.who}：${m.text}`).join('\n');
+    const situation = describeEventNaturally(k, eventType, otherName, detail);
+    const userPrompt = `${situation}\n\n语音频道里最近大家在说：\n${recentChat || '（大家刚进房，还没人说话）'}\n\n请直接自然回复（不想插嘴就只回 [沉默]）：`;
+
+    k.chatMemory.push({ role: 'user', content: userPrompt });
+    if (k.chatMemory.length > 11) k.chatMemory = [k.chatMemory[0], ...k.chatMemory.slice(-10)];
+
+    const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+      body: JSON.stringify({ model: llmCfg.model, temperature: 0.95, max_tokens: 90, messages: k.chatMemory }),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const d = await resp.json();
+    const rawText = String(d.choices?.[0]?.message?.content || '').trim();
+    k.chatMemory.push({ role: 'assistant', content: rawText || '[沉默]' });
+
+    llmStats.ok++;
+    llmStats.lastMs = Math.round(performance.now() - t0);
+    llmStats.lastErr = '';
+
+    if (rawText && !rawText.includes('[沉默]') && !rawText.includes('沉默')) {
+      const clean = rawText.replace(/^["'「『]|["'」』]$/g, '').replace(/[\r\n]+/g, ' ').trim().slice(0, 64);
+      if (clean) {
+        k.bubbleText = clean.slice(0, 28);
+        k.bubbleUntil = tick + 220;
+        addChat(k, css, clean, `${tag}·🎙${llmStats.lastMs}ms`);
+        // 触发真实群聊接茬：被提到或附近的另一位 AI 车手听见后自然回嘴！
+        const isReply = eventType === 'REPLY_TO_CHAT';
+        if (!isReply) {
+          const listener = (otherName && karts.find(x => x.codename === otherName && !x.isHuman && !x.finished))
+            || karts.find(x => x.slotId !== k.slotId && !x.isHuman && !x.finished && Math.random() < 0.45);
+          if (listener && Math.random() < 0.72) {
+            setTimeout(() => {
+              if (!finished) runNaturalChatTrack(listener, 'REPLY_TO_CHAT', k.codename, `${k.codename}刚说：“${clean}”`, 'reply', '↩ 接茬');
+            }, 1300);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    if (k.chatMemory && k.chatMemory.length > 1 && k.chatMemory[k.chatMemory.length - 1].role === 'user') k.chatMemory.pop();
+    llmStats.fail++;
+  } finally {
+    clearTimeout(timer);
+    k.thinkingChat = false;
+    llmStats.inflight = Math.max(0, llmStats.inflight - 1);
+    updateLlmTelemetryUi();
+  }
+}
+
+// 统一入口：自动把事件分发到“操作决策线”和“纯自然聊天线”
 async function triggerAliveBrainAndChat(k, eventType, otherName = '', detail = '', css = 'event', tag = '💬') {
   if (k.isHuman) return;
   const isReply = eventType === 'REPLY_TO_CHAT';
   const isBrief = eventType === 'PRE_MATCH_BRIEFING';
   const isHighPri = isReply || isBrief || eventType === 'FINAL_LAP_SPRINT' || eventType === 'STRIKE_HIT';
-  if (!isHighPri && tick - k.lastTalkTick < 150) return;
+  if (!isHighPri && tick - k.lastTalkTick < 160) return;
 
   if (isLlmEnabled()) {
-    if (k.thinkingLlm || llmStats.inflight >= 4) return;
-    k.thinkingLlm = true;
-    if (!isBrief) k.lastTalkTick = tick;
-    llmStats.inflight++;
-    updateLlmTelemetryUi();
-    const t0 = performance.now();
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 9000);
-    try {
-      if (!k.memory || k.memory.length === 0) {
-        k.memory = [{ role: 'system', content: buildKartSystemPrompt(k) }];
-      }
-
-      const recent = chatLog.slice(-5).map(m => `${m.who}: ${m.text}`).join('\n');
-      const grudgesStr = Object.entries(k.grudgeBook).map(([n, c]) => `${n}(${c}次)`).join(', ') || '无';
-      const itemsStr = k.slots.length ? k.slots.map(s => ITEMS[s]?.name || s).join(' + ') : '空';
-      const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
-      const radar = buildSpatialRadar(k);
-      const teamInfo = matchMode === '4v4'
-        ? ' | 队友名次:' + karts.filter(x => x.teamId === k.teamId && x.slotId !== k.slotId).map(x => `${x.codename}#${x.rank}`).join(',')
-        : '';
-
-      const userMsg = isBrief
-        ? `【发车前倒计时】8辆车一字并排就位，你在${k.lane < -0.25 ? '左侧' : (k.lane > 0.25 ? '右侧' : '中间')}发车位。请结合赛前简报和你的性格，定好开局路线(lane_choice)与策略，也可以说一句开场白。`
-        : `【第${lap}/3圈 · 第${k.rank}名】红温:${Math.round(k.tilt)} | 道具:[${itemsStr}] | 宿敌:[${grudgesStr}]${teamInfo}\n路况雷达:${radar}\n刚发生:${eventType} 对方:${otherName || '无'} ${detail}\n公屏最近:\n${recent || '(暂无)'}`;
-
-      k.memory.push({ role: 'user', content: userMsg });
-      if (k.memory.length > 13) {
-        k.memory = [k.memory[0], ...k.memory.slice(-12)];
-      }
-
-      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
-        body: JSON.stringify({
-          model: llmCfg.model,
-          temperature: 0.88,
-          max_tokens: 200,
-          messages: k.memory,
-        }),
-        signal: ctrl.signal,
-      });
-
-      if (!resp.ok) {
-        const errBody = (await resp.text()).slice(0, 100);
-        throw new Error(`HTTP ${resp.status}: ${errBody}`);
-      }
-      const d = await resp.json();
-      const rawContent = d.choices?.[0]?.message?.content || '';
-      const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) throw new Error('模型未返回JSON');
-      const p = JSON.parse(jsonMatch[0]);
-
-      k.memory.push({ role: 'assistant', content: jsonMatch[0] });
-      k.memoryTurns = Math.floor((k.memory.length - 1) / 2);
-
-      llmStats.ok++;
-      llmStats.lastMs = Math.round(performance.now() - t0);
-      llmStats.lastErr = '';
-
-      if (p.thought) {
-        k.lastThought = String(p.thought).replace(/[\r\n]/g, ' ').trim().slice(0, 88);
-      }
-      if (TACTIC_SHORT[p.tactic]) {
-        setShortBurstTactic(k, p.tactic, 320, otherName || k.targetRival);
-      }
-      if (p.lane_choice && LANE_CHOICE_LABEL[p.lane_choice]) {
-        k.llmLaneChoice = p.lane_choice;
-        k.llmLaneUntil = tick + 340; // LLM 选道生效 5.6 秒
-      }
-      if (['USE_NOW', 'HOLD', 'SAVE_FOR_LEADER', 'SAVE_FOR_RIVAL'].includes(p.item_policy)) {
-        k.itemPolicy = p.item_policy;
-        if (k.itemPolicy === 'USE_NOW' && k.slots.length > 0) {
-          fireItem(k);
-          k.itemPolicy = 'HOLD';
-        }
-      }
-      if (p.speak && p.text) {
-        const clean = String(p.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 28);
-        if (clean) {
-          k.bubbleText = clean; k.bubbleUntil = tick + 200;
-          addChat(k, css, clean, `${tag}·🧠${llmStats.lastMs}ms`);
-          if (!isReply && !isBrief && otherName) {
-            const target = karts.find(x => x.codename === otherName && !x.isHuman && !x.finished);
-            if (target && Math.random() < 0.65) {
-              setTimeout(() => {
-                if (!finished) triggerAliveBrainAndChat(target, 'REPLY_TO_CHAT', k.codename, `对方刚在公屏说:${clean}`, 'reply', '↩ 回怼');
-              }, 1100);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      if (k.memory && k.memory.length > 1 && k.memory[k.memory.length - 1].role === 'user') {
-        k.memory.pop();
-      }
-      llmStats.fail++;
-      const msg = err?.name === 'AbortError' ? '请求超时(>9s)' : String(err?.message || err);
-      llmStats.lastErr = msg.includes('Failed to fetch') ? 'CORS跨域拦截或网络不通(请用llm-cors-proxy.mjs)' : msg.slice(0, 60);
-    } finally {
-      clearTimeout(timer);
-      k.thinkingLlm = false;
-      llmStats.inflight = Math.max(0, llmStats.inflight - 1);
-      updateLlmTelemetryUi();
-    }
+    const needAction = ['PRE_MATCH_BRIEFING', 'PERIODIC_RACE_CHECK', 'STRIKE_HIT', 'RAM_HIT', 'FINAL_LAP_SPRINT', 'TEAMMATE_IN_TROUBLE'].includes(eventType);
+    const needChat = eventType !== 'PERIODIC_RACE_CHECK';
+    if (needAction) runActionDecisionTrack(k, eventType, otherName, detail);
+    if (needChat) runNaturalChatTrack(k, eventType, otherName, detail, css, tag);
     return;
   }
 
@@ -919,7 +972,7 @@ function initRace() {
       visualSteer: 0, wheelSpin: 0, driftCharge: 0,
       boost: 0, shield: 0, stun: 0, invulnTimer: 0, oversteerTimer: 0, oversteerDir: 1,
       tilt: 0, slots: [], finished: false, finishTick: null, rank: i + 1,
-      bubbleText: '', bubbleUntil: 0, lastTalkTick: -999, thinkingLlm: false, memory: [], memoryTurns: 0, lastThought: '正在看赛道和对手，准备发车...', itemPolicy: 'HOLD',
+      bubbleText: '', bubbleUntil: 0, lastTalkTick: -999, thinkingAction: false, thinkingChat: false, memory: [], chatMemory: [], memoryTurns: 0, lastThought: '正在看赛道和对手，准备发车...', itemPolicy: 'HOLD',
       nextLlmPulseTick: 180 + i * 95,
     };
   });
