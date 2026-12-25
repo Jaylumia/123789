@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 3D 极速道具赛 v4.0 (赛前提示词 · 整局多轮记忆 · 实时内心独白)</title>
+<style>
+  :root {
+    --panel: rgba(10, 15, 28, 0.86);
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #f3f6fc;
+    --muted: #94a3b8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --cyan: #38bdf8;
+    --red: #ff4560;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: #04070f; color: var(--text); overflow: hidden; height: 100vh; width: 100vw;
+  }
+  #webglWrap { position: fixed; inset: 0; z-index: 1; }
+  #labelLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+
+  .kart-tag {
+    position: absolute; transform: translate(-50%, -100%);
+    text-align: center; pointer-events: none; white-space: nowrap;
+  }
+  .kart-name {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    background: rgba(6, 10, 20, 0.80); border: 1px solid rgba(255,255,255,0.22);
+    font-size: 11px; font-weight: 800; color: #fff;
+  }
+  .kart-intent {
+    display: block; font-size: 9.5px; color: #cbd5e1; margin-top: 2px;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+  }
+  .kart-bubble {
+    margin-bottom: 4px; padding: 4px 10px; border-radius: 9px;
+    background: rgba(12, 18, 34, 0.95); border: 1.5px solid #fbbf24;
+    font-size: 11.5px; font-weight: 700; color: #fff;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+  }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 8px 16px; background: rgba(6, 10, 18, 0.82); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, #00d2ff, #a78bfa, #ff4560);
+    display: grid; place-items: center; font-weight: 900; font-size: 12px;
+  }
+  .brand h1 { font-size: 14px; }
+  .brand span { font-size: 10.5px; color: var(--muted); display: block; }
+  .top-controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.18); }
+  .btn.active { background: rgba(0, 210, 255, 0.25); border-color: #00d2ff; color: #7be7ff; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.25); border-color: #34d399; color: #6ee7b7; }
+
+  .hud-left {
+    position: fixed; top: 58px; left: 14px; z-index: 8;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 13px; padding: 9px 14px;
+    font-size: 12px; pointer-events: none; min-width: 280px;
+  }
+  .hud-left strong { font-size: 16.5px; color: var(--gold); margin: 0 3px; }
+  .sub-pill { margin-top: 3px; font-size: 11px; color: var(--cyan); font-weight: 700; }
+  .intent-pill { margin-top: 4px; font-size: 11px; color: #fde68a; font-weight: 700; }
+
+  .hud-bottom-left {
+    position: fixed; left: 14px; bottom: 14px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .dual-slots { display: flex; gap: 8px; }
+  .slot-card {
+    width: 112px; padding: 7px 9px; border-radius: 12px;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.2); text-align: center;
+  }
+  .slot-card.primary-slot { border-color: #fbbf24; box-shadow: 0 0 14px rgba(251,191,36,0.28); }
+  .slot-label { font-size: 10px; color: var(--muted); }
+  .slot-val { font-size: 13px; font-weight: 800; color: #fff; margin-top: 2px; }
+  .speed-bar {
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 12px; padding: 7px 12px;
+    display: flex; gap: 14px; align-items: center; font-size: 12px;
+  }
+  .speed-num { font-size: 20px; font-weight: 900; color: var(--green); }
+  .drift-track { width: 100px; height: 8px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; }
+  .drift-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #fbbf24); width: 0%; }
+
+  .hud-right {
+    position: fixed; top: 58px; right: 14px; bottom: 14px; width: 350px; z-index: 8;
+    display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  }
+  .panel-card {
+    background: var(--panel); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+    pointer-events: auto;
+  }
+  .rank-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .rank-row {
+    display: grid; grid-template-columns: 22px 1fr auto auto; gap: 5px; align-items: center;
+    padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,0.04);
+    border-left: 3px solid #00d2ff; font-size: 11px; cursor: pointer;
+  }
+  .rank-row:hover { background: rgba(255,255,255,0.1); }
+  .rank-row.focused { background: rgba(0, 210, 255, 0.18); }
+  .style-badge { font-size: 9.5px; padding: 1px 5px; border-radius: 5px; background: rgba(167,139,250,0.2); color: #e9d5ff; font-weight: 700; }
+  .style-badge.rage { background: rgba(255, 69, 96, 0.28); color: #fda4af; }
+  .item-tag { font-size: 9.5px; padding: 1px 5px; border-radius: 99px; background: rgba(251,191,36,0.18); color: var(--gold); font-weight: 700; }
+
+  .chat-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .chat-box {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+    margin-top: 6px; padding-right: 3px;
+  }
+  .chat-msg {
+    padding: 6px 9px; border-radius: 9px; font-size: 11.5px; line-height: 1.38;
+    background: rgba(255,255,255,0.05); border-left: 3px solid #a78bfa;
+  }
+  .chat-msg.event { border-left-color: #ff4560; background: rgba(255,69,96,0.12); }
+  .chat-msg.reply { border-left-color: #38bdf8; background: rgba(56,189,248,0.11); }
+  .chat-msg.laugh { border-left-color: #fbbf24; background: rgba(251,191,36,0.11); }
+  .chat-head { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 1px; }
+
+  .hint-bar {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 8;
+    background: rgba(6, 10, 18, 0.80); border: 1px solid var(--border);
+    border-radius: 999px; padding: 5px 14px; font-size: 11px; color: var(--muted);
+    pointer-events: none; white-space: nowrap;
+  }
+  .kbd { color: #fff; font-weight: 700; margin: 0 2px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 470px; background: #0e1526; border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
+  }
+</style>
+</head>
+<body>
+<div id="webglWrap"></div>
+<div id="labelLayer"></div>
+
+<header>
+  <div class="brand">
+    <div class="logo">V2</div>
+    <div>
+      <h1>Agent Arena · 3D 真思考多轮记忆版 (v4.0)</h1>
+      <span>自定义赛前提示词 · 整局连续多轮记忆(高缓存命中) · 实时偷听AI内心独白 · 自主决定路线与道具</span>
+    </div>
+  </div>
+  <div class="top-controls">
+    <button class="btn active" id="modeFfaBtn">⚔ 8人混战</button>
+    <button class="btn" id="mode4v4Btn">4v4</button>
+    <button class="btn" id="humanBtn">🤖 8 AI 差异化观战</button>
+    <button class="btn" id="camBtn">🎥 追尾视角</button>
+    <button class="btn" id="briefBtn">📝 赛前提示词</button>
+    <button class="btn" id="llmBtn">🧠 接入LLM: 关</button>
+    <button class="btn primary" id="restartBtn">▶ 重新发车</button>
+  </div>
+</header>
+
+<div class="hud-left">
+  跟拍：<strong id="hudFocus">阿火</strong> ｜ 圈数 <strong id="hudLap">1/3</strong> ｜ 名次 <strong id="hudRank">#1</strong> ｜ <strong id="hudTime">00:00</strong>
+  <div class="sub-pill" id="hudSector">S1 · 8车宽发车直道</div>
+  <div class="intent-pill" id="hudIntent">当前意图：🏁 正常竞速 ｜ 红温 0%</div>
+  <div class="sub-pill" id="llmTelemetry" style="color:#94a3b8;font-size:10.5px;">LLM状态：未开启（当前使用本地逻辑）</div>
+  <div id="thoughtBox" style="margin-top:7px;padding:7px 9px;border-radius:9px;background:rgba(167,139,250,0.12);border:1px solid rgba(167,139,250,0.35);max-width:340px;">
+    <div style="font-size:10px;color:#c4b5fd;display:flex;justify-content:space-between;margin-bottom:2px;">
+      <span>🧠 内心独白（实时思考）</span>
+      <span id="hudMemCount">记忆: 0 轮</span>
+    </div>
+    <div id="hudThought" style="font-size:11.5px;color:#f3f6fc;line-height:1.4;">等待发车，正在观察对手站位...</div>
+  </div>
+</div>
+
+<div class="hud-bottom-left">
+  <div class="dual-slots">
+    <div class="slot-card primary-slot">
+      <div class="slot-label">主道具 [Space]</div>
+      <div class="slot-val" id="slot0Val">空</div>
+    </div>
+    <div class="slot-card">
+      <div class="slot-label">副道具 [递补]</div>
+      <div class="slot-val" id="slot1Val">空</div>
+    </div>
+  </div>
+  <div class="speed-bar">
+    <div><span class="speed-num" id="hudSpeed">0</span> <span style="font-size:10px;color:var(--muted);">km/h</span></div>
+    <div>
+      <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">漂移集气 <span id="hudDriftTxt">0%</span></div>
+      <div class="drift-track"><div class="drift-fill" id="hudDriftFill"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="hint-bar">
+  💡 点击右侧任意车手切换跟拍！观察 <b>💢阿火别车</b>、<b>📦小橘横穿抢箱</b>、<b>🦈陆沉吸尾流憋大招</b>、<b>🔪顾影贴内弯</b> · <span class="kbd">C</span>切镜头
+</div>
+
+<div class="hud-right">
+  <div class="panel-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12.5px;">实时排名 & 性格流派（点击切跟拍）</strong>
+      <span id="raceState" style="font-size:10.5px;color:var(--green);font-weight:700;">8车差异化激战</span>
+    </div>
+    <div class="rank-list" id="rankList"></div>
+  </div>
+
+  <div class="panel-card chat-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12.5px;">开黑公屏（指名互怼 + 接梗 + 沉默权）</strong>
+      <span id="chatCount" style="font-size:10.5px;color:var(--gold);font-weight:700;">0 条</span>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+  </div>
+</div>
+
+<!-- 赛前提示词（Pre-Match Briefing）编辑弹窗 -->
+<div class="modal-bg" id="briefModal">
+  <div class="modal-card" style="max-width:520px;">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">📝 赛前简报 / 全局目标提示词（Pre-Match Briefing）</h3>
+    <p style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
+      发车前这段提示词会作为<b>赛前战术简报</b>发给所有 AI 车手，并保留在它们整局的连续多轮对话记忆顶部。你可以随时修改目标（比如改成“全力保队友第一”或“不惜一切代价搞崩第一名”）。
+    </p>
+    <div class="field">
+      <textarea id="briefInput" rows="5" style="width:100%;background:#060912;border:1px solid rgba(255,255,255,0.22);color:#fff;border-radius:9px;padding:9px 10px;font-size:12.5px;line-height:1.5;outline:none;resize:vertical;">你现在参加一场3D道具赛车比赛（共3圈）。在比赛中你需要根据局势合理使用道具和选择路线：如果有人攻击或别你车，你可以选择回击、记住仇恨，也可以为了大局选择无视继续冲；如果是组队赛，必要时候可以选择保护队友或配合集火。你的核心目的是靠脑子和操作进入前三名！</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+      <button class="btn" id="closeBriefBtn">取消</button>
+      <button class="btn primary" id="saveBriefBtn">保存并重新发车</button>
+    </div>
+  </div>
+</div>
+
+<!-- 真实 LLM 接入弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">🧠 接入同一个真实大模型，驱动 8 种性格与跑法</h3>
+    <p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">
+      填入一个 OpenAI 兼容接口（如 <b>deepseek-chat</b> 或 <b>gpt-4o-mini</b>）。8 辆车会带着各自的<b>MBTI、红温值、宿敌账本和公屏最近 4 句话</b>异步请求同一个模型，自主决定<b>切换哪种物理跑法</b>以及<b>如何指名道姓接梗互怼</b>！
+    </p>
+    <div class="field"><label>Base URL</label><input type="text" id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key（仅存本页内存）</label><input type="password" id="llmKey" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input type="text" id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div id="llmTestStatus" style="font-size:11.5px;min-height:20px;margin-top:6px;color:#fbbf24;word-break:break-all;"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;">
+      <button class="btn" id="testLlmBtn">🔌 测试连通性</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="closeLlmBtn">取消</button>
+        <button class="btn primary" id="saveLlmBtn">保存并启用大模型</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+if (typeof THREE === 'undefined') {
+  document.body.innerHTML = '<div style="padding:40px;color:#fff;font-size:16px;">无法加载 Three.js CDN，请检查网络连接后刷新页面。</div>';
+  throw new Error('THREE_NOT_LOADED');
+}
+
+// =============================================================================
+// 1. Three.js 场景与 18 点立体大环线
+// =============================================================================
+const wrap = document.getElementById('webglWrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070d1d);
+scene.fog = new THREE.FogExp2(0x070d1d, 0.00145);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 1600);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+wrap.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x88ccff, 0x1a2238, 1.05));
+const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.35);
+dirLight.position.set(160, 260, 120); dirLight.castShadow = true;
+dirLight.shadow.mapSize.width = 2048; dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.camera.left = -420; dirLight.shadow.camera.right = 420;
+dirLight.shadow.camera.top = 420; dirLight.shadow.camera.bottom = -420;
+scene.add(dirLight);
+
+const groundGrid = new THREE.GridHelper(1600, 80, 0x1e3a5f, 0x0d172a);
+groundGrid.position.y = -18; scene.add(groundGrid);
+
+const buildingMat = new THREE.MeshStandardMaterial({ color: 0x0d1528, roughness: 0.7, metalness: 0.3 });
+const windowColors = [0x00d2ff, 0xff4560, 0xfbbf24, 0xa78bfa];
+for (let i = 0; i < 60; i++) {
+  const ang = (i / 60) * Math.PI * 2, dist = 390 + (i % 5) * 42, h = 50 + (i * 37) % 140, w = 18 + (i % 4) * 9;
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), buildingMat);
+  b.position.set(Math.cos(ang) * dist, h / 2 - 18, Math.sin(ang) * dist); scene.add(b);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 2.2, w + 0.6), new THREE.MeshBasicMaterial({ color: windowColors[i % 4] }));
+  strip.position.set(b.position.x, h - 24, b.position.z); scene.add(strip);
+}
+
+const CTRL_3D = [
+  new THREE.Vector3(0, 0, 0),       new THREE.Vector3(135, 0, 0),     new THREE.Vector3(255, 4, -24),
+  new THREE.Vector3(315, 12, -115), new THREE.Vector3(235, 18, -195), new THREE.Vector3(150, 14, -130),
+  new THREE.Vector3(75, 20, -215),  new THREE.Vector3(-18, 26, -170), new THREE.Vector3(-102, 32, -245),
+  new THREE.Vector3(-225, 34, -235),new THREE.Vector3(-310, 30, -140),new THREE.Vector3(-275, 18, -25),
+  new THREE.Vector3(-185, 10, 28),  new THREE.Vector3(-260, 4, 128),  new THREE.Vector3(-165, -4, 210),
+  new THREE.Vector3(-36, -6, 185),  new THREE.Vector3(54, -2, 124),   new THREE.Vector3(-45, 0, 48),
+];
+const SECTORS = [
+  { id: 'S1', name: '8车宽发车直道',   startS: 0.00, endS: 0.11, wScale: 1.00, drift: false, choke: false, wind: false },
+  { id: 'S2', name: '爬坡双发卡急弯', startS: 0.11, endS: 0.27, wScale: 0.84, drift: true,  choke: true,  wind: false },
+  { id: 'S3', name: '立交连续 S 险弯', startS: 0.27, endS: 0.42, wScale: 0.78, drift: true,  choke: true,  wind: false },
+  { id: 'S4', name: '高空云端风阻桥', startS: 0.42, endS: 0.56, wScale: 0.70, drift: false, choke: true,  wind: true  },
+  { id: 'S5', name: '下坡量子捷径弯', startS: 0.56, endS: 0.69, wScale: 0.82, drift: true,  choke: false, wind: false },
+  { id: 'S6', name: '深渊回头死亡弯', startS: 0.69, endS: 0.80, wScale: 0.74, drift: true,  choke: true,  wind: false },
+  { id: 'S7', name: '地下超导加速道', startS: 0.80, endS: 0.91, wScale: 0.92, drift: false, choke: false, wind: false },
+  { id: 'S8', name: '终极冲刺减速弯', startS: 0.91, endS: 1.00, wScale: 0.88, drift: true,  choke: true,  wind: false },
+];
+
+const trackCurve = new THREE.CatmullRomCurve3(CTRL_3D, true, 'catmullrom', 0.5);
+const trackTotalLen = trackCurve.getLength();
+const BASE_HALF_W = 16.5;
+const SAMPLES = 720;
+const trackFrames = [];
+const UP = new THREE.Vector3(0, 1, 0);
+
+for (let i = 0; i < SAMPLES; i++) {
+  const s = i / SAMPLES;
+  const pos = trackCurve.getPointAt(s);
+  const tan = trackCurve.getTangentAt(s).normalize();
+  const right = new THREE.Vector3().crossVectors(tan, UP).normalize();
+  const sec = SECTORS.find(x => s >= x.startS && s < x.endS) || SECTORS[0];
+  trackFrames.push({ pos, tan, right, halfW: BASE_HALF_W * sec.wScale, sec });
+}
+
+function sampleTrack3D(sNorm, lane = 0) {
+  const s = ((sNorm % 1) + 1) % 1;
+  const f = s * SAMPLES;
+  const i0 = Math.floor(f) % SAMPLES, i1 = (i0 + 1) % SAMPLES, frac = f - Math.floor(f);
+  const a = trackFrames[i0], b = trackFrames[i1];
+  const pos = a.pos.clone().lerp(b.pos, frac);
+  const tan = a.tan.clone().lerp(b.tan, frac).normalize();
+  const right = a.right.clone().lerp(b.right, frac).normalize();
+  const halfW = a.halfW + (b.halfW - a.halfW) * frac;
+  pos.addScaledVector(right, lane * (halfW - 1.8));
+  return { pos, tan, right, halfW, sector: a.sec };
+}
+
+function buildRibbonMesh(offsetInner, offsetOuter, yOffset, material) {
+  const positions = [], indices = [];
+  for (let i = 0; i <= SAMPLES; i++) {
+    const fr = trackFrames[i % SAMPLES];
+    const pL = fr.pos.clone().addScaledVector(fr.right, fr.halfW * offsetInner);
+    const pR = fr.pos.clone().addScaledVector(fr.right, fr.halfW * offsetOuter);
+    positions.push(pL.x, pL.y + yOffset, pL.z, pR.x, pR.y + yOffset, pR.z);
+    if (i < SAMPLES) { const b = i * 2; indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices); geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material); mesh.receiveShadow = true; return mesh;
+}
+
+scene.add(buildRibbonMesh(-1.0, 1.0, 0, new THREE.MeshStandardMaterial({ color: 0x1c2436, roughness: 0.85, side: THREE.DoubleSide })));
+scene.add(buildRibbonMesh(-1.08, -1.0, 0.08, new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5, side: THREE.DoubleSide })));
+scene.add(buildRibbonMesh(1.0, 1.08, 0.08, new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5, side: THREE.DoubleSide })));
+scene.add(buildRibbonMesh(-1.12, -1.08, 0.9, new THREE.MeshBasicMaterial({ color: 0x00d2ff, side: THREE.DoubleSide })));
+scene.add(buildRibbonMesh(1.08, 1.12, 0.9, new THREE.MeshBasicMaterial({ color: 0x00d2ff, side: THREE.DoubleSide })));
+
+const pillarMat = new THREE.MeshStandardMaterial({ color: 0x263148, roughness: 0.6 });
+for (let i = 0; i < SAMPLES; i += 24) {
+  const fr = trackFrames[i];
+  if (fr.pos.y > 4) {
+    const h = fr.pos.y + 18;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.0, h, 8), pillarMat);
+    col.position.set(fr.pos.x, fr.pos.y - h / 2 - 0.5, fr.pos.z); scene.add(col);
+  }
+}
+
+const startF = sampleTrack3D(0, 0);
+const startArch = new THREE.Group();
+startArch.position.copy(startF.pos); startArch.lookAt(startF.pos.clone().add(startF.tan));
+const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.3 });
+const postL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 13, 1.6), postMat); postL.position.set(-BASE_HALF_W - 1.2, 6.5, 0);
+const postR = new THREE.Mesh(new THREE.BoxGeometry(1.6, 13, 1.6), postMat); postR.position.set(BASE_HALF_W + 1.2, 6.5, 0);
+const beam = new THREE.Mesh(new THREE.BoxGeometry(BASE_HALF_W * 2 + 4, 2.2, 2.0), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+beam.position.set(0, 12.2, 0); startArch.add(postL, postR, beam);
+for (let g = 0; g < 16; g++) {
+  const tile = new THREE.Mesh(new THREE.PlaneGeometry(BASE_HALF_W * 2 / 16, 2.6), new THREE.MeshBasicMaterial({ color: g % 2 === 0 ? 0xffffff : 0x0f172a, side: THREE.DoubleSide }));
+  tile.rotation.x = -Math.PI / 2; tile.position.set(-BASE_HALF_W + (g + 0.5) * (BASE_HALF_W * 2 / 16), 0.08, 0); startArch.add(tile);
+}
+scene.add(startArch);
+
+// 62 个旋转道具箱 + 加速带 + 油污 + 激光门
+const ITEM_ROWS = [
+  { s: 0.075, count: 8 }, { s: 0.175, count: 7 }, { s: 0.285, count: 7 },
+  { s: 0.395, count: 6 }, { s: 0.505, count: 6 }, { s: 0.615, count: 7 },
+  { s: 0.735, count: 7 }, { s: 0.845, count: 7 }, { s: 0.945, count: 7 },
+];
+const FEATURES = [];
+const boxGeo = new THREE.BoxGeometry(1.65, 1.65, 1.65);
+const boxMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.4, transparent: true, opacity: 0.9 });
+ITEM_ROWS.forEach(row => {
+  for (let i = 0; i < row.count; i++) {
+    const lane = -0.82 + (i * 1.64) / (row.count - 1);
+    const p = sampleTrack3D(row.s, lane);
+    const mesh = new THREE.Mesh(boxGeo, boxMat);
+    mesh.position.set(p.pos.x, p.pos.y + 1.4, p.pos.z); scene.add(mesh);
+    FEATURES.push({ s: row.s, lane, kind: 'ITEM_BOX', cooldownUntil: 0, mesh });
+  }
+});
+[
+  { s: 0.04, lane: 0.0, kind: 'BOOST_PAD' }, { s: 0.04, lane: -0.55, kind: 'BOOST_PAD' }, { s: 0.04, lane: 0.55, kind: 'BOOST_PAD' },
+  { s: 0.59, lane: -0.74, kind: 'BOOST_PAD' }, { s: 0.82, lane: -0.35, kind: 'BOOST_PAD' }, { s: 0.82, lane: 0.35, kind: 'BOOST_PAD' },
+  { s: 0.96, lane: 0.0, kind: 'BOOST_PAD' },
+  { s: 0.145, lane: -0.35, kind: 'OIL_SLICK' }, { s: 0.235, lane: 0.40, kind: 'OIL_SLICK' }, { s: 0.535, lane: -0.42, kind: 'OIL_SLICK' },
+  { s: 0.335, lane: -0.45, kind: 'LASER_GATE', phase: 0 }, { s: 0.465, lane: 0.0, kind: 'LASER_GATE', phase: 60 }, { s: 0.775, lane: -0.30, kind: 'LASER_GATE', phase: 110 },
+].forEach(ft => {
+  const p = sampleTrack3D(ft.s, ft.lane);
+  let mesh;
+  if (ft.kind === 'BOOST_PAD') {
+    mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5.5), new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide }));
+    mesh.position.set(p.pos.x, p.pos.y + 0.12, p.pos.z); mesh.lookAt(p.pos.clone().add(p.tan)); mesh.rotateX(Math.PI / 2);
+  } else if (ft.kind === 'OIL_SLICK') {
+    mesh = new THREE.Mesh(new THREE.CircleGeometry(2.8, 16), new THREE.MeshStandardMaterial({ color: 0x581c87, roughness: 0.1, metalness: 0.8, side: THREE.DoubleSide }));
+    mesh.position.set(p.pos.x, p.pos.y + 0.12, p.pos.z); mesh.rotation.x = -Math.PI / 2;
+  } else {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 0.45), new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.85 }));
+    mesh.position.set(p.pos.x, p.pos.y + 1.3, p.pos.z); mesh.lookAt(p.pos.clone().add(p.tan));
+  }
+  scene.add(mesh); FEATURES.push({ ...ft, mesh });
+});
+
+// =============================================================================
+// 2. 3D 车手与赛车骨架（含红温路怒光环 + 漂移火花）
+// =============================================================================
+function create3DKartWithDriverRig(colorHex) {
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.3, metalness: 0.45 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 });
+  const rimMat  = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 3.8), bodyMat);
+  chassis.position.set(0, 0.62, 0); chassis.castShadow = true;
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 1.1), bodyMat); nose.position.set(0, 0.55, 2.25);
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.6), darkMat); spoiler.position.set(0, 1.45, -1.75);
+  const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.65, 0.35), darkMat); strutL.position.set(-0.7, 1.1, -1.7);
+  const strutR = strutL.clone(); strutR.position.x = 0.7;
+  root.add(chassis, nose, spoiler, strutL, strutR);
+
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const flameL = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.9, 8), flameMat);
+  flameL.rotation.x = -Math.PI / 2; flameL.position.set(-0.55, 0.72, -2.85); flameL.visible = false;
+  const flameR = flameL.clone(); flameR.position.x = 0.55;
+  root.add(flameL, flameR);
+
+  function makeWheel(r, w) {
+    const wg = new THREE.Group();
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 14), tireMat); tire.rotation.z = Math.PI / 2; tire.castShadow = true;
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.04, 8), rimMat); rim.rotation.z = Math.PI / 2;
+    wg.add(tire, rim); return wg;
+  }
+  const wheelFLPivot = new THREE.Group(); wheelFLPivot.position.set(-1.22, 0.48, 1.35);
+  const wheelFL = makeWheel(0.48, 0.45); wheelFLPivot.add(wheelFL);
+  const wheelFRPivot = new THREE.Group(); wheelFRPivot.position.set(1.22, 0.48, 1.35);
+  const wheelFR = makeWheel(0.48, 0.45); wheelFRPivot.add(wheelFR);
+  const wheelRL = makeWheel(0.58, 0.55); wheelRL.position.set(-1.26, 0.58, -1.35);
+  const wheelRR = makeWheel(0.58, 0.55); wheelRR.position.set(1.26, 0.58, -1.35);
+  root.add(wheelFLPivot, wheelFRPivot, wheelRL, wheelRR);
+
+  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 16), darkMat);
+  steerWheel.position.set(0, 1.28, 0.85); steerWheel.rotation.x = -0.45; root.add(steerWheel);
+
+  const driverPivot = new THREE.Group(); driverPivot.position.set(0, 0.95, -0.15);
+  const suitMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.95, 0.56), suitMat); torso.position.set(0, 0.45, 0); torso.castShadow = true;
+  driverPivot.add(torso);
+
+  const armGeo = new THREE.CylinderGeometry(0.13, 0.11, 0.95, 8);
+  const armL = new THREE.Mesh(armGeo, bodyMat); armL.position.set(-0.42, 0.55, 0.46); armL.rotation.x = Math.PI / 2 - 0.25; armL.rotation.z = -0.22;
+  const armR = new THREE.Mesh(armGeo, bodyMat); armR.position.set(0.42, 0.55, 0.46); armR.rotation.x = Math.PI / 2 - 0.25; armR.rotation.z = 0.22;
+  driverPivot.add(armL, armR);
+
+  const helmetGroup = new THREE.Group(); helmetGroup.position.set(0, 1.28, 0);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.56, 16, 14), suitMat); helmet.castShadow = true;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.28, 0.35), darkMat); visor.position.set(0, 0.02, 0.42);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.95), bodyMat); stripe.position.set(0, 0.25, 0);
+  helmetGroup.add(helmet, visor, stripe); driverPivot.add(helmetGroup);
+
+  const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 1.15), bodyMat); scarf.position.set(0, 0.88, -0.68); driverPivot.add(scarf);
+  root.add(driverPivot);
+
+  const shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(2.65, 16, 12), new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true, transparent: true, opacity: 0.5 }));
+  shieldMesh.position.y = 1.1; shieldMesh.visible = false;
+  // 红温路怒地面光环（切入 RIVAL_BULLY 时亮起！）
+  const rageRing = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.8, 24), new THREE.MeshBasicMaterial({ color: 0xff2a4b, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+  rageRing.rotation.x = -Math.PI / 2; rageRing.position.y = 0.16; rageRing.visible = false;
+  root.add(shieldMesh, rageRing);
+
+  scene.add(root);
+  return { root, wheelFLPivot, wheelFRPivot, wheels: [wheelFL, wheelFR, wheelRL, wheelRR], steerWheel, driverPivot, helmetGroup, scarf, flameL, flameR, shieldMesh, rageRing };
+}
+
+// =============================================================================
+// 3. 正常竞速底色 + 5秒短时性格爆发 + 零静默吞错真实 LLM 引擎 (v3.0)
+// =============================================================================
+const TACTIC_SHORT = {
+  NORMAL_RACE:    '🏁竞速',
+  OVERTAKE_PUSH:  '⚡超车',
+  REVENGE_BUMP:   '💢别车',
+  GRAB_ITEM:      '📦抢箱',
+  DRAFT_AND_WAIT: '🦈尾流',
+  DEFEND_LINE:    '🛡卡位',
+};
+const ITEMS = {
+  OVERLOAD_SEEKER: { name: '🚀 追踪弹' }, ORBITAL_STRIKE: { name: '⚡ 天基雷暴' },
+  EMP_BOMB: { name: '💣 脉冲水雷' },       STATIC_MINE: { name: '☢ 后置地雷' },
+  QUANTUM_MAGNET: { name: '🧲 量子磁铁' }, PHASE_SHIELD: { name: '🛡 相位护盾' },
+  NITRO_SURGE: { name: '🔥 超频氮气' },    WARP_SLIPSTREAM: { name: '🌌 时空跃迁' },
+};
+const SOLO_COLORS = [0x00d2ff, 0xff4560, 0x34d399, 0xfbbf24, 0xa78bfa, 0xf472b6, 0xfb923c, 0x2dd4bf];
+const TEAM_COLORS = { ALPHA: 0x00d2ff, BETA: 0xff4560 };
+
+let matchMode = 'ffa', humanMode = false, camMode = 0, focusIdx = 2;
+let tick = 0, totalChats = 0, finished = false;
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const llmStats = { ok: 0, fail: 0, lastMs: 0, lastErr: '', inflight: 0 };
+const keys = {};
+let karts = [], chatLog = [], droppedMines = [], missiles3D = [], fx3D = [], sparks3D = [];
+
+function isLlmEnabled() {
+  return Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model);
+}
+function updateLlmTelemetryUi() {
+  const el = document.getElementById('llmTelemetry');
+  if (!el) return;
+  if (!isLlmEnabled()) {
+    el.textContent = 'LLM状态：未开启（当前使用本地逻辑）';
+    el.style.color = '#94a3b8';
+    return;
+  }
+  if (llmStats.fail > 0 && llmStats.ok === 0) {
+    el.textContent = `LLM报错(${llmStats.fail}次)：${llmStats.lastErr}`;
+    el.style.color = '#ff4560';
+  } else {
+    el.textContent = `🧠 真LLM已接管：成功 ${llmStats.ok} | 失败 ${llmStats.fail} | ${llmStats.lastMs}ms${llmStats.inflight ? ' (请求中...)' : ''}`;
+    el.style.color = '#34d399';
+  }
+}
+
+function hexCss(n) { return '#' + n.toString(16).padStart(6, '0'); }
+function isEnemy(a, b) { return a.slotId !== b.slotId && (matchMode === 'ffa' || a.teamId !== b.teamId); }
+
+function addChat(k, css, text, tag) {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  chatLog.push({ who: k.codename, mbti: k.mbti, col: hexCss(k.color), css, text, tag });
+  if (chatLog.length > 50) chatLog.shift();
+  document.getElementById('chatBox').innerHTML = chatLog.slice().reverse().map(m => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head"><span style="color:${m.col};font-weight:700;">${m.who} (${m.mbti})</span><span>${m.tag}</span></div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+}
+
+function setShortBurstTactic(k, tactic, durationTicks, rivalName = null) {
+  k.currentTactic = tactic;
+  k.tacticUntil = tick + durationTicks;
+  if (rivalName) k.targetRival = rivalName;
+}
+
+// 赛前提示词全局变量
+let preMatchBriefing = '你现在参加一场3D道具赛车比赛（共3圈）。在比赛中你需要根据局势合理使用道具和选择路线：如果有人攻击或别你车，你可以选择回击、记住仇恨，也可以为了大局选择无视继续冲；如果是组队赛，必要时候可以选择保护队友或配合集火。你的核心目的是靠脑子和操作进入前三名！';
+
+function buildKartSystemPrompt(k) {
+  const teammates = matchMode === '4v4'
+    ? karts.filter(x => x.teamId === k.teamId && x.slotId !== k.slotId).map(x => x.codename).join('、')
+    : '无（8人各自为战FFA）';
+  return [
+    `【赛前简报与目标】\n${preMatchBriefing}`,
+    `【你的身份】你是赛车手「${k.codename}」，MBTI=${k.mbti}（${k.traitNote}）。队友：${teammates}。`,
+    `【思考与行动规范】`,
+    `1. 每次收到赛况更新，请先像真人玩家一样在 thought 里认真盘算局势（15~45字：名次、手里道具怎么用、要不要理会刚才打你的人、要不要保队友、下一步怎么超车）。`,
+    `2. 根据你的思考自主决定：`,
+    `   - tactic: "NORMAL_RACE"(正常竞速) | "OVERTAKE_PUSH"(极限切弯超车) | "REVENGE_BUMP"(5秒上头别车报复) | "GRAB_ITEM"(顺手抢箱子) | "DRAFT_AND_WAIT"(吸尾流憋道具) | "DEFEND_LINE"(稳健卡位护航)`,
+    `   - item_policy: "USE_NOW"(立刻用掉主道具) | "HOLD"(先留着等时机) | "SAVE_FOR_LEADER"(留着砸领跑) | "SAVE_FOR_RIVAL"(留着报复宿敌)`,
+    `   - speak: true 或 false（你有沉默权，专注开车时可以不说话）`,
+    `   - text: 若 speak=true，说一句自然真人开黑口语（2~22字，严禁播音腔、严禁复述赛道名）。`,
+    `3. 只输出一行合法 JSON，不要任何 Markdown 代码块：`,
+    `{"thought":"...","tactic":"...","item_policy":"...","speak":true|false,"text":"..."}`
+  ].join('\n');
+}
+
+// 统一真实 LLM 多轮连续记忆调用（保留整局 messages[]，高缓存命中 + 实时内心独白 + 自主道具策略）
+async function triggerAliveBrainAndChat(k, eventType, otherName = '', detail = '', css = 'event', tag = '💬') {
+  if (k.isHuman) return;
+  const isReply = eventType === 'REPLY_TO_CHAT';
+  const isBrief = eventType === 'PRE_MATCH_BRIEFING';
+  if (!isReply && !isBrief && tick - k.lastTalkTick < 180) return;
+
+  if (isLlmEnabled()) {
+    if (k.thinkingLlm || llmStats.inflight >= 3) return;
+    k.thinkingLlm = true;
+    if (!isBrief) k.lastTalkTick = tick;
+    llmStats.inflight++;
+    updateLlmTelemetryUi();
+    const t0 = performance.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      // 初始化该车手的整局连续对话记忆（固定 system prompt，最大化命中 API Prompt Cache！）
+      if (!k.memory || k.memory.length === 0) {
+        k.memory = [{ role: 'system', content: buildKartSystemPrompt(k) }];
+      }
+
+      const recent = chatLog.slice(-5).map(m => `${m.who}: ${m.text}`).join('\n');
+      const grudgesStr = Object.entries(k.grudgeBook).map(([n, c]) => `${n}(${c}次)`).join(', ') || '无';
+      const itemsStr = k.slots.length ? k.slots.map(s => ITEMS[s]?.name || s).join(' + ') : '空';
+      const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+      const userMsg = isBrief
+        ? `【发车前倒计时】8辆车已在起跑线就位。请结合赛前简报和你的性格，想好你这把的开局思路（thought），决定开局战术，也可以在公屏说一句开场白（或保持安静）。`
+        : `【第${lap}/3圈 · 第${k.rank}名】红温:${Math.round(k.tilt)}/100 | 手里道具:[${itemsStr}] | 宿敌账本:[${grudgesStr}]\n刚发生:${eventType} 对方:${otherName || '无'} ${detail}\n公屏最近对话:\n${recent || '(暂无)'}`;
+
+      k.memory.push({ role: 'user', content: userMsg });
+      // 滑动窗口：永远保留索引 0 的 system prompt，外加最近 12 条（6轮）连续记忆
+      if (k.memory.length > 13) {
+        k.memory = [k.memory[0], ...k.memory.slice(-12)];
+      }
+
+      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+        body: JSON.stringify({
+          model: llmCfg.model,
+          temperature: 0.85,
+          max_tokens: 180,
+          messages: k.memory,
+        }),
+        signal: ctrl.signal,
+      });
+
+      if (!resp.ok) {
+        const errBody = (await resp.text()).slice(0, 100);
+        throw new Error(`HTTP ${resp.status}: ${errBody}`);
+      }
+      const d = await resp.json();
+      const rawContent = d.choices?.[0]?.message?.content || '';
+      const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new Error('模型未返回JSON');
+      const p = JSON.parse(jsonMatch[0]);
+
+      // 把模型的真实思考与决策写入连续记忆，下一轮它就能记得自己刚才的盘算！
+      k.memory.push({ role: 'assistant', content: jsonMatch[0] });
+      k.memoryTurns = Math.floor((k.memory.length - 1) / 2);
+
+      llmStats.ok++;
+      llmStats.lastMs = Math.round(performance.now() - t0);
+      llmStats.lastErr = '';
+
+      if (p.thought) {
+        k.lastThought = String(p.thought).replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+      }
+      if (TACTIC_SHORT[p.tactic]) {
+        setShortBurstTactic(k, p.tactic, 320, otherName || k.targetRival);
+      }
+      if (['USE_NOW', 'HOLD', 'SAVE_FOR_LEADER', 'SAVE_FOR_RIVAL'].includes(p.item_policy)) {
+        k.itemPolicy = p.item_policy;
+        if (k.itemPolicy === 'USE_NOW' && k.slots.length > 0) {
+          fireItem(k);
+          k.itemPolicy = 'HOLD';
+        }
+      }
+      if (p.speak && p.text) {
+        const clean = String(p.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 28);
+        if (clean) {
+          k.bubbleText = clean; k.bubbleUntil = tick + 200;
+          addChat(k, css, clean, `${tag}·🧠${llmStats.lastMs}ms`);
+          if (!isReply && !isBrief && otherName) {
+            const target = karts.find(x => x.codename === otherName && !x.isHuman && !x.finished);
+            if (target && Math.random() < 0.65) {
+              setTimeout(() => {
+                if (!finished) triggerAliveBrainAndChat(target, 'REPLY_TO_CHAT', k.codename, `对方刚在公屏说:${clean}`, 'reply', '↩ 回怼');
+              }, 1200);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      // 若本次请求失败，弹出刚塞进去的 user 消息以免破坏对话轮次
+      if (k.memory && k.memory.length > 1 && k.memory[k.memory.length - 1].role === 'user') {
+        k.memory.pop();
+      }
+      llmStats.fail++;
+      const msg = err?.name === 'AbortError' ? '请求超时(>9s)' : String(err?.message || err);
+      llmStats.lastErr = msg.includes('Failed to fetch') ? 'CORS跨域拦截或网络不通(请用llm-cors-proxy.mjs)' : msg.slice(0, 60);
+    } finally {
+      clearTimeout(timer);
+      k.thinkingLlm = false;
+      llmStats.inflight = Math.max(0, llmStats.inflight - 1);
+      updateLlmTelemetryUi();
+    }
+    return;
+  }
+
+  // 未开启 LLM 时的轻量本地演示反馈
+  const isE = k.mbti[0] === 'E';
+  if (!isE && k.tilt < 50 && Math.random() < 0.6) return;
+  k.lastTalkTick = tick;
+  const localMap = {
+    RAM_HIT: [`${otherName}别挤啊！`, `？${otherName}往哪蹭呢`],
+    STRIKE_HIT: [`${otherName}你阴我是吧`, `草，${otherName}等着`],
+    MINE_HIT: [`谁埋的雷啊靠`, `${otherName}真阴间`],
+    SHIELD_SAVE: [`还好开了盾`, `想阴我？门都没有`],
+  };
+  const arr = localMap[eventType];
+  if (!arr) return;
+  const line = arr[Math.floor(Math.random() * arr.length)];
+  k.bubbleText = line; k.bubbleUntil = tick + 145;
+  addChat(k, css, line, `${tag}·本地`);
+}
+
+function spawnSparks(pos, colorHex, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshBasicMaterial({ color: colorHex }));
+    m.position.copy(pos).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.5, (Math.random() - 0.5) * 1.2));
+    scene.add(m);
+    sparks3D.push({ mesh: m, vx: (Math.random() - 0.5) * 0.45, vy: 0.12 + Math.random() * 0.25, vz: (Math.random() - 0.5) * 0.45, life: 16 });
+  }
+}
+
+function initRace() {
+  karts.forEach(k => { scene.remove(k.rig.root); k.tagEl.remove(); });
+  droppedMines.forEach(m => scene.remove(m.mesh));
+  missiles3D.forEach(m => scene.remove(m.mesh));
+  fx3D.forEach(f => scene.remove(f.mesh));
+  sparks3D.forEach(s => scene.remove(s.mesh));
+  tick = 0; totalChats = 0; finished = false;
+  karts = []; chatLog = []; droppedMines = []; missiles3D = []; fx3D = []; sparks3D = [];
+  FEATURES.forEach(f => { if (f.kind === 'ITEM_BOX') { f.cooldownUntil = 0; f.mesh.visible = true; } });
+
+  // 所有人默认都是正常竞速，性格只体现在“遇到特定事件时的短时反应”
+  const defs = [
+    { name: humanMode ? '你' : '星轨', mbti: 'INTP', trait: '冷静理性、爱吐槽走线', agi: 72, tec: 76, tiltTh: 65, greed: 0.35 },
+    { name: '林岚', mbti: 'ISFJ', trait: '平时稳健、被欺负狠了才反击', agi: 70, tec: 75, tiltTh: 72, greed: 0.30 },
+    { name: '阿火', mbti: 'ESTP', trait: '胜负欲强、被超车或挨炸容易5秒短时上头别车', agi: 76, tec: 62, tiltTh: 35, greed: 0.45 },
+    { name: '苏白', mbti: 'ENTP', trait: '爱整活调侃、敢赌加速带', agi: 77, tec: 70, tiltTh: 52, greed: 0.50 },
+    { name: '陈骁', mbti: 'ENTJ', trait: '追求极致切弯超车、嘴硬不服输', agi: 78, tec: 74, tiltTh: 55, greed: 0.35 },
+    { name: '陆沉', mbti: 'INTJ', trait: '话少心黑、爱吸尾流憋道具到险道阴人', agi: 74, tec: 84, tiltTh: 65, greed: 0.40 },
+    { name: '小橘', mbti: 'ENFP', trait: '气氛组、空槽时爱贪道具箱', agi: 73, tec: 64, tiltTh: 55, greed: 0.85 },
+    { name: '顾影', mbti: 'ISTP', trait: '沉默高手、贴内弯极快几乎不发公屏', agi: 80, tec: 86, tiltTh: 78, greed: 0.25 },
+  ];
+  const teams = matchMode === '4v4'
+    ? ['ALPHA', 'ALPHA', 'ALPHA', 'ALPHA', 'BETA', 'BETA', 'BETA', 'BETA']
+    : defs.map((_, i) => `SOLO_${i}`);
+
+  const labelLayer = document.getElementById('labelLayer');
+  karts = defs.map((d, i) => {
+    const col = matchMode === 'ffa' ? SOLO_COLORS[i] : TEAM_COLORS[teams[i]];
+    const tagEl = document.createElement('div'); tagEl.className = 'kart-tag'; labelLayer.appendChild(tagEl);
+    return {
+      slotId: `K_${i}`, codename: d.name, mbti: d.mbti, traitNote: d.trait, teamId: teams[i], color: col,
+      isHuman: humanMode && i === 0, rig: create3DKartWithDriverRig(col), tagEl,
+      currentTactic: 'NORMAL_RACE', tacticUntil: 0, intentLabel: '🏁 正常竞速',
+      tiltThreshold: d.tiltTh, greed: d.greed, grudgeBook: {}, targetRival: null,
+      maxSpeed: (0.76 + ((d.agi - 15) / 75) * 0.18) / trackTotalLen,
+      accel: (0.012 + ((d.agi - 15) / 75) * 0.007) / trackTotalLen,
+      launchDelay: Math.max(0, Math.round((85 - d.tec) * 0.3)),
+      driftEff: 0.85 + ((d.tec - 15) / 75) * 0.6,
+      dist: 0, lane: -0.82 + (i * (1.64 / 7)), targetLaneSmooth: -0.82 + (i * (1.64 / 7)),
+      speed: 0, visualSteer: 0, wheelSpin: 0, driftCharge: 0,
+      boost: 0, shield: 0, stun: 0, invulnTimer: 0, oversteerTimer: 0, oversteerDir: 1,
+      tilt: 0, slots: [], finished: false, finishTick: null, rank: i + 1,
+      bubbleText: '', bubbleUntil: 0, lastTalkTick: -999, thinkingLlm: false, memory: [], memoryTurns: 0, lastThought: '正在看赛道和对手，准备发车...', itemPolicy: 'HOLD',
+      nextLlmPulseTick: 180 + i * 95,
+    };
+  });
+
+  if (humanMode) focusIdx = 0;
+  document.getElementById('raceState').textContent = '正常竞速 + 短时性格爆发';
+  document.getElementById('raceState').style.color = '#34d399';
+  document.getElementById('chatBox').innerHTML = '';
+  updateLlmTelemetryUi();
+  // 如果已开启真 LLM，发车时给重点 AI 下发赛前简报，让它们先思考开局策略！
+  if (isLlmEnabled()) {
+    [karts[2], karts[3], karts[5]].forEach((k, idx) => {
+      if (k && !k.isHuman) {
+        setTimeout(() => {
+          if (!finished) triggerAliveBrainAndChat(k, 'PRE_MATCH_BRIEFING', '', '', 'ambient', '📋 赛前思考');
+        }, 300 + idx * 900);
+      }
+    });
+  }
+}
+
+function rollItem(k) {
+  const r = Math.random();
+  if (k.rank <= 2) return r < 0.35 ? 'STATIC_MINE' : (r < 0.65 ? 'PHASE_SHIELD' : 'NITRO_SURGE');
+  if (k.rank <= 5) return r < 0.30 ? 'OVERLOAD_SEEKER' : (r < 0.55 ? 'NITRO_SURGE' : (r < 0.78 ? 'EMP_BOMB' : 'ORBITAL_STRIKE'));
+  return r < 0.35 ? 'WARP_SLIPSTREAM' : (r < 0.70 ? 'ORBITAL_STRIKE' : 'OVERLOAD_SEEKER');
+}
+
+function applyHit(attacker, victim, eventType, stunTicks) {
+  if (victim.invulnTimer > 0) return;
+  if (victim.shield > 0) {
+    victim.shield = 0;
+    triggerAliveBrainAndChat(victim, 'SHIELD_SAVE', attacker.codename || '对面', '', 'reply', '🛡 护盾');
+    return;
+  }
+  victim.stun = Math.max(victim.stun, stunTicks);
+  victim.tilt = Math.min(100, victim.tilt + 28);
+  if (attacker && attacker.codename) {
+    victim.grudgeBook[attacker.codename] = (victim.grudgeBook[attacker.codename] || 0) + 1;
+    // 挨炸后触发 5 秒短时上头别车（不会一辈子一直别车！）
+    if (victim.tilt >= victim.tiltThreshold) {
+      setShortBurstTactic(victim, 'REVENGE_BUMP', 300, attacker.codename);
+    }
+  }
+  spawnSparks(sampleTrack3D(victim.dist, victim.lane).pos, 0xff4560, 14);
+  triggerAliveBrainAndChat(victim, eventType, attacker.codename || '对面', '', 'event', '💥 挨炸');
+}
+
+function fireItem(k) {
+  if (!k.slots.length) return;
+  const it = k.slots.shift();
+  const p = sampleTrack3D(k.dist, k.lane);
+
+  if (it === 'NITRO_SURGE' || it === 'QUANTUM_MAGNET') { k.boost = Math.max(k.boost, 125); return; }
+  if (it === 'WARP_SLIPSTREAM') { k.boost = Math.max(k.boost, 180); k.invulnTimer = Math.max(k.invulnTimer, 180); return; }
+  if (it === 'PHASE_SHIELD') { k.shield = Math.max(k.shield, 280); return; }
+  if (it === 'STATIC_MINE') {
+    const ms = ((k.dist - 0.004) % 1 + 1) % 1;
+    const mp = sampleTrack3D(ms, k.lane);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.5, 12), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xef4444, emissiveIntensity: 0.6 }));
+    mesh.position.set(mp.pos.x, mp.pos.y + 0.3, mp.pos.z); scene.add(mesh);
+    droppedMines.push({ s: ms, lane: k.lane, owner: k, mesh, expireTick: tick + 1200 });
+    return;
+  }
+
+  const rivals = karts.filter(x => isEnemy(k, x) && !x.finished).sort((a, b) => a.rank - b.rank);
+  if (!rivals.length) return;
+
+  let target = rivals.find(r => r.dist > k.dist) || rivals[0];
+  if (k.currentTactic === 'REVENGE_BUMP' && k.targetRival) {
+    const found = rivals.find(r => r.codename === k.targetRival);
+    if (found) target = found;
+  }
+
+  if (it === 'ORBITAL_STRIKE') {
+    const beamTarget = k.currentTactic === 'REVENGE_BUMP' ? target : rivals[0];
+    const lp = sampleTrack3D(beamTarget.dist, beamTarget.lane).pos;
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 90, 12), new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78 }));
+    mesh.position.set(lp.x, lp.y + 45, lp.z); scene.add(mesh); fx3D.push({ mesh, life: 32 });
+    applyHit(k, beamTarget, 'STRIKE_HIT', 82);
+    return;
+  }
+  const mMesh = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff4560 }));
+  mMesh.position.copy(p.pos).add(new THREE.Vector3(0, 1.2, 0)); scene.add(mMesh);
+  missiles3D.push({ owner: k, target, mesh: mMesh, life: 90 });
+}
+
+let prevSpace = false;
+function stepSimulation() {
+  if (finished) return;
+  tick++;
+
+  for (const ft of FEATURES) {
+    if (ft.kind === 'ITEM_BOX') {
+      ft.mesh.visible = ft.cooldownUntil <= tick;
+      if (ft.mesh.visible) { ft.mesh.rotation.y += 0.04; ft.mesh.rotation.x += 0.02; }
+    } else if (ft.kind === 'LASER_GATE') {
+      const on = ((tick + ft.phase) % 240) < 120;
+      ft.mesh.material.color.setHex(on ? 0xef4444 : 0x475569); ft.mesh.material.opacity = on ? 0.85 : 0.25;
+    }
+  }
+
+  for (let i = missiles3D.length - 1; i >= 0; i--) {
+    const ms = missiles3D[i]; ms.life--;
+    const tp = sampleTrack3D(ms.target.dist, ms.target.lane).pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+    const dir = tp.clone().sub(ms.mesh.position);
+    if (dir.length() < 2.6 || ms.life <= 0) {
+      applyHit(ms.owner, ms.target, 'STRIKE_HIT', 68);
+      scene.remove(ms.mesh); missiles3D.splice(i, 1);
+    } else ms.mesh.position.addScaledVector(dir.normalize(), 2.2);
+  }
+  for (let i = fx3D.length - 1; i >= 0; i--) {
+    fx3D[i].life--; fx3D[i].mesh.material.opacity = fx3D[i].life / 32;
+    if (fx3D[i].life <= 0) { scene.remove(fx3D[i].mesh); fx3D.splice(i, 1); }
+  }
+  for (let i = sparks3D.length - 1; i >= 0; i--) {
+    const sp = sparks3D[i]; sp.life--;
+    sp.mesh.position.x += sp.vx; sp.mesh.position.y += sp.vy; sp.mesh.position.z += sp.vz; sp.vy -= 0.02;
+    if (sp.life <= 0) { scene.remove(sp.mesh); sparks3D.splice(i, 1); }
+  }
+  for (let i = droppedMines.length - 1; i >= 0; i--) {
+    if (droppedMines[i].expireTick <= tick) { scene.remove(droppedMines[i].mesh); droppedMines.splice(i, 1); }
+  }
+
+  for (const k of karts) {
+    if (k.finished) continue;
+    const sNorm = ((k.dist % 1) + 1) % 1;
+    const sec = SECTORS.find(x => sNorm >= x.startS && sNorm < x.endS) || SECTORS[0];
+    const lap = Math.min(3, Math.floor(Math.max(0, k.dist)) + 1);
+
+    // 短时性格爆发到期后，自动回归正常竞速！
+    if (!k.isHuman && k.currentTactic !== 'NORMAL_RACE' && tick >= k.tacticUntil) {
+      k.currentTactic = 'NORMAL_RACE';
+    }
+    // 开启真 LLM 时，定期轮询让大模型根据局势微调战术或自然闲聊
+    if (!k.isHuman && isLlmEnabled() && tick >= k.nextLlmPulseTick) {
+      k.nextLlmPulseTick = tick + 420 + Math.floor(Math.random() * 240);
+      triggerAliveBrainAndChat(k, 'PERIODIC_RACE_CHECK', '', `当前在${sec.name}`, 'ambient', '💬 闲聊');
+    }
+
+    let throttle = 1, steer = 0, drift = false, fire = false;
+    if (tick < k.launchDelay && !k.isHuman) throttle = 0.35;
+
+    const frontCar = karts.find(o => o.slotId !== k.slotId && !o.finished && o.dist > k.dist && o.dist - k.dist < 0.018 && Math.abs(o.lane - k.lane) < 0.22);
+    const slipstreamBonus = frontCar ? 1.07 : 1.0;
+
+    if (k.isHuman) {
+      throttle = (keys['KeyW'] || keys['ArrowUp']) ? 1 : ((keys['KeyS'] || keys['ArrowDown']) ? -0.8 : 0.25);
+      steer = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      drift = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      const curSp = Boolean(keys['Space']); fire = curSp && !prevSpace; prevSpace = curSp;
+      k.intentLabel = '🎮 人类手操';
+    } else {
+      // 1. 默认底色：所有人都在认真竞速（弯道切内线、直道找空位超车）
+      let desired = sec.drift ? -0.58 : (frontCar ? (frontCar.lane > 0 ? -0.45 : 0.45) : 0.0);
+      let avoidDist = 0.044;
+      let resp = 0.18;
+      k.intentLabel = frontCar ? `🏁 绕开 ${frontCar.codename} 超车` : '🏁 正常竞速';
+
+      // 空槽路过道具排时，按贪心度短时顺手抢箱子
+      if (k.currentTactic === 'NORMAL_RACE' && k.slots.length === 0 && Math.random() < k.greed * 0.08) {
+        setShortBurstTactic(k, 'GRAB_ITEM', 150);
+      }
+
+      // 2. 短时性格战术覆盖（仅持续 3~5 秒，绝不死板锁死一整局！）
+      if (k.currentTactic === 'REVENGE_BUMP') {
+        const rival = karts.find(o => o.codename === k.targetRival && !o.finished);
+        if (rival && Math.abs(rival.dist - k.dist) < 0.045) {
+          desired = rival.lane; resp = 0.26; avoidDist = 0.025;
+          k.intentLabel = `💢 5秒上头别 ${rival.codename}`;
+        } else {
+          k.intentLabel = `💢 追赶 ${k.targetRival || '对手'}`;
+        }
+      } else if (k.currentTactic === 'GRAB_ITEM' && k.slots.length < 2) {
+        let foundBox = null;
+        for (const ft of FEATURES) {
+          if (ft.kind === 'ITEM_BOX' && ft.cooldownUntil <= tick && ft.s > sNorm && ft.s - sNorm < 0.06) { foundBox = ft.lane; break; }
+        }
+        if (foundBox !== null) { desired = foundBox; resp = 0.25; k.intentLabel = '📦 顺手抢道具箱'; }
+      } else if (k.currentTactic === 'DRAFT_AND_WAIT') {
+        const ahead = karts.find(o => o.slotId !== k.slotId && !o.finished && o.dist > k.dist && o.dist - k.dist < 0.03);
+        if (ahead) { desired = ahead.lane; k.intentLabel = `🦈 吸 ${ahead.codename} 尾流`; }
+      } else if (k.currentTactic === 'OVERTAKE_PUSH') {
+        desired = sec.drift ? -0.82 : (frontCar ? (frontCar.lane > 0 ? -0.6 : 0.6) : 0.0);
+        resp = 0.24; k.intentLabel = '⚡ 极限切弯超车';
+      } else if (k.currentTactic === 'DEFEND_LINE') {
+        desired = sec.drift ? -0.45 : 0.0; avoidDist = 0.055; k.intentLabel = '🛡 稳健卡位防守';
+      }
+
+      for (const ft of FEATURES) {
+        if ((ft.kind === 'OIL_SLICK' || ft.kind === 'LASER_GATE') && ft.s > sNorm && ft.s - sNorm < avoidDist && Math.abs(k.lane - ft.lane) < 0.28) {
+          desired = ft.lane > 0 ? -0.58 : 0.58;
+        }
+      }
+
+      k.targetLaneSmooth = k.targetLaneSmooth * (1 - resp) + desired * resp;
+      steer = Math.max(-1, Math.min(1, (k.targetLaneSmooth - k.lane) * 2.8));
+      drift = sec.drift && k.speed > k.maxSpeed * 0.66;
+
+      if (k.slots.length > 0) {
+        const it = k.slots[0];
+        if (isLlmEnabled() && k.itemPolicy === 'HOLD' && k.slots.length < 2) {
+          fire = false; // 尊重 LLM 的“先忍着不放”决策
+        } else if (isLlmEnabled() && k.itemPolicy === 'USE_NOW') {
+          fire = true; k.itemPolicy = 'HOLD';
+        } else if (it === 'PHASE_SHIELD') {
+          fire = k.rank <= 3;
+        } else if (k.currentTactic === 'DRAFT_AND_WAIT') {
+          fire = sec.choke || k.slots.length === 2;
+        } else {
+          fire = k.slots.length === 2 ? Math.random() < 0.06 : Math.random() < 0.025;
+        }
+      }
+    }
+
+    k.visualSteer = k.visualSteer * 0.78 + steer * 0.22;
+    if (fire && k.slots.length > 0) fireItem(k);
+    if (k.boost > 0) k.boost--;
+    if (k.shield > 0) k.shield--;
+    if (k.stun > 0) k.stun--;
+    if (k.invulnTimer > 0) k.invulnTimer--;
+
+    if (drift && k.speed > k.maxSpeed * 0.55) {
+      k.driftCharge += 1.45 * k.driftEff;
+      if (tick % 6 === 0) spawnSparks(sampleTrack3D(k.dist, k.lane).pos, 0x38bdf8, 2);
+      if (k.driftCharge >= 100) { k.driftCharge = 0; k.boost = Math.max(k.boost, 68); }
+    } else k.driftCharge = Math.max(0, k.driftCharge - 0.5);
+
+    const wallF = Math.abs(k.lane) > 0.88 ? 0.82 : 1.0;
+    const cap = k.maxSpeed * slipstreamBonus * (k.boost > 0 ? 1.32 : 1.0) * (k.stun > 0 ? 0.48 : 1.0) * wallF;
+    if (throttle > 0) k.speed = Math.min(cap, k.speed + k.accel * throttle);
+    else k.speed = Math.max(0, k.speed + k.accel * 1.4 * throttle);
+    if (k.speed > cap) k.speed = k.speed * 0.93 + cap * 0.07;
+
+    k.lane = Math.max(-0.92, Math.min(0.92, k.lane + steer * 0.034 + (sec.wind ? 0.008 : 0)));
+    const prevS = ((k.dist % 1) + 1) % 1;
+    k.dist += k.speed;
+    const curS = ((k.dist % 1) + 1) % 1;
+    if (k.dist >= 3.0) { k.finished = true; k.finishTick = tick; }
+
+    for (const ft of FEATURES) {
+      if (prevS < ft.s && curS >= ft.s && Math.abs(k.lane - ft.lane) < 0.21) {
+        if (ft.kind === 'ITEM_BOX' && ft.cooldownUntil <= tick) {
+          ft.cooldownUntil = tick + 95;
+          if (k.slots.length < 2) k.slots.push(rollItem(k));
+        } else if (ft.kind === 'BOOST_PAD') k.boost = Math.max(k.boost, 85);
+        else if (ft.kind === 'OIL_SLICK' && k.shield <= 0 && k.invulnTimer <= 0) k.stun = Math.max(k.stun, 42);
+        else if (ft.kind === 'LASER_GATE' && k.shield <= 0 && k.invulnTimer <= 0 && ((tick + ft.phase) % 240) < 120) k.stun = Math.max(k.stun, 60);
+      }
+    }
+    for (let mIdx = droppedMines.length - 1; mIdx >= 0; mIdx--) {
+      const m = droppedMines[mIdx];
+      if (m.owner.slotId !== k.slotId && Math.abs(curS - m.s) < 0.007 && Math.abs(k.lane - m.lane) < 0.18) {
+        scene.remove(m.mesh); droppedMines.splice(mIdx, 1);
+        applyHit(m.owner, k, 'MINE_HIT', 68);
+      }
+    }
+    k.tilt = Math.max(0, k.tilt - 0.02);
+
+    // 同步 3D 骨架与光效
+    const sp = sampleTrack3D(k.dist, k.lane);
+    k.rig.root.position.copy(sp.pos);
+    k.rig.root.lookAt(sp.pos.clone().add(sp.tan));
+    k.rig.root.rotateY(-k.visualSteer * (k.oversteerTimer > 0 ? 0.42 : 0.20));
+
+    k.rig.wheelFLPivot.rotation.y = -k.visualSteer * 0.45;
+    k.rig.wheelFRPivot.rotation.y = -k.visualSteer * 0.45;
+    k.wheelSpin += k.speed * trackTotalLen * 1.4;
+    k.rig.wheels.forEach(w => { w.rotation.x = k.wheelSpin; });
+    k.rig.steerWheel.rotation.z = k.visualSteer * 0.65;
+
+    k.rig.driverPivot.rotation.z = k.visualSteer * 0.36;
+    k.rig.driverPivot.rotation.x = k.stun > 0 ? -0.25 : (k.boost > 0 ? 0.22 : 0.05);
+    k.rig.helmetGroup.rotation.y = -k.visualSteer * 0.34;
+    k.rig.scarf.rotation.y = Math.sin(tick * 0.25 + k.rank) * 0.28;
+
+    const showFlame = k.boost > 0;
+    k.rig.flameL.visible = showFlame; k.rig.flameR.visible = showFlame;
+    k.rig.shieldMesh.visible = k.shield > 0 || k.invulnTimer > 0;
+    k.rig.rageRing.visible = k.currentTactic === 'REVENGE_BUMP';
+  }
+
+  // 真实车体别车撞击物理结算（带火花 + 横向击退 + 记仇互怼！）
+  for (let i = 0; i < karts.length; i++) {
+    for (let j = i + 1; j < karts.length; j++) {
+      const a = karts[i], b = karts[j];
+      if (a.finished || b.finished) continue;
+      if (Math.abs(a.dist - b.dist) < 0.0024 && Math.abs(a.lane - b.lane) < 0.13) {
+        const dir = a.lane < b.lane ? -1 : 1;
+        const aBully = a.currentTactic === 'REVENGE_BUMP' ? 1.5 : 1.0;
+        const bBully = b.currentTactic === 'REVENGE_BUMP' ? 1.5 : 1.0;
+        a.lane = Math.max(-0.92, Math.min(0.92, a.lane + dir * 0.06 * bBully));
+        b.lane = Math.max(-0.92, Math.min(0.92, b.lane - dir * 0.06 * aBully));
+        spawnSparks(sampleTrack3D(a.dist, (a.lane + b.lane) / 2).pos, 0xfbbf24, 10);
+        if (aBully > 1.0) {
+          b.tilt = Math.min(100, b.tilt + 16);
+          b.grudgeBook[a.codename] = (b.grudgeBook[a.codename] || 0) + 1;
+          triggerAliveBrainAndChat(b, 'RAM_HIT', a.codename, '被对方故意别车', 'event', '💢 别车冲突');
+        } else if (Math.random() < 0.25) {
+          triggerAliveBrainAndChat(a, 'RAM_HIT', b.codename, '弯道擦碰', 'event', '💢 擦碰');
+        }
+      }
+    }
+  }
+
+  const ranked = [...karts].sort((a, b) => (a.finished && b.finished) ? a.finishTick - b.finishTick : (a.finished ? -1 : (b.finished ? 1 : b.dist - a.dist)));
+  ranked.forEach((k, idx) => k.rank = idx + 1);
+  if (karts.every(k => k.finished)) {
+    finished = true;
+    document.getElementById('raceState').textContent = `完赛 · 冠军 ${ranked[0].codename}！`;
+    document.getElementById('raceState').style.color = '#fbbf24';
+  }
+}
+
+// =============================================================================
+// 4. 3D 相机跟随 + 屏幕投影气泡 + HUD
+// =============================================================================
+const camPosSmooth = new THREE.Vector3(0, 12, -20);
+const camLookSmooth = new THREE.Vector3(0, 2, 10);
+
+function updateCameraAndLabels() {
+  const f = karts[focusIdx] || karts[0];
+  const sp = sampleTrack3D(f.dist, f.lane);
+
+  let desiredPos, desiredLook, targetFov = 62;
+  if (camMode === 0) {
+    desiredPos = sp.pos.clone().addScaledVector(sp.tan, -13.5).add(new THREE.Vector3(0, 6.2, 0));
+    desiredLook = sp.pos.clone().addScaledVector(sp.tan, 12).add(new THREE.Vector3(0, 1.5, 0));
+    targetFov = f.boost > 0 ? 74 : 62;
+  } else if (camMode === 1) {
+    desiredPos = sp.pos.clone().addScaledVector(sp.tan, -6.2).addScaledVector(sp.right, 3.8).add(new THREE.Vector3(0, 3.4, 0));
+    desiredLook = sp.pos.clone().add(new THREE.Vector3(0, 1.6, 0));
+    targetFov = 54;
+  } else {
+    desiredPos = sp.pos.clone().addScaledVector(sp.tan, -26).add(new THREE.Vector3(0, 34, 0));
+    desiredLook = sp.pos.clone().addScaledVector(sp.tan, 8);
+    targetFov = 58;
+  }
+
+  camPosSmooth.lerp(desiredPos, 0.14); camLookSmooth.lerp(desiredLook, 0.18);
+  camera.position.copy(camPosSmooth); camera.lookAt(camLookSmooth);
+  camera.fov += (targetFov - camera.fov) * 0.1; camera.updateProjectionMatrix();
+
+  const tmpV = new THREE.Vector3();
+  karts.forEach(k => {
+    tmpV.copy(k.rig.root.position).add(new THREE.Vector3(0, 3.3, 0)).project(camera);
+    if (tmpV.z > 1) { k.tagEl.style.display = 'none'; return; }
+    k.tagEl.style.display = 'block';
+    k.tagEl.style.left = `${(tmpV.x * 0.5 + 0.5) * window.innerWidth}px`;
+    k.tagEl.style.top = `${(-tmpV.y * 0.5 + 0.5) * window.innerHeight}px`;
+    const bubbleHtml = (k.bubbleText && tick < k.bubbleUntil) ? `<div class="kart-bubble">${k.bubbleText}</div>` : '';
+    k.tagEl.innerHTML = `${bubbleHtml}<div class="kart-name" style="border-color:${hexCss(k.color)};">#${k.rank} ${k.codename}</div><span class="kart-intent">${k.intentLabel}</span>`;
+  });
+}
+
+window.focusKart = function(idx) { focusIdx = idx; };
+
+function updateHud() {
+  const f = karts[focusIdx] || karts[0];
+  const sp = sampleTrack3D(f.dist, f.lane);
+  const sec = Math.floor(tick / 60);
+  document.getElementById('hudFocus').textContent = `${f.codename} (${f.mbti})`;
+  document.getElementById('hudLap').textContent = `${Math.min(3, Math.floor(Math.max(0, f.dist)) + 1)}/3`;
+  document.getElementById('hudRank').textContent = `#${f.rank}`;
+  document.getElementById('hudTime').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  document.getElementById('hudSector').textContent = `${sp.sector.id} · ${sp.sector.name}`;
+  document.getElementById('hudIntent').textContent = `当前意图：${f.intentLabel} ｜ 道具策略:${f.itemPolicy} ｜ 红温 ${Math.round(f.tilt)}%`;
+  document.getElementById('hudThought').textContent = f.isHuman ? '（当前为人类手操视角，点击右侧任意 AI 车手可实时偷听它的内心独白）' : (f.lastThought || '思考中...');
+  document.getElementById('hudMemCount').textContent = `连续记忆: ${f.memoryTurns || 0} 轮`;
+  document.getElementById('hudSpeed').textContent = Math.round(f.speed * trackTotalLen * 245);
+  document.getElementById('hudDriftTxt').textContent = `${Math.round(f.driftCharge)}%`;
+  document.getElementById('hudDriftFill').style.width = `${Math.min(100, f.driftCharge)}%`;
+  document.getElementById('slot0Val').textContent = f.slots[0] ? ITEMS[f.slots[0]].name : '空';
+  document.getElementById('slot1Val').textContent = f.slots[1] ? ITEMS[f.slots[1]].name : '空';
+
+  const sorted = karts.map((k, idx) => ({ k, idx })).sort((a, b) => a.k.rank - b.k.rank);
+  document.getElementById('rankList').innerHTML = sorted.map(({ k, idx }) => `
+    <div class="rank-row ${idx === focusIdx ? 'focused' : ''}" style="border-left-color:${hexCss(k.color)};" onclick="focusKart(${idx})">
+      <strong>#${k.rank}</strong>
+      <span>${k.codename} <span style="color:var(--muted);font-size:9.5px;">${k.mbti}</span></span>
+      <span class="style-badge ${k.currentTactic === 'REVENGE_BUMP' ? 'rage' : ''}">${TACTIC_SHORT[k.currentTactic]}</span>
+      <span class="item-tag">${k.slots[0] ? ITEMS[k.slots[0]].name.slice(0, 4) : `${Math.min(100, Math.round((k.dist / 3) * 100))}%`}</span>
+    </div>
+  `).join('');
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  stepSimulation();
+  updateCameraAndLabels();
+  if (tick % 4 === 0) updateHud();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyC') cycleCam();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function cycleCam() {
+  camMode = (camMode + 1) % 3;
+  document.getElementById('camBtn').textContent = camMode === 0 ? '🎥 追尾视角' : (camMode === 1 ? '🎥 车手骨架近景' : '🎥 高空俯视');
+}
+document.getElementById('modeFfaBtn').addEventListener('click', () => { matchMode = 'ffa'; document.getElementById('modeFfaBtn').classList.add('active'); document.getElementById('mode4v4Btn').classList.remove('active'); initRace(); });
+document.getElementById('mode4v4Btn').addEventListener('click', () => { matchMode = '4v4'; document.getElementById('mode4v4Btn').classList.add('active'); document.getElementById('modeFfaBtn').classList.remove('active'); initRace(); });
+document.getElementById('humanBtn').addEventListener('click', e => {
+  humanMode = !humanMode; e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类驾驶' : '🤖 8 AI 差异化观战'; initRace();
+});
+document.getElementById('camBtn').addEventListener('click', cycleCam);
+document.getElementById('restartBtn').addEventListener('click', initRace);
+
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('testLlmBtn').addEventListener('click', async () => {
+  const url = document.getElementById('llmUrl').value.trim().replace(/\/+$/, '');
+  const key = document.getElementById('llmKey').value.trim();
+  const model = document.getElementById('llmModel').value.trim();
+  const st = document.getElementById('llmTestStatus');
+  if (!url || !key || !model) { st.style.color = '#ff4560'; st.textContent = '请先填完整 Base URL、API Key 和 Model'; return; }
+  st.style.color = '#fbbf24'; st.textContent = '正在测试连通性（最多等8秒）...';
+  const t0 = performance.now();
+  const ctrl = new AbortController();
+  const tm = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, max_tokens: 20, messages: [{ role: 'user', content: '只回复OK' }] }),
+      signal: ctrl.signal,
+    });
+    const ms = Math.round(performance.now() - t0);
+    if (!resp.ok) {
+      const txt = (await resp.text()).slice(0, 120);
+      st.style.color = '#ff4560'; st.textContent = `❌ 失败 HTTP ${resp.status} (${ms}ms): ${txt}`;
+      return;
+    }
+    const d = await resp.json();
+    const reply = d.choices?.[0]?.message?.content || '(空)';
+    st.style.color = '#34d399'; st.textContent = `✅ 连通成功！耗时 ${ms}ms，模型回复：${reply}`;
+  } catch (err) {
+    st.style.color = '#ff4560';
+    const msg = err?.name === 'AbortError' ? '连接超时(>8s)' : String(err?.message || err);
+    st.textContent = msg.includes('Failed to fetch')
+      ? '❌ 浏览器跨域(CORS)拦截或地址不通！请运行包里的 llm-cors-proxy.mjs 本地转发。'
+      : `❌ 报错: ${msg}`;
+  } finally { clearTimeout(tm); }
+});
+
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  llmStats.ok = 0; llmStats.fail = 0; llmStats.lastErr = '';
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (isLlmEnabled()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 8)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入LLM: 关'; }
+  updateLlmTelemetryUi();
+  if (isLlmEnabled()) initRace();
+});
+
+
+document.getElementById('briefBtn').addEventListener('click', () => {
+  document.getElementById('briefInput').value = preMatchBriefing;
+  document.getElementById('briefModal').classList.add('show');
+});
+document.getElementById('closeBriefBtn').addEventListener('click', () => {
+  document.getElementById('briefModal').classList.remove('show');
+});
+document.getElementById('saveBriefBtn').addEventListener('click', () => {
+  const val = document.getElementById('briefInput').value.trim();
+  if (val) preMatchBriefing = val;
+  document.getElementById('briefModal').classList.remove('show');
+  initRace();
+});
+
+initRace();
+animate();
+</script>
+</body>
+</html>
