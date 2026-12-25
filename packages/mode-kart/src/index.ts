@@ -8,3 +8,4 @@ export * from './natural-driver-brain.js';
 export * from './complete-circuit-map.js';
 export * from './kart-3d-track.js';
 export * from './alive-ai-controller.js';
+export * from './kart-physics-v5.js';
