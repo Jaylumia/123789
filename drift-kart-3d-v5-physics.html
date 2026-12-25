@@ -1546,6 +1546,7 @@ function stepSimulation() {
         if (aBully > 1.0) {
           b.tilt = Math.min(100, b.tilt + 16);
           b.grudgeBook[a.codename] = (b.grudgeBook[a.codename] || 0) + 1;
+          window.AGENT_ARENA_MIND?.reportEvent('ATTACK_HIT', a.codename, b.codename, { move: 'RAM_BUMP' });
           triggerAliveBrainAndChat(b, 'RAM_HIT', a.codename, `被对方(${a.massKg}kg)狠狠别车撞偏`, 'event', '💢 动量别车');
         } else if (Math.random() < 0.25) {
           triggerAliveBrainAndChat(a, 'RAM_HIT', b.codename, '高速弯道物理擦碰', 'event', '💢 物理擦碰');
@@ -1613,6 +1614,27 @@ function updateCameraAndLabels() {
     k.tagEl.innerHTML = `${bubbleHtml}<div class="kart-name" style="border-color:${hexCss(k.color)};">#${k.rank} ${k.codename}</div><span class="kart-intent">${k.intentLabel}</span>`;
   });
 }
+
+
+// Phase 5: 外部 MCP Agent 实时接管钩子（通过 SSE/桥接器零延迟驱动场内赛车！）
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const k = karts[dec.slotIndex];
+  if (!k || k.finished) return;
+  if (dec.thought) k.lastThought = `[MCP] ${String(dec.thought).slice(0, 82)}`;
+  if (dec.tactic && typeof setShortBurstTactic === 'function' && TACTIC_SHORT[dec.tactic]) {
+    setShortBurstTactic(k, dec.tactic, 360, dec.target || k.targetRival);
+  }
+  if (dec.lane_choice && LANE_CHOICE_LABEL[dec.lane_choice]) {
+    k.llmLaneChoice = dec.lane_choice; k.llmLaneUntil = tick + 360;
+  }
+  if (dec.speak && dec.text) {
+    const clean = String(dec.text).trim().slice(0, 60);
+    if (clean) {
+      k.bubbleText = clean.slice(0, 26); k.bubbleUntil = tick + 220;
+      addChat(k, 'event', clean, '🔌MCP实机');
+    }
+  }
+};
 
 window.focusKart = function(idx) { focusIdx = idx; };
 

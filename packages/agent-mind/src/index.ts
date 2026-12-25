@@ -7,3 +7,6 @@ export * from './ab-benchmark.js';
 export * from './game-adapters.js';
 export * from './mind-hub-store.js';
 export * from './open-game-sdk.js';
+export * from './canonical-storage.js';
+export * from './security-guard.js';
+export * from './heist-adapter.js';

@@ -178,7 +178,7 @@
     <div class="brand">
       <div class="logo">AA</div>
       <div>
-        <h1>Agent Arena · 统一开放 AI 游戏平台 v1.0</h1>
+        <h1>Agent Arena · 开放 AI 游戏平台 v2.0 (Phase 1-8 完整生产版)</h1>
         <span>统一 MCP 接入 · 提示词/随机双模式创角（6维基因+双层人格） · 多模型同房调度 · 关系系统开关</span>
       </div>
     </div>
@@ -187,6 +187,7 @@
       <button class="tab-btn active" data-tab="room">🏟 多模型同房调度</button>
       <button class="tab-btn" data-tab="forge">🧬 角色工坊 (<span id="rosterCount">0</span>)</button>
       <button class="tab-btn" data-tab="models">🧠 模型池 & MCP (<span id="presetCount">0</span>)</button>
+      <button class="tab-btn" data-tab="inspector" id="inspectorTabBtn">📊 观测台 & 复盘</button>
     </div>
 
     <div class="server-pill" id="serverStatus">检查本地网关中...</div>
@@ -324,6 +325,32 @@ POST http://127.0.0.1:8788/api/mcp/room/decision
       </div>
     </div>
   </section>
+
+  <!-- ==================== TAB 4: 观测台 & 战局复盘 (Phase 7) ==================== -->
+  <section class="tab-panel" id="tab-inspector">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;">
+      <div class="glass">
+        <div class="section-title">
+          <span>🕸 后端权威有向关系图谱 & 长期语义信念</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn primary" id="distillBtn">🧠 提炼赛后语义记忆</button>
+            <button class="btn" id="refreshInspectorBtn">🔄 刷新</button>
+            <button class="btn danger" id="resetMindBtn">🗑 清空记忆</button>
+          </div>
+        </div>
+        <div id="inspectorBudget" class="muted" style="margin-bottom:10px;">预算与熔断状态加载中...</div>
+        <div id="mindGraphBox" style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;"></div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title">
+          <span>📜 Append-Only MatchEvent 实时事件时间轴</span>
+          <span class="muted" id="eventCountBadge">0 条事件</span>
+        </div>
+        <div id="eventTimelineBox" style="display:flex;flex-direction:column;gap:6px;max-height:480px;overflow-y:auto;font-size:11.5px;"></div>
+      </div>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -339,7 +366,8 @@ const STORAGE_KEYS = {
 const GAMES = [
   { id: 'drift-kart-3d', name: '🏎 3D 极速道具赛 v5.0', desc: '真实物理(车重/动量碰撞/漂移/腾空) · 8车大环线', maxSlots: 8, file: 'drift-kart-3d-v5-physics.html' },
   { id: 'wuxia-3d',      name: '⚔ 3D 玄天四方台 v3.0', desc: '1.8m真人骨架 · 144m双层悬崖大台 · 6大兵器Ring-Out', maxSlots: 6, file: 'wuxia-sky-platform-3d-v3-grand.html' },
-  { id: 'fighter-2d',    name: '🥊 2D 街机格斗场 v4.0', desc: '1v1硬核立回 · 体重击飞/版边反弹/精准弹反', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
+  { id: 'fighter-2d',    name: '🥊 2D 街机格斗场 v5.0', desc: '1v1硬核立回 · 三段发力/命中取消/版边反弹', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
+  { id: 'resource-heist-4p', name: '💎 赛博资源争夺战 (第三方SDK样板)', desc: '4人圆桌博弈 · 零侵入开放SDK接入演示(抢劫/设伏/援护)', maxSlots: 4, file: 'third-party-heist-arena.html' },
 ];
 
 const DEFAULT_ROSTER = [
@@ -916,6 +944,77 @@ renderRoster();
 renderPresets();
 rebuildSlots();
 checkServer();
+
+// =============================================================================
+// 7. Phase 7: Mind Inspector 观测台（关系图谱 + 语义记忆提炼 + MatchEvent 时间轴）
+// =============================================================================
+async function loadInspector() {
+  const bEl = document.getElementById('inspectorBudget');
+  const gEl = document.getElementById('mindGraphBox');
+  const tEl = document.getElementById('eventTimelineBox');
+  const cEl = document.getElementById('eventCountBadge');
+  if (!serverOnline) {
+    bEl.textContent = '⚠ 请通过 node platform-hub-server.mjs 启动网关以连接后端持久化观测台。';
+    return;
+  }
+  try {
+    const r = await fetch('/api/inspector/summary');
+    const d = await r.json();
+    const circKeys = Object.keys(d.circuits || {});
+    const openCircs = circKeys.filter(k => (d.circuits[k]?.openUntilMs || 0) > Date.now());
+    bEl.innerHTML = `房间: <b>${d.roomId}</b> ｜ 单局调用预算: <b style="color:#38bdf8;">${d.budget.used}/${d.budget.limit}</b> ｜ SSE在线端: <b style="color:#34d399;">${d.sseConnectedClients}</b> ｜ 熔断数: <b style="color:${openCircs.length ? '#ff4560' : '#34d399'};">${openCircs.length}</b>`;
+
+    const minds = Object.values(d.minds || {});
+    if (!minds.length) {
+      gEl.innerHTML = '<div class="muted">暂无持久化 Mind 记录。请进入任意游戏产生碰撞、弹反、破防或挑衅事件后回来刷新查看。</div>';
+    } else {
+      gEl.innerHTML = minds.map(m => {
+        const relHtml = Object.entries(m.relationships || {}).map(([target, rel]) => `
+          <div style="font-size:11px;padding:4px 8px;border-radius:7px;background:rgba(255,255,255,0.04);margin-top:4px;display:flex;justify-content:space-between;">
+            <span><b>${m.codename}</b> → <b>${target}</b></span>
+            <span>怨恨 <b style="color:#ff4560;">${rel.resentment}</b> ｜ 信任 <b style="color:#34d399;">${rel.trust}</b> ｜ 证据 ${rel.evidenceCount}条</span>
+          </div>
+        `).join('') || '<div class="muted" style="font-size:11px;">暂无有向关系记录</div>';
+        const beliefHtml = (m.semanticBeliefs || []).map(b => `
+          <div style="font-size:11px;color:#fde68a;margin-top:4px;">💡 长期印象：${b.statement} (置信度 ${Math.round(b.confidence * 100)}%)</div>
+        `).join('');
+        return `
+          <div style="padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.035);border:1px solid var(--border);">
+            <div style="font-size:13px;font-weight:800;color:#7dd3fc;">🧠 ${m.codename} <span class="muted" style="font-weight:400;">(${(m.episodicMemories || []).length} 条情节记忆)</span></div>
+            ${relHtml}
+            ${beliefHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    const evs = (d.recentEvents || []).slice().reverse();
+    cEl.textContent = `${evs.length} 条最近事件`;
+    tEl.innerHTML = evs.length ? evs.map(ev => `
+      <div style="padding:7px 10px;border-radius:9px;background:rgba(255,255,255,0.035);border-left:3px solid #a78bfa;">
+        <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:10px;">
+          <span><b>${ev.type}</b> · 房间 ${ev.matchId}</span>
+          <span>${new Date(ev.ts || Date.now()).toLocaleTimeString()}</span>
+        </div>
+        <div style="margin-top:2px;"><b>${ev.actorId}</b> → <b>${ev.targetId || '全场'}</b> ${ev.payload?.move ? `[${ev.payload.move}]` : ''} ${ev.payload?.damage ? `伤害 ${ev.payload.damage}` : ''}</div>
+      </div>
+    `).join('') : '<div class="muted">暂无 MatchEvent 事件。</div>';
+  } catch (err) {
+    bEl.textContent = `加载失败: ${err.message}`;
+  }
+}
+
+document.getElementById('inspectorTabBtn').addEventListener('click', loadInspector);
+document.getElementById('refreshInspectorBtn').addEventListener('click', loadInspector);
+document.getElementById('distillBtn').addEventListener('click', async () => {
+  await fetch('/api/mind/distill', { method: 'POST' });
+  loadInspector();
+});
+document.getElementById('resetMindBtn').addEventListener('click', async () => {
+  await fetch('/api/mind/reset', { method: 'POST' });
+  loadInspector();
+});
+
 </script>
 </body>
 </html>

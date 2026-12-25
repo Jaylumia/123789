@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena 第三方 SDK 样板 — 赛博资源争夺战 (4P)</title>
+<style>
+  :root { --bg:#060912; --panel:rgba(14,20,35,0.88); --border:rgba(255,255,255,0.12); --text:#f3f6fc; --muted:#8b9bb4; --cyan:#38bdf8; --gold:#fbbf24; --green:#34d399; --red:#ff4560; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; background:var(--bg); color:var(--text); min-height:100vh; padding:18px; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-bottom:14px; border-bottom:1px solid var(--border); margin-bottom:16px; }
+  .btn { padding:7px 13px; border-radius:9px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.06); color:#fff; font-size:12px; font-weight:700; cursor:pointer; }
+  .btn.primary { background:linear-gradient(135deg,#0284c7,#7c3aed); border-color:transparent; }
+  .grid { display:grid; grid-template-columns:1fr 380px; gap:16px; }
+  @media (max-width:960px) { .grid { grid-template-columns:1fr; } }
+  .glass { background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:14px; }
+  .players { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .p-card { padding:13px; border-radius:14px; background:rgba(255,255,255,0.035); border:1px solid var(--border); border-top:4px solid var(--cyan); display:flex; flex-direction:column; gap:6px; }
+  .log-box { height:430px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+  .log-item { padding:8px 10px; border-radius:10px; background:rgba(255,255,255,0.04); border-left:3px solid var(--cyan); font-size:12px; line-height:1.45; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 style="font-size:17px;">💎 赛博资源争夺战 (4P) — 第三方游戏零侵入 SDK 样板</h1>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
+        演示新游戏仅通过平台会话与事件上报接口，即可直接跑通所有工坊角色、多模型同房、有向关系账本与外部 MCP 接管
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span id="roundTag" style="font-size:12px;color:var(--gold);font-weight:800;">第 0 / 8 回合</span>
+      <button class="btn primary" id="stepBtn">▶ 推进下一回合（真LLM/多模型博弈）</button>
+      <button class="btn" id="autoBtn">⚡ 自动连打</button>
+      <button class="btn" id="resetBtn">↺ 重开</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="glass">
+      <div style="font-size:13.5px;font-weight:800;margin-bottom:10px;">场内 4 位玩家（自动同步平台角色库与 6 维基因）</div>
+      <div class="players" id="playersGrid"></div>
+    </div>
+
+    <div class="glass">
+      <div style="font-size:13.5px;font-weight:800;">🎙 实时博弈与公屏语聊（自动写入后端 MatchEvent）</div>
+      <div class="log-box" id="logBox"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ACTIONS = {
+  HARVEST_NEUTRAL_NODE: { label: '⛏ 安全采集 (+25金库)', desc: '稳定获取中立资源' },
+  RAID_RIVAL_VAULT:     { label: '⚔ 突袭抢劫 (+45/-35)', desc: '强抢目标金库，易结仇' },
+  LAY_DECOY_TRAP:       { label: '🪤 布置陷阱 (反杀突袭者)', desc: '若遭抢劫反扣对方40金库' },
+  FORTIFY_OWN_VAULT:    { label: '🛡 加固金库 (+10且免抢)', desc: '防守自保' },
+  SHARE_VAULT_SHIELD:   { label: '🤝 援护盟友 (互加信任)', desc: '为队友加盾并触发ALLY_ASSISTED事件' },
+};
+
+let round = 0, autoTimer = null, players = [], logs = [];
+
+function initHeist() {
+  round = 0; logs = [];
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  document.getElementById('autoBtn').textContent = '⚡ 自动连打';
+
+  let slots = [
+    { character: { codename: '星轨', mbti: 'INTP', colorHex: '#00d2ff', genes: { INT: 85, POW: 60 }, speechStyle: '冷静算计' } },
+    { character: { codename: '阿火', mbti: 'ESTP', colorHex: '#ff4560', genes: { INT: 52, POW: 86 }, speechStyle: '火爆硬刚' } },
+    { character: { codename: '苏白', mbti: 'ENTP', colorHex: '#fbbf24', genes: { INT: 80, POW: 64 }, speechStyle: '爱整活接梗' } },
+    { character: { codename: '林岚', mbti: 'ISFJ', colorHex: '#34d399', genes: { INT: 72, POW: 58 }, speechStyle: '温和护短' } },
+  ];
+  try {
+    const raw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && s.gameId === 'resource-heist-4p' && Array.isArray(s.slots) && s.slots.length >= 2) {
+        slots = s.slots.slice(0, 4);
+      }
+    }
+  } catch {}
+
+  players = slots.map((sl, i) => ({
+    slotIndex: i,
+    codename: sl.character?.codename || `玩家${i + 1}`,
+    mbti: sl.character?.mbti || 'INTP',
+    color: sl.character?.colorHex || '#38bdf8',
+    speechStyle: sl.character?.speechStyle || '自然口语',
+    vault: 100,
+    lastAction: 'WAIT',
+    lastThought: '等待开局...',
+    mcpOverride: null,
+  }));
+
+  addLog('#fbbf24', 'SYSTEM', '第三方开放游戏《赛博资源争夺战》已就绪！共 8 回合，结束时金库最高者胜出。');
+  render();
+}
+
+function addLog(col, who, text) {
+  logs.unshift({ col, who, text });
+  document.getElementById('logBox').innerHTML = logs.slice(0, 40).map(l => `
+    <div class="log-item" style="border-left-color:${l.col};">
+      <b style="color:${l.col};">${l.who}</b>：${l.text}
+    </div>
+  `).join('');
+}
+
+function render() {
+  document.getElementById('roundTag').textContent = `第 ${round} / 8 回合`;
+  document.getElementById('playersGrid').innerHTML = players.map(p => `
+    <div class="p-card" style="border-top-color:${p.color};">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b style="color:${p.color};font-size:15px;">${p.codename} (${p.mbti})</b>
+        <span style="font-size:15px;font-weight:900;color:var(--gold);">💰 ${p.vault}</span>
+      </div>
+      <div style="font-size:11.5px;color:#7dd3fc;">上轮动作：${ACTIONS[p.lastAction]?.label || '待命'}</div>
+      <div style="font-size:11px;color:#cbd5e1;">💭 ${p.lastThought}</div>
+    </div>
+  `).join('');
+}
+
+// 外部 MCP 实时接管钩子
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const p = players[dec.slotIndex];
+  if (!p) return;
+  p.mcpOverride = dec;
+  if (dec.thought) p.lastThought = `[MCP] ${dec.thought}`;
+  if (dec.speak && dec.text) addLog(p.color, `${p.codename} [🔌MCP]`, dec.text);
+  render();
+};
+
+async function decidePlayerAction(p) {
+  if (p.mcpOverride) {
+    const ov = p.mcpOverride; p.mcpOverride = null;
+    const act = ov.tactic === 'REVENGE_BUMP' || ov.tactic === 'PRESSURE' ? 'RAID_RIVAL_VAULT' : 'HARVEST_NEUTRAL_NODE';
+    return { action: act, target: players.find(x => x.codename !== p.codename)?.codename, thought: ov.thought || 'MCP决策', speak: false };
+  }
+
+  // 尝试走桥接器拦截的真实多模型 /chat/completions（若未配置模型则自动回退本地逻辑）
+  const rivals = players.filter(x => x.codename !== p.codename);
+  const richest = [...rivals].sort((a, b) => b.vault - a.vault)[0];
+  try {
+    const sessRaw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    const sess = sessRaw ? JSON.parse(sessRaw) : null;
+    const hasLlm = sess?.slots?.some(s => s.controllerType === 'LLM_API' && s.modelBinding);
+    if (hasLlm) {
+      const resp = await fetch('http://127.0.0.1:8788/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'auto',
+          temperature: 0.85,
+          max_tokens: 150,
+          messages: [
+            { role: 'system', content: `你是「${p.codename}」(${p.mbti} · ${p.speechStyle})，正在玩4人赛博资源争夺战。从 HARVEST_NEUTRAL_NODE | RAID_RIVAL_VAULT | LAY_DECOY_TRAP | FORTIFY_OWN_VAULT | SHARE_VAULT_SHIELD 选一个动作，并决定是否自然说一句开黑话。只输出JSON：{"thought":"...","action":"...","target":"对手名","speak":true|false,"text":"..."}` },
+            { role: 'user', content: `第${round + 1}/8回合。你的金库:${p.vault}。全场:${players.map(x => `${x.codename}:${x.vault}`).join(' ')}` },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const d = await resp.json();
+        const jm = (d.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/);
+        if (jm) {
+          const parsed = JSON.parse(jm[0]);
+          if (ACTIONS[parsed.action]) return parsed;
+        }
+      }
+    }
+  } catch {}
+
+  const pool = ['HARVEST_NEUTRAL_NODE', 'RAID_RIVAL_VAULT', 'LAY_DECOY_TRAP', 'FORTIFY_OWN_VAULT', 'SHARE_VAULT_SHIELD'];
+  const pickAct = p.mbti.includes('ESTP') ? (Math.random() < 0.65 ? 'RAID_RIVAL_VAULT' : 'LAY_DECOY_TRAP') : pool[Math.floor(Math.random() * pool.length)];
+  return {
+    action: pickAct,
+    target: richest?.codename || rivals[0]?.codename,
+    thought: `盯紧金库最高的 ${richest?.codename}，执行 ${pickAct}`,
+    speak: Math.random() < 0.45,
+    text: pickAct === 'RAID_RIVAL_VAULT' ? `${richest?.codename}你钱太多了，分我点！` : '稳一手先看看大家怎么出招。',
+  };
+}
+
+async function stepRound() {
+  if (round >= 8) return;
+  round++;
+  document.getElementById('stepBtn').disabled = true;
+  const decisions = await Promise.all(players.map(p => decidePlayerAction(p)));
+
+  players.forEach((p, idx) => {
+    const d = decisions[idx];
+    p.lastAction = d.action;
+    p.lastThought = d.thought || '思考完成';
+    if (d.speak && d.text) addLog(p.color, `${p.codename} (${p.mbti})`, d.text);
+  });
+
+  // 结算 4 人行动并自动向后端上报 MatchEvent（跨游戏持久记仇/信任！）
+  players.forEach((p, idx) => {
+    const d = decisions[idx];
+    const tgt = players.find(x => x.codename === d.target && x.codename !== p.codename) || players.find(x => x.codename !== p.codename);
+    if (d.action === 'HARVEST_NEUTRAL_NODE') {
+      p.vault += 25;
+    } else if (d.action === 'FORTIFY_OWN_VAULT') {
+      p.vault += 10;
+    } else if (d.action === 'SHARE_VAULT_SHIELD' && tgt) {
+      tgt.vault += 15;
+      window.AGENT_ARENA_MIND?.reportEvent('ALLY_ASSISTED', p.codename, tgt.codename, { move: 'SHARE_VAULT_SHIELD' });
+      addLog('#34d399', '🤝 援护', `${p.codename} 向 ${tgt.codename} 输送了 15 护盾资源`);
+    } else if (d.action === 'RAID_RIVAL_VAULT' && tgt) {
+      if (tgt.lastAction === 'LAY_DECOY_TRAP') {
+        p.vault = Math.max(0, p.vault - 40); tgt.vault += 30;
+        window.AGENT_ARENA_MIND?.reportEvent('PARRY_SUCCESS', tgt.codename, p.codename, { move: 'DECOY_TRAP' });
+        addLog('#a78bfa', '🪤 反杀', `${p.codename} 突袭 ${tgt.codename} 踩中陷阱，反被扣 40 金库！`);
+      } else if (tgt.lastAction === 'FORTIFY_OWN_VAULT') {
+        addLog('#38bdf8', '🛡 格挡', `${p.codename} 突袭 ${tgt.codename} 被加固金库挡下！`);
+      } else {
+        const stolen = Math.min(35, tgt.vault);
+        tgt.vault -= stolen; p.vault += stolen + 10;
+        window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', p.codename, tgt.codename, { damage: stolen, move: 'RAID_VAULT' });
+        addLog('#ff4560', '⚔ 抢劫', `${p.codename} 成功突袭 ${tgt.codename}，抢走 ${stolen} 金库！（已写入后端宿敌账本）`);
+      }
+    }
+  });
+
+  if (round >= 8) {
+    const win = [...players].sort((a, b) => b.vault - a.vault)[0];
+    addLog('#fbbf24', '🏆 终局', `比赛结束！冠军：${win.codename} (💰 ${win.vault})。可返回大厅「📊 观测台」点击提炼赛后语义记忆！`);
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  }
+  render();
+  document.getElementById('stepBtn').disabled = false;
+}
+
+document.getElementById('stepBtn').addEventListener('click', stepRound);
+document.getElementById('autoBtn').addEventListener('click', (e) => {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; e.target.textContent = '⚡ 自动连打'; }
+  else { e.target.textContent = '⏸ 停止连打'; stepRound(); autoTimer = setInterval(stepRound, 2400); }
+});
+document.getElementById('resetBtn').addEventListener('click', initHeist);
+
+initHeist();
+</script>
+</body>
+</html>

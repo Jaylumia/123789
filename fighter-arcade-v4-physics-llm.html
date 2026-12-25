@@ -820,6 +820,7 @@ function updateFighter(f, opp, isHuman) {
           spawnSparks(hitX, hitY, '#34d399', 24, -f.facing, -0.2);
           spawnShockwave(hitX, hitY, '#34d399', 64);
           playCombatSfx('parry');
+          window.AGENT_ARENA_MIND?.reportEvent('PARRY_SUCCESS', opp.name, f.name, { move: 'PARRY' });
           triggerDialogue(opp, '完美弹反成功', f.name);
         } else if (opp.state === 'GUARD' && !mv.unblock) {
           hitstop = 5; shakeTimer = 4; shakeDirX = f.facing * 5; shakeDirY = 0;
@@ -838,6 +839,7 @@ function updateFighter(f, opp, isHuman) {
           if (isHeavy) camZoom = mv.superMove ? 1.09 : 1.045;
 
           opp.hp = Math.max(0, opp.hp - mv.dmg);
+          if (mv.dmg >= 120) window.AGENT_ARENA_MIND?.reportEvent('ATTACK_HIT', f.name, opp.name, { damage: mv.dmg, move: mv.label });
           opp.vx = f.facing * (mv.kb * 0.22 * massRatio);
           if (mv.superMove || f.state === 'ANTI_AIR' || f.state === 'HEAVY_STRIKE') {
             opp.vy = -(mv.superMove ? 11.8 : 7.5) * massRatio;
@@ -854,7 +856,8 @@ function updateFighter(f, opp, isHuman) {
           if (isHeavy) spawnShockwave(hitX, hitY, mv.superMove ? '#fbbf24' : '#ff4560', mv.superMove ? 95 : 58);
           playCombatSfx(mv.superMove ? 'super' : (isHeavy ? 'heavy' : 'light'));
 
-          if (mv.unblock) triggerDialogue(f, '破防投技命中', opp.name);
+          if (mv.unblock) window.AGENT_ARENA_MIND?.reportEvent('THROW_BREAK', f.name, opp.name, { move: 'THROW' });
+          triggerDialogue(f, '破防投技命中', opp.name);
           else if (opp.hp > 0 && opp.hp <= 280) triggerDialogue(opp, '残血反击宣言', f.name);
 
           if (opp.hp <= 0) {
@@ -1181,7 +1184,23 @@ function loop() {
   document.getElementById('p2Combo').textContent = p2.combo >= 2 ? `${p2.combo} HITS!` : '';
   document.getElementById('timerNum').textContent = String(timerSec).padStart(2, '0');
 
-  requestAnimationFrame(loop);
+  
+// Phase 5: 外部 MCP Agent 实时接管钩子
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const f = dec.slotIndex === 0 ? p1 : p2;
+  if (!f || matchOver) return;
+  if (dec.thought) f.lastThought = `[MCP] ${String(dec.thought).slice(0, 72)}`;
+  if (dec.tactic && FIGHT_TACTIC_LABEL[dec.tactic]) { f.tactic = dec.tactic; f.tacticUntil = tick + 300; }
+  if (dec.speak && dec.text) {
+    const clean = String(dec.text).trim().slice(0, 60);
+    if (clean) {
+      f.bubble = clean.slice(0, 26); f.bubbleUntil = tick + 195;
+      addChat(f.side, `${f.name} (${f.mbti})`, clean, '🔌MCP实机');
+    }
+  }
+};
+
+requestAnimationFrame(loop);
 }
 
 window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
@@ -1261,6 +1280,22 @@ document.getElementById('saveLlmBtn').addEventListener('click', () => {
 });
 
 initMatch();
+
+// Phase 5: 外部 MCP Agent 实时接管钩子
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const f = dec.slotIndex === 0 ? p1 : p2;
+  if (!f || matchOver) return;
+  if (dec.thought) f.lastThought = `[MCP] ${String(dec.thought).slice(0, 72)}`;
+  if (dec.tactic && FIGHT_TACTIC_LABEL[dec.tactic]) { f.tactic = dec.tactic; f.tacticUntil = tick + 300; }
+  if (dec.speak && dec.text) {
+    const clean = String(dec.text).trim().slice(0, 60);
+    if (clean) {
+      f.bubble = clean.slice(0, 26); f.bubbleUntil = tick + 195;
+      addChat(f.side, `${f.name} (${f.mbti})`, clean, '🔌MCP实机');
+    }
+  }
+};
+
 requestAnimationFrame(loop);
 </script>
 </body>

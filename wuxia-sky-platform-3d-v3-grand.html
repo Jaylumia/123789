@@ -1225,6 +1225,7 @@ function applyDamage(atk, vic, dmg, kb, launchVy, nx, nz, guardBreak, moveName) 
   const isHeavyHit = guardBreak || launchVy >= 0.28 || wp.inertia >= 1.25;
   if (vic.blocking && guardBreak) {
     playWuxiaSfx('break');
+    window.AGENT_ARENA_MIND?.reportEvent('THROW_BREAK', atk.name, vic.name, { move: moveName });
     speakWuxia(atk, 'GB', '💥 破防', `一招破开了${vic.name}的防御`);
   } else {
     playWuxiaSfx(isHeavyHit ? 'heavy' : 'slash');
@@ -1232,6 +1233,7 @@ function applyDamage(atk, vic, dmg, kb, launchVy, nx, nz, guardBreak, moveName) 
 
   const finalDmg = (vic.defBuff > 0 ? dmg * 0.65 : dmg) * (isHeavyHyperArmor ? 0.78 : 1.0);
   vic.hp = Math.max(0, vic.hp - finalDmg);
+  if (finalDmg >= 110) window.AGENT_ARENA_MIND?.reportEvent('ATTACK_HIT', atk.name, vic.name, { damage: Math.round(finalDmg), move: moveName });
   vic.vx += nx * (kb * 0.082 * massRatio * (isHeavyHyperArmor ? 0.35 : 1.0));
   vic.vz += nz * (kb * 0.082 * massRatio * (isHeavyHyperArmor ? 0.35 : 1.0));
   if (launchVy > 0 && !isHeavyHyperArmor) {
@@ -1532,6 +1534,7 @@ function stepSimulation() {
       const killer = f.lastHitBy;
       if (killer) {
         killer.kills++;
+        window.AGENT_ARENA_MIND?.reportEvent('TAUNT_RECEIVED', killer.name, f.name, { move: 'RING_OUT' });
         speakWuxia(killer, 'RING_OUT', '💀 Ring-Out', `刚把${f.name}轰下了144m悬崖！`);
         addChat('玄天悬崖', '', 0xff4560, `${killer.name}(${killer.massKg}kg) 一记重击将 ${f.name}(${f.massKg}kg) 轰落万丈悬崖！`, '💀 坠崖淘汰', 'ko');
       } else {
@@ -1697,6 +1700,22 @@ function updateCameraAndLabels() {
     x.tagEl.innerHTML = `${bHtml}<div class="fighter-name" style="border-color:${hexCss(x.color)};">${x.name}</div><div class="hp-overhead"><div class="hp-overhead-fill" style="width:${(x.hp / x.maxHp) * 100}%"></div></div>`;
   });
 }
+
+
+// Phase 5: 外部 MCP Agent 实时接管钩子
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const f = fighters[dec.slotIndex];
+  if (!f || !f.alive || matchOver) return;
+  if (dec.thought) f.lastThought = `[MCP] ${String(dec.thought).slice(0, 78)}`;
+  if (dec.tactic && WUXIA_TACTIC_LABEL[dec.tactic]) { f.tactic = dec.tactic; f.tacticUntil = tick + 340; }
+  if (dec.speak && dec.text) {
+    const clean = String(dec.text).trim().slice(0, 60);
+    if (clean) {
+      f.bubble = clean.slice(0, 26); f.bubbleUntil = tick + 195;
+      addChat(f.name, f.mbti, f.color, clean, '🔌MCP实机');
+    }
+  }
+};
 
 window.focusFighter = function(idx) { focusIdx = idx; renderWeaponBar(); };
 
