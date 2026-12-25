@@ -113,6 +113,41 @@ export function generateRandomCharacter(rng: () => number = Math.random): Platfo
   const codename = RANDOM_NAMES[Math.floor(rng() * RANDOM_NAMES.length)] ?? '无名客';
   const colorHex = PALETTE[Math.floor(rng() * PALETTE.length)] ?? '#00d2ff';
 
+  const mbtiStyles: Record<MbtiType, string[]> = {
+    INTJ: ['极简冷淡、开口必点破对手破绽', '惜字如金、自带上帝视角毒舌'],
+    INTP: ['爱分析操作逻辑、顺嘴吐槽物理规律', '佛系淡定、总能冒出清奇脑洞'],
+    ENTJ: ['指挥官口吻、气场拉满爱发号施令', '强势直给、嘴硬不服输'],
+    ENTP: ['嘴毒爱整活、专挑对手心态薄弱处戳', '接梗王、阴阳怪气逗人红温'],
+    INFJ: ['表面温和客气、实则心里记小本本', '说话文艺克制、看透局势不点破'],
+    INFP: ['碎碎念自我鼓励、挨打会委屈吐槽', '佛系浪漫、赢了开心输了也不急'],
+    ENFJ: ['热心老大哥、疯狂给队友情绪价值', '护短嘴快、队友被欺负第一个开麦'],
+    ENFP: ['开黑气氛组、看热闹不嫌事大', '自来熟话痨、情绪全写在公屏上'],
+    ISTJ: ['一板一眼报点、像严谨的赛场裁判', '沉默靠谱、只说有用的战术信息'],
+    ISFJ: ['温和护短、组队时总在关心队友状态', '嘴上客气礼貌、被惹急了才反击'],
+    ESTJ: ['嗓门大爱指挥、讲究效率和配合', '直来直去、句句围绕怎么赢'],
+    ESFJ: ['社交达人、边打边和全场熟络聊天', '极其护队友、爱帮队友出头回怼'],
+    ISTP: ['极简冷酷、经常只发一个"6"或"？"', '人狠话不多、用操作代替废话'],
+    ISFP: ['随性佛系、看心情出手和接话', '安静低调、偶尔冒出一句冷幽默'],
+    ESTP: ['火爆直爽、挨炸必指名道姓开喷', '挑衅狂魔、专爱贴身硬刚飙垃圾话'],
+    ESFP: ['天生显眼包、爱炫技爱整活', '乐天派、翻车了也能笑着自嘲'],
+  };
+  const stylePool = mbtiStyles[mbti] ?? ['自然真人口语'];
+  const speechStyle = stylePool[Math.floor(rng() * stylePool.length)] ?? '自然真人口语';
+
+  const quirkPool: string[] = [];
+  if (axes.composure <= -20) quirkPool.push('连挨两次阴招必红温反打', '被超车或偷袭后5秒内极其上头');
+  else if (axes.composure >= 25) quirkPool.push('大心脏选手，越到残血/终圈越冷静', '逆风局反而越打越稳');
+  if (axes.aggression >= 25) quirkPool.push('见不得别人跑第一，有大招必砸领跑', '天生好战，能硬刚绝不绕路');
+  else if (axes.aggression <= -20) quirkPool.push('佛系避战流，专门绕开混战偷偷发育', '最爱看前排互咬自己渔翁得利');
+  if (axes.teamwork >= 25) quirkPool.push('极其护短，队友遇险宁可掉名次也要驰援');
+  else if (axes.teamwork <= -20) quirkPool.push('纯粹独狼，只信自己的操作和判断');
+  if (genes.LCK >= 76) quirkPool.push('极度贪箱子与地图补给，宁可绕远也要吃');
+  if (genes.TEC >= 78) quirkPool.push('强迫症完美走线，热衷极限漂移与精准弹反');
+  if (genes.VIT >= 78) quirkPool.push('仗着身板/车重硬，专爱贴身碰撞欺负轻型对手');
+  if (genes.INT >= 78) quirkPool.push('老六算计型，爱憋关键道具到险道才阴人');
+  if (quirkPool.length === 0) quirkPool.push('遇强则强，打法随场上局势灵活切换', '前半场观察对手习惯，后半场突然发力');
+  const quirk = quirkPool[Math.floor(rng() * quirkPool.length)] ?? '打法随局势灵活切换';
+
   return {
     id: `char_${Date.now().toString(36)}_${Math.floor(rng() * 9999)}`,
     codename,
@@ -120,8 +155,8 @@ export function generateRandomCharacter(rng: () => number = Math.random): Platfo
     mbti,
     genes,
     axes,
-    speechStyle: isE ? '直爽爱接梗、偶尔嘴瓢' : '简短克制、关键时刻毒舌',
-    quirk: axes.composure < -25 ? '连挨两次阴招必红温反打' : '逆风局反而越打越稳',
+    speechStyle,
+    quirk,
     colorHex,
     createdAt: new Date().toISOString(),
   };

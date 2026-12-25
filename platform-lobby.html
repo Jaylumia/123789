@@ -591,26 +591,35 @@ document.getElementById('roundtableBtn').addEventListener('click', async () => {
   st.textContent = '✅ 圆桌推演完成！';
 });
 
-document.getElementById('launchGameBtn').addEventListener('click', async () => {
+document.getElementById('launchGameBtn').addEventListener('click', () => {
   const session = buildCurrentRoomSession();
   localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
-  if (serverOnline) {
-    try {
-      await fetch('/api/mcp/room/state', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(session),
-      });
-    } catch {}
-  }
   const game = GAMES.find(g => g.id === session.gameId);
   const msgEl = document.getElementById('launchMsg');
+
   if (serverOnline && gameFileStatus[game.id] && !gameFileStatus[game.id].exists) {
     msgEl.style.color = '#ff4560';
     msgEl.textContent = `未在当前目录找到 ${game.file}，请先将对应游戏包解压到同一目录后再启动。`;
     return;
   }
+
+  // 后台异步同步到 MCP 网关，绝不阻塞点击事件里的 window.open（避免被浏览器拦截弹窗！）
+  if (serverOnline) {
+    fetch('/api/mcp/room/state', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(session),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  const targetUrl = `./${game.file}`;
+  const win = window.open(targetUrl, '_blank');
   msgEl.style.color = '#34d399';
-  msgEl.textContent = `✅ 房间 ${session.roomId} 已同步至平台网关，正在启动 ${game.name}...`;
-  window.open(`/${game.file}`, '_blank');
+  if (win) {
+    msgEl.innerHTML = `✅ 房间 ${session.roomId} 已同步并打开 ${game.name}！（若未弹出请 <a href="${targetUrl}" target="_blank" style="color:#38bdf8;text-decoration:underline;">点此直接进入</a>）`;
+  } else {
+    msgEl.innerHTML = `⚠ 浏览器拦截了新标签页，正在当前页跳转，或 <a href="${targetUrl}" target="_blank" style="color:#38bdf8;text-decoration:underline;">点此手动进入 ${game.name}</a>`;
+    window.location.href = targetUrl;
+  }
 });
 
 // =============================================================================
@@ -625,28 +634,76 @@ function bell(center, spread, min, max) {
   return Math.max(min, Math.min(max, Math.round(center + (u - 0.5) * 2 * spread)));
 }
 
+const MBTI_SPEECH_STYLES = {
+  INTJ: ['极简冷淡、开口必点破对手破绽', '惜字如金、自带上帝视角毒舌', '冷静算计、偶尔冷笑一声'],
+  INTP: ['爱分析操作逻辑、顺嘴吐槽物理规律', '佛系淡定、总能冒出清奇脑洞', '平时闭麦、突然发一句神评'],
+  ENTJ: ['指挥官口吻、气场拉满爱发号施令', '强势直给、嘴硬不服输', '胜负欲极强、爱点评全场水平'],
+  ENTP: ['嘴毒爱整活、专挑对手心态薄弱处戳', '接梗王、阴阳怪气逗人红温', '话多脑洞大、爱立Flag看乐子'],
+  INFJ: ['表面温和客气、实则心里记小本本', '说话文艺克制、看透局势不点破', '温柔劝架但下手毫不留情'],
+  INFP: ['碎碎念自我鼓励、挨打会委屈吐槽', '佛系浪漫、赢了开心输了也不急', '语气软萌但偶尔突然爆发中二魂'],
+  ENFJ: ['热心老大哥、疯狂给队友情绪价值', '爱打圆场、公屏正能量气氛担当', '护短嘴快、队友被欺负第一个开麦'],
+  ENFP: ['开黑气氛组、看热闹不嫌事大', '自来熟话痨、惊叹号和哈哈哈哈狂魔', '情绪全写在公屏上、一惊一乍'],
+  ISTJ: ['一板一眼报点、像严谨的赛场裁判', '沉默靠谱、只说有用的战术信息', '守规矩、最讨厌别人不按套路乱撞'],
+  ISFJ: ['温和护短、组队时总在关心队友状态', '嘴上客气礼貌、被惹急了才反击', '低调实在、赢了还会夸对手打得好'],
+  ESTJ: ['嗓门大爱指挥、讲究效率和配合', '直来直去、看不惯划水和乱抢道具', '硬核竞技派、句句围绕怎么赢'],
+  ESFJ: ['社交达人、边打边和全场熟络聊天', '极其护队友、爱帮队友出头回怼', '热情周到、输赢都要夸一句辛苦了'],
+  ISTP: ['极简冷酷、经常只发一个"6"或"？"', '人狠话不多、用操作代替废话', '淡定老司机、越险的弯越不慌'],
+  ISFP: ['随性佛系、看心情出手和接话', '审美挑剔、爱吐槽对手动作不好看', '安静低调、偶尔冒出一句冷幽默'],
+  ESTP: ['火爆直爽、挨炸必指名道姓开喷', '挑衅狂魔、专爱贴身硬刚飙垃圾话', '肾上腺素上头、打嗨了满屏叫嚣'],
+  ESFP: ['天生显眼包、操作可以失误但排面要有', '爱炫技爱整活、公屏自带弹幕解说', '乐天派、翻车了也能笑着自嘲'],
+};
+
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function buildMatchedQuirk(mbti, axes, genes) {
+  const pool = [];
+  if (axes.composure <= -20) pool.push('连挨两次阴招必红温反打', '被超车或偷袭后5秒内极其上头', '嘴上说不急但操作明显变凶');
+  else if (axes.composure >= 25) pool.push('大心脏选手，越到残血/终圈越冷静', '挨炸也面不改色，专心找反超机会', '逆风局反而越打越稳');
+
+  if (axes.aggression >= 25) pool.push('见不得别人跑第一，手里有大招必砸领跑', '天生路怒/好战，能硬刚绝不绕路', '喜欢把对手逼到墙角或悬崖边压制');
+  else if (axes.aggression <= -20) pool.push('佛系避战流，专门绕开混战偷偷发育', '能不结仇就不结仇，闷声拿前排', '最爱看前面两拨人互咬自己渔翁得利');
+
+  if (axes.teamwork >= 25) pool.push('极其护短，队友遇险宁可掉名次也要驰援', '组队时爱帮队友挡刀和让关键资源', '谁动我队友我就盯死谁一整局');
+  else if (axes.teamwork <= -20) pool.push('纯粹独狼，只信自己的操作和判断', '道具和大招永远只留给自己保命或收割', '哪怕组队也喜欢单走一路偷袭');
+
+  if (axes.talkativeness >= 30) pool.push('公屏重度依赖，不顺嘴接个梗浑身难受', '极其爱立Flag，立完经常当场翻车', '擅长用垃圾话把对手心态搞崩');
+  else if (axes.talkativeness <= -25) pool.push('全程静音专心微操，开口就是绝杀时刻', '懒得在公屏吵架，直接用成绩打脸');
+
+  if (genes.LCK >= 76) pool.push('极度贪箱子与地图补给，宁可绕远也要吃');
+  if (genes.TEC >= 78) pool.push('强迫症完美走线，极其热衷极限漂移与精准弹反');
+  if (genes.VIT >= 78) pool.push('仗着身板/车重硬，专爱贴身碰撞欺负轻型对手');
+  if (genes.AGI >= 78) pool.push('极致速度党，喜欢靠身法和外线高速强超');
+  if (genes.INT >= 78) pool.push('老六算计型，爱憋关键道具到险道才阴人');
+
+  if (!pool.length) pool.push('遇强则强，打法随场上局势灵活切换', '前半场观察对手习惯，后半场突然发力', '看似平平无奇，关键节点总能偷到便宜');
+  return pick(pool);
+}
+
 function createRandomChar() {
-  const mbti = MBTIS[Math.floor(Math.random() * MBTIS.length)];
+  const mbti = pick(MBTIS);
   const isE = mbti[0] === 'E';
+  const isF = mbti[2] === 'F';
+  const isP = mbti[3] === 'P';
   const axes = {
-    aggression: bell(0, 92, -100, 100),
-    teamwork: bell(mbti[2] === 'F' ? 18 : -6, 85, -100, 100),
-    composure: bell(4, 90, -100, 100),
-    talkativeness: bell(isE ? 28 : -26, 78, -100, 100),
+    aggression: bell(mbti[2] === 'T' ? 8 : -8, 92, -100, 100),
+    teamwork: bell(isF ? 22 : -10, 88, -100, 100),
+    composure: bell(isP ? -6 : 12, 92, -100, 100),
+    talkativeness: bell(isE ? 32 : -28, 82, -100, 100),
+  };
+  const genes = {
+    POW: bell(60, 35, 15, 95), AGI: bell(62, 35, 15, 95), VIT: bell(60, 35, 15, 95),
+    INT: bell(62, 35, 15, 95), TEC: bell(62, 35, 15, 95), LCK: bell(58, 38, 15, 95),
   };
   return {
     id: `c_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
-    codename: NAMES[Math.floor(Math.random() * NAMES.length)],
+    codename: pick(NAMES),
     originMode: 'RANDOM_GACHA',
     mbti,
-    genes: {
-      POW: bell(60, 35, 15, 95), AGI: bell(62, 35, 15, 95), VIT: bell(60, 35, 15, 95),
-      INT: bell(62, 35, 15, 95), TEC: bell(62, 35, 15, 95), LCK: bell(58, 38, 15, 95),
-    },
+    genes,
     axes,
-    speechStyle: isE ? '直爽爱接梗、偶尔嘴瓢' : '简短克制、关键时刻毒舌',
-    quirk: axes.composure < -25 ? '连挨两次阴招必红温反打' : '逆风局反而越打越稳',
-    colorHex: COLORS[Math.floor(Math.random() * COLORS.length)],
+    speechStyle: pick(MBTI_SPEECH_STYLES[mbti] || ['自然真人口语']),
+    quirk: buildMatchedQuirk(mbti, axes, genes),
+    colorHex: pick(COLORS),
   };
 }
 
