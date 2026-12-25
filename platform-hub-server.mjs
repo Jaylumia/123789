@@ -24,6 +24,85 @@ const MIME_MAP = {
 
 // 内存中的活跃同房与外部 MCP 接入状态
 let activeRoomState = null;
+// =============================================================================
+// Phase 3: 统一后端 Mind 运行时与 Event Sourcing 持久化（/api/mind/*）
+// =============================================================================
+const MIND_STORE_FILE = path.join(ROOT_DIR, '.agent-arena-mind-store.json');
+let mindEventLog = [];
+let mindStates = {}; // mindId -> { mindId, codename, enableRelationships, relationships, episodicMemories, updatedAt }
+
+function loadMindStore() {
+  try {
+    if (fs.existsSync(MIND_STORE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MIND_STORE_FILE, 'utf-8'));
+      mindEventLog = Array.isArray(parsed.eventLog) ? parsed.eventLog : [];
+      mindStates = parsed.mindStates && typeof parsed.mindStates === 'object' ? parsed.mindStates : {};
+    }
+  } catch {}
+}
+function persistMindStore() {
+  try {
+    fs.writeFileSync(
+      MIND_STORE_FILE,
+      JSON.stringify({ eventLog: mindEventLog.slice(-500), mindStates }, null, 2),
+      'utf-8'
+    );
+  } catch {}
+}
+loadMindStore();
+
+function ensureMindEntry(codename, enableRelationships = true) {
+  const id = `mind_${codename}`;
+  if (!mindStates[id]) {
+    mindStates[id] = {
+      mindId: id,
+      codename,
+      enableRelationships,
+      relationships: {},
+      episodicMemories: [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  mindStates[id].enableRelationships = enableRelationships;
+  return mindStates[id];
+}
+
+function applyVerifiedMindEvent(ev) {
+  mindEventLog.push({ ...ev, receivedAt: Date.now() });
+  if (mindEventLog.length > 500) mindEventLog.shift();
+
+  const relEnabled = activeRoomState ? Boolean(activeRoomState.enableRelationships) : true;
+  if (!ev.targetId || !ev.actorId || ev.actorId === ev.targetId) {
+    persistMindStore();
+    return;
+  }
+
+  const m = ensureMindEntry(ev.targetId, relEnabled);
+  m.episodicMemories.push({
+    eventId: ev.eventId || `ev_${Date.now().toString(36)}`,
+    type: ev.type,
+    actorId: ev.actorId,
+    summary: `${ev.actorId} 对我触发了 ${ev.type}`,
+    ts: Date.now(),
+  });
+  if (m.episodicMemories.length > 20) m.episodicMemories.shift();
+
+  if (relEnabled) {
+    const prev = m.relationships[ev.actorId] || { trust: 0, resentment: 0, evidenceCount: 0 };
+    if (ev.type === 'TAUNT_RECEIVED' || ev.type === 'ATTACK_HIT' || ev.type === 'ALLY_BETRAYED') {
+      prev.resentment = Math.min(100, prev.resentment + (ev.type === 'ALLY_BETRAYED' ? 20 : 10));
+      if (ev.type === 'ALLY_BETRAYED') prev.trust = Math.max(-100, prev.trust - 25);
+    } else if (ev.type === 'ALLY_ASSISTED') {
+      prev.trust = Math.min(100, prev.trust + 16);
+      prev.resentment = Math.max(0, prev.resentment - 8);
+    }
+    prev.evidenceCount += 1;
+    m.relationships[ev.actorId] = prev;
+  }
+  m.updatedAt = new Date().toISOString();
+  persistMindStore();
+}
+
 const mcpDecisionInbox = []; // 外部 MCP Client 推送的决策队列
 
 function sendJson(res, status, obj) {
@@ -168,6 +247,32 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/mcp/room/decisions' && req.method === 'GET') {
     const items = mcpDecisionInbox.splice(0, mcpDecisionInbox.length);
     return sendJson(res, 200, { ok: true, decisions: items });
+  }
+
+
+  // 3.5 Phase 3 统一 Mind 后端状态与事件流端点
+  if (pathname === '/api/mind/state' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      ok: true,
+      enableRelationships: activeRoomState ? Boolean(activeRoomState.enableRelationships) : true,
+      minds: mindStates,
+      recentEvents: mindEventLog.slice(-20),
+    });
+  }
+  if (pathname === '/api/mind/event' && req.method === 'POST') {
+    try {
+      const ev = await readJsonBody(req);
+      applyVerifiedMindEvent(ev);
+      return sendJson(res, 200, { ok: true, eventCount: mindEventLog.length });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err) });
+    }
+  }
+  if (pathname === '/api/mind/reset' && req.method === 'POST') {
+    mindEventLog = [];
+    mindStates = {};
+    persistMindStore();
+    return sendJson(res, 200, { ok: true });
   }
 
   // 4. 静态文件服务 + 自动为 3 款游戏页面注入平台多模型桥接脚本

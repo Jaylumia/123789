@@ -52,7 +52,39 @@
     }
   }, 450);
 
-  // 3. 拦截 fetch：实现同房“不同槽位 -> 路由到不同真实大模型 + 关系系统开关控制”
+  // 2.5 Phase 3: 暴露统一后端 Mind 事件上报接口，并定时拉取后端权威有向关系账本
+  let backendMindSnapshot = {};
+  async function refreshBackendMinds() {
+    try {
+      const r = await window.fetch('/api/mind/state');
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.minds) backendMindSnapshot = d.minds;
+      }
+    } catch {}
+  }
+  refreshBackendMinds();
+  setInterval(refreshBackendMinds, 4000);
+
+  window.AGENT_ARENA_MIND = {
+    reportEvent(type, actorId, targetId, payload = {}) {
+      return window.fetch('/api/mind/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: `ev_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+          matchId: session.roomId,
+          type,
+          actorId,
+          targetId,
+          payload,
+        }),
+      }).catch(() => {});
+    },
+    getSnapshot() { return backendMindSnapshot; },
+  };
+
+  // 3. 拦截 fetch：实现同房“不同槽位 -> 路由到不同真实大模型 + 后端权威关系账本注入”
   const origFetch = window.fetch.bind(window);
   window.fetch = async function patchedFetch(input, init) {
     const urlStr = typeof input === 'string' ? input : (input?.url || '');
@@ -78,9 +110,13 @@
           const mb = matchedSlot.modelBinding;
           const patchedMessages = (reqBody.messages || []).map((m, idx) => {
             if (idx === 0 && m.role === 'system') {
+              const mindRec = backendMindSnapshot[`mind_${matchedSlot.character?.codename}`];
+              const relEntries = mindRec && mindRec.relationships
+                ? Object.entries(mindRec.relationships).map(([k, v]) => `${k}(怨恨:${v.resentment}/信任:${v.trust}/证据:${v.evidenceCount})`).join('；')
+                : '';
               const relNote = session.enableRelationships
-                ? `\n【平台关系系统：已启用】请记住对手对你的攻击与队友配合，恩怨会影响你的针对目标与口吻。`
-                : `\n【平台关系系统：已关闭】纯竞技排位模式，不要纠结历史恩怨，每一步只按当下最优胜率决策。`;
+                ? `\n【后端权威关系账本：已启用】${relEntries || '暂无跨局历史恩怨，将随本局可验证事件实时更新'}。`
+                : `\n【后端权威关系账本：已关闭】纯竞技排位模式，无历史恩怨包袱，每一步只按当下最优胜率决策。`;
               const modelNote = `\n【同房多模型身份】当前由「${mb.presetName} (${mb.model})」独立驱动。`;
               return { ...m, content: m.content + relNote + modelNote };
             }
