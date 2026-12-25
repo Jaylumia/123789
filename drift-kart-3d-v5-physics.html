@@ -960,11 +960,15 @@ function initRace() {
       tiltThreshold: d.tiltTh, greed: d.greed, prefStraight: d.prefS, prefCorner: d.prefC, caution: d.caution,
       llmLaneChoice: 'AUTO', llmLaneUntil: 0, prevRank: i + 1, finalLapNotified: false,
       grudgeBook: {}, targetRival: null,
-      maxSpeed: (0.76 + ((d.agi - 15) / 75) * 0.18) / trackTotalLen,
-      accel: (0.012 + ((d.agi - 15) / 75) * 0.007) / trackTotalLen,
-      launchDelay: Math.max(0, Math.round((85 - d.tec) * 0.3)),
-      driftEff: 0.85 + ((d.tec - 15) / 75) * 0.6,
-      dist: 0, lane: -0.82 + (i * (1.64 / 7)), targetLaneSmooth: -0.82 + (i * (1.64 / 7)),
+      // 真实物理极速（正常巡航 158~202 km/h，按 AGI 与车重拉开明显上限差值！）
+      topKmh: Math.round(158 + ((d.agi - 45) / 50) * 34 + (i % 3) * 3.5),
+      maxSpeed: ((158 + ((d.agi - 45) / 50) * 34 + (i % 3) * 3.5) / 3.6 / 60) / trackTotalLen,
+      // 真实起步加速度（0->100km/h 约 2.4~3.2 秒，不再 0.5 秒弹射到 400+）
+      accel: ((10.5 + ((d.agi - 45) / 50) * 3.8) / 60 / 60) / trackTotalLen,
+      launchDelay: Math.max(0, Math.round((85 - d.tec) * 0.28)),
+      driftEff: 0.78 + ((d.tec - 15) / 75) * 0.58,
+      // 错位发车格（2排4列错开，避免1号弯8车同时挤成一团）
+      dist: -0.0018 * Math.floor(i / 2), lane: -0.78 + (i * (1.56 / 7)), targetLaneSmooth: -0.78 + (i * (1.56 / 7)),
       massKg: d.massKg, agility: d.agility, baseGrip: d.grip,
       speed: 0, prevSpeed: 0, latVel: 0, slipAngle: 0, spinAngVel: 0, wasDrifting: false,
       airY: 0, airVy: 0, suspY: 0, suspVel: 0, suspPitch: 0, suspRoll: 0,
@@ -1155,7 +1159,7 @@ function stepSimulation() {
     if (tick < k.launchDelay && !k.isHuman) throttle = 0.35;
 
     const frontCar = karts.find(o => o.slotId !== k.slotId && !o.finished && o.dist > k.dist && o.dist - k.dist < 0.020 && Math.abs(o.lane - k.lane) < 0.24);
-    const slipstreamBonus = frontCar ? 1.07 : 1.0;
+    const slipstreamBonus = frontCar ? 1.035 : 1.0;
 
     if (k.isHuman) {
       throttle = (keys['KeyW'] || keys['ArrowUp']) ? 1 : ((keys['KeyS'] || keys['ArrowDown']) ? -0.8 : 0.25);
@@ -1311,51 +1315,68 @@ function stepSimulation() {
     const massFactor = k.massKg / 340;
     k.prevSpeed = k.speed;
 
-    // 1. 真实漂移侧滑角（Slip Angle）与出弯小喷（Mini-Turbo）
-    const isActuallyDrifting = drift && vRatio > 0.50 && k.airY <= 0.05;
+    // 1. 硬核真实漂移（最佳侧滑角 15°~40° 才蓄气，漂移有明显搓地减速，过度甩尾失控！）
+    const isActuallyDrifting = drift && vRatio > 0.45 && k.airY <= 0.05;
     if (isActuallyDrifting) {
-      const targetSlip = k.visualSteer * 0.48 + Math.max(-0.22, Math.min(0.22, -spNow.curv * 2.2));
-      k.slipAngle = k.slipAngle * 0.84 + targetSlip * 0.16;
-      k.driftCharge += (1.35 + Math.abs(k.slipAngle) * 1.4) * k.driftEff;
-      if (tick % 4 === 0) {
-        const sparkCol = k.driftCharge > 75 ? 0xfbbf24 : (k.driftCharge > 40 ? 0x38bdf8 : 0xe2e8f0);
-        spawnSparks(spNow.pos, sparkCol, k.driftCharge > 75 ? 3 : 2);
+      const targetSlip = k.visualSteer * 0.52 + Math.max(-0.24, Math.min(0.24, -spNow.curv * 2.4));
+      k.slipAngle = k.slipAngle * 0.85 + targetSlip * 0.15;
+      const slipDegNow = Math.abs(k.slipAngle) * 57.3;
+      if (slipDegNow >= 15 && slipDegNow <= 42) {
+        // 黄金侧滑角区间：稳定蓄气
+        k.driftCharge += (0.85 + (slipDegNow - 15) * 0.035) * k.driftEff;
+        if (tick % 5 === 0) {
+          const sparkCol = k.driftCharge > 78 ? 0xfbbf24 : (k.driftCharge > 45 ? 0x38bdf8 : 0xe2e8f0);
+          spawnSparks(spNow.pos, sparkCol, k.driftCharge > 78 ? 3 : 2);
+        }
+      } else if (slipDegNow > 44) {
+        // 角度失控：断漂清零并触发打滑掉速！
+        k.driftCharge = Math.max(0, k.driftCharge - 4.0);
+        k.speed *= 0.985;
       }
-      if (k.driftCharge >= 100) { k.driftCharge = 0; k.boost = Math.max(k.boost, 72); }
+      if (k.driftCharge >= 100) { k.driftCharge = 0; k.boost = Math.max(k.boost, 85); }
     } else {
-      // 松开漂移拉正车头时，若集气超过 55% 触发真实出弯小喷！
-      if (k.wasDrifting && k.driftCharge >= 55) {
-        k.boost = Math.max(k.boost, 46);
+      // 松开漂移拉正车头时，集气 >= 65% 才触发出弯小喷
+      if (k.wasDrifting && k.driftCharge >= 65) {
+        k.boost = Math.max(k.boost, 52);
         spawnSparks(spNow.pos, 0xfbbf24, 8);
       }
-      k.slipAngle *= 0.82;
-      k.driftCharge = Math.max(0, k.driftCharge - 0.8);
+      k.slipAngle *= 0.84;
+      k.driftCharge = Math.max(0, k.driftCharge - 0.9);
     }
     k.wasDrifting = isActuallyDrifting;
 
-    // 2. 非线性扭矩加速 + 空气阻力(v^2，尾流降阻35%) + 坡度重力 + 刹车尾灯 + 过弯掉速
+    // 2. 真实物理加减速曲线 + 漂移减速 + 平滑氮气推背 + 坡度重力 + 空气阻力(v^2)
     const isCurb = Math.abs(k.lane) > 0.84;
-    const surfaceDrag = isCurb ? 1.18 : 1.0;
-    const torqueCurve = Math.max(0.55, 1.42 - 0.68 * Math.min(1.1, vRatio)) / Math.sqrt(massFactor);
-    const aeroDrag = (k.speed * k.speed) * 0.36 * (frontCar ? 0.65 : 1.0) * surfaceDrag;
-    const slopeGravity = -spNow.slope * 0.000016 * massFactor; // 上坡掉速、下坡冲破极速！
-    const cornerScrub = Math.abs(k.slipAngle) * 0.00014 * k.speed * (k.boost > 0 ? 0.25 : 1.0);
+    const surfaceDrag = isCurb ? 1.22 : 1.0;
+    // 低速扭矩强、高速随速度自然衰减（真实 0->100 ~2.6s，100->极速 ~4s）
+    const torqueCurve = Math.max(0.28, 1.38 - 0.95 * Math.min(1.15, vRatio)) / Math.sqrt(massFactor);
+    const aeroDrag = (k.speed * k.speed) * 1.15 * (frontCar ? 0.88 : 1.0) * surfaceDrag;
+    const slopeGravity = -spNow.slope * 0.0000095 * massFactor;
+    // 真实漂移横向搓地减速（漂移时速度自然回落 14%~22%，不再边漂边满速）
+    const driftDrag = isActuallyDrifting ? (k.speed * (0.0045 + Math.abs(k.slipAngle) * 0.014)) : 0;
 
     k.isBraking = throttle < 0.55;
-    const speedCap = k.maxSpeed * slipstreamBonus * (k.boost > 0 ? 1.32 : 1.0) * (k.stun > 0 ? 0.50 : 1.0);
+    const nitroCapMult = k.boost > 0 ? 1.28 : 1.0; // 氮气平滑推升至正常极速的 1.28 倍（约 235~258 km/h）
+    const speedCap = k.maxSpeed * slipstreamBonus * nitroCapMult * (k.stun > 0 ? 0.48 : 1.0);
 
     if (k.airY <= 0.05) {
       if (throttle > 0.55) {
-        k.speed += k.accel * throttle * torqueCurve + slopeGravity - aeroDrag - cornerScrub;
+        k.speed += k.accel * throttle * torqueCurve + slopeGravity - aeroDrag - driftDrag;
       } else if (throttle >= 0) {
-        // 松油门滑行/轻点刹
-        k.speed += slopeGravity - aeroDrag - k.accel * (0.65 - throttle) * 0.9;
+        // 松油门自然滑行减速
+        k.speed += slopeGravity - aeroDrag - driftDrag - k.accel * 0.45;
       } else {
-        // 重刹车
-        k.speed += k.accel * 1.9 * throttle - aeroDrag;
+        // 真实线性重刹车
+        k.speed += k.accel * 2.1 * throttle - aeroDrag;
       }
-      if (k.boost > 0) k.speed += k.accel * 0.85;
-      if (k.speed > speedCap) k.speed = k.speed * 0.94 + speedCap * 0.06;
+      // 氮气提供真实持续推背加速度，而非瞬间跳速
+      if (k.boost > 0) {
+        k.speed += k.accel * 0.92;
+      }
+      // 超过当前物理上限时受风阻平滑回落（氮气结束缓慢掉回正常极速）
+      if (k.speed > speedCap) {
+        k.speed = k.speed * 0.982 + speedCap * 0.018;
+      }
       k.speed = Math.max(0, k.speed);
     }
 
@@ -1396,7 +1417,8 @@ function stepSimulation() {
     if (Math.abs(k.lane) > 0.92) {
       k.lane = Math.sign(k.lane) * 0.92;
       if (Math.abs(k.latVel) > 0.012) {
-        k.speed *= 0.87;
+        k.speed *= 0.84;
+        k.driftCharge = 0; // 撞护栏直接断漂清零！
         k.suspVel -= 0.08;
         spawnSparks(spNow.pos, 0xf97316, 7);
       }
@@ -1607,10 +1629,10 @@ function updateHud() {
   const slipDeg = Math.round(Math.abs(f.slipAngle || 0) * 57.3);
   const slopePct = Math.round((sp.slope || 0) * 100);
   const stateFlags = [f.airY > 0.15 ? '🛫腾空' : '', f.isBraking ? '🔴刹车' : '', f.oilSlipTimer > 0 ? '🟣打滑' : ''].filter(Boolean).join(' ');
-  document.getElementById('hudPhysics').textContent = `物理：车重 ${f.massKg}kg ｜ 灵活 ${Math.round(f.agility * 100)}% ｜ 侧滑 ${slipDeg}° ｜ 坡度 ${slopePct > 0 ? '+' : ''}${slopePct}% ${stateFlags}`;
+  document.getElementById('hudPhysics').textContent = `物理：车重 ${f.massKg}kg ｜ 极速上限 ${f.topKmh || 180}km/h ｜ 侧滑 ${slipDeg}° ｜ 坡度 ${slopePct > 0 ? '+' : ''}${slopePct}% ${stateFlags}`;
   document.getElementById('hudThought').textContent = f.isHuman ? '（当前为人类手操视角，点击右侧任意 AI 车手可实时偷听它的内心独白）' : (f.lastThought || '思考中...');
   document.getElementById('hudMemCount').textContent = `连续记忆: ${f.memoryTurns || 0} 轮`;
-  document.getElementById('hudSpeed').textContent = Math.round(f.speed * trackTotalLen * 245);
+  document.getElementById('hudSpeed').textContent = Math.round(f.speed * trackTotalLen * 60 * 3.6);
   document.getElementById('hudDriftTxt').textContent = `${Math.round(f.driftCharge)}%`;
   document.getElementById('hudDriftFill').style.width = `${Math.min(100, f.driftCharge)}%`;
   document.getElementById('slot0Val').textContent = f.slots[0] ? ITEMS[f.slots[0]].name : '空';
