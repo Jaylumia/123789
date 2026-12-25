@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 3D 玄天四方台 v3.0 (1.8m真人比例 · 144m宏大大地图 · 真实物理击飞 · 多轮记忆真思考)</title>
+<style>
+  :root {
+    --panel: rgba(12, 16, 28, 0.84);
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #f3f6fc;
+    --muted: #94a3b8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #ff4560;
+    --cyan: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: #070a14; color: var(--text); overflow: hidden; height: 100vh; width: 100vw;
+  }
+  #webglWrap { position: fixed; inset: 0; z-index: 1; }
+  #labelLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+
+  .fighter-tag {
+    position: absolute; transform: translate(-50%, -100%);
+    text-align: center; pointer-events: none; white-space: nowrap;
+  }
+  .fighter-bubble {
+    margin-bottom: 4px; padding: 3px 9px; border-radius: 8px;
+    background: rgba(12, 16, 28, 0.94); border: 1.5px solid #fbbf24;
+    font-size: 11.5px; font-weight: 700; color: #fff;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  }
+  .fighter-name {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    background: rgba(8, 11, 20, 0.80); border: 1px solid rgba(255,255,255,0.22);
+    font-size: 11px; font-weight: 800; color: #fff;
+  }
+  .hp-overhead {
+    width: 56px; height: 5px; background: rgba(0,0,0,0.75); border-radius: 99px;
+    margin: 3px auto 0; overflow: hidden; border: 1px solid rgba(255,255,255,0.2);
+  }
+  .hp-overhead-fill { height: 100%; background: #34d399; }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 8px 16px; background: rgba(8, 11, 20, 0.80); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, #fbbf24, #ef4444, #7c3aed);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .brand h1 { font-size: 14px; }
+  .brand span { font-size: 10.5px; color: var(--muted); display: block; }
+  .top-controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.18); }
+  .btn.active { background: rgba(251, 191, 36, 0.25); border-color: #fbbf24; color: #fde68a; }
+  .btn.primary { background: linear-gradient(135deg, #d97706, #dc2626); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.25); border-color: #34d399; color: #6ee7b7; }
+
+  .hud-left {
+    position: fixed; top: 58px; left: 14px; z-index: 8;
+    background: var(--panel); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 13px; padding: 10px 14px;
+    font-size: 12px; pointer-events: none; min-width: 255px;
+  }
+  .hud-left strong { font-size: 15.5px; color: var(--gold); margin: 0 3px; }
+  .bar-wrap { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+  .bar-track { width: 100%; height: 10px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; }
+  .hp-fill { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.1s; }
+  .rage-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #ef4444); transition: width 0.1s; }
+
+  .weapon-bar {
+    position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 9;
+    display: flex; gap: 6px; background: var(--panel); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px;
+  }
+  .wp-chip {
+    padding: 5px 10px; border-radius: 8px; font-size: 11px; font-weight: 700;
+    background: rgba(255,255,255,0.06); border: 1px solid transparent; cursor: pointer; color: #cbd5e1;
+  }
+  .wp-chip.active { background: rgba(251, 191, 36, 0.25); border-color: #fbbf24; color: #fff; }
+
+  .hint-bar {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 8;
+    background: rgba(8, 11, 20, 0.80); border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 14px; font-size: 11px; color: var(--muted);
+    pointer-events: none; white-space: nowrap;
+  }
+  .kbd { color: #fff; font-weight: 700; margin: 0 2px; }
+
+  .hud-right {
+    position: fixed; top: 58px; right: 14px; bottom: 14px; width: 308px; z-index: 8;
+    display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  }
+  .panel-card {
+    background: var(--panel); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+    pointer-events: auto;
+  }
+  .roster-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+  .roster-row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center;
+    padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,0.04);
+    border-left: 3px solid #38bdf8; font-size: 11px; cursor: pointer;
+  }
+  .roster-row:hover { background: rgba(255,255,255,0.1); }
+  .roster-row.focused { background: rgba(251, 191, 36, 0.18); }
+  .roster-row.dead { opacity: 0.42; }
+  .hp-mini { width: 52px; height: 5px; background: #1e293b; border-radius: 99px; overflow: hidden; }
+  .hp-mini-fill { height: 100%; background: #34d399; }
+
+  .chat-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .chat-box {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+    margin-top: 6px; padding-right: 3px;
+  }
+  .chat-msg {
+    padding: 6px 8px; border-radius: 9px; font-size: 11.5px; line-height: 1.35;
+    background: rgba(255,255,255,0.05); border-left: 3px solid var(--gold);
+  }
+  .chat-msg.ko { border-left-color: #ff4560; background: rgba(255,69,96,0.14); }
+  .chat-head { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 1px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 460px; background: #0e1526; border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
+  }
+</style>
+</head>
+<body>
+<div id="webglWrap"></div>
+<div id="labelLayer"></div>
+
+<header>
+  <div class="brand">
+    <div class="logo">侠</div>
+    <div>
+      <h1>玄天四方台 3D v3.0 · 144m宏大开放对战</h1>
+      <span>1.8m真人骨架 · 144m×144m放大双层悬崖大台 · 体重动量击飞/撞柱反弹/浮空重力 · 赛前提示词与多轮记忆真思考</span>
+    </div>
+  </div>
+  <div class="top-controls">
+    <button class="btn active" id="modeFfaBtn">⚔ 6人混战</button>
+    <button class="btn" id="modeTeamBtn">🛡 3v3 阵营</button>
+    <button class="btn active" id="humanBtn">🎮 人类手操</button>
+    <button class="btn" id="camBtn">🎥 武侠追尾视角</button>
+    <button class="btn" id="briefBtn">📝 赛前提示词</button>
+    <button class="btn" id="llmBtn">🧠 接入LLM: 关</button>
+    <button class="btn primary" id="restartBtn">▶ 重新论剑</button>
+  </div>
+</header>
+
+<div class="hud-left">
+  <div>侠客：<strong id="hudName">你 (青衫客)</strong> ｜ <span id="hudWp" style="color:var(--cyan);font-weight:700;">青冥长剑</span></div>
+  <div class="bar-wrap">
+    <div>
+      <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);">
+        <span>气血</span><span id="hudHpTxt">1000 / 1000</span>
+      </div>
+      <div class="bar-track"><div class="hp-fill" id="hudHpFill" style="width:100%"></div></div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);">
+        <span>怒气 (60%小绝 L · 100%必杀 O)</span><span id="hudRageTxt">25%</span>
+      </div>
+      <div class="bar-track"><div class="rage-fill" id="hudRageFill" style="width:25%"></div></div>
+    </div>
+  </div>
+  <div id="hudPhysics" style="margin-top:6px;font-size:10.5px;color:#fbbf24;font-weight:700;">物理：72kg ｜ 海拔 1.8m ｜ 距崖边 45m</div>
+  <div id="llmTelemetry" style="margin-top:3px;font-size:10.5px;color:#94a3b8;">LLM状态：未开启（当前使用本地逻辑）</div>
+  <div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(167,139,250,0.12);border:1px solid rgba(167,139,250,0.35);max-width:300px;">
+    <div style="font-size:10px;color:#c4b5fd;display:flex;justify-content:space-between;margin-bottom:2px;">
+      <span>🧠 内心独白（点击右侧侠客切换）</span>
+      <span id="hudMemCount">0轮</span>
+    </div>
+    <div id="hudThought" style="font-size:11px;color:#f3f6fc;line-height:1.35;">观察四周敌手与崖边地形...</div>
+  </div>
+</div>
+
+<div class="weapon-bar" id="weaponBar"></div>
+
+<div class="hint-bar">
+  <span class="kbd">WASD</span>走位 · <span class="kbd">Shift</span>轻功闪避 · <span class="kbd">F</span>格挡 ·
+  <span class="kbd">J</span>三连击 · <span class="kbd">K</span>破防重击 · <span class="kbd">L</span>60%小绝 ·
+  <span class="kbd">O/Space</span>100%必杀 · <span class="kbd">1~6</span>换兵器 · <span class="kbd">C</span>切镜头
+</div>
+
+<div class="hud-right">
+  <div class="panel-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12.5px;">江湖侠客榜（点击切跟拍）</strong>
+      <span id="matchState" style="font-size:10.5px;color:var(--green);font-weight:700;">激战中</span>
+    </div>
+    <div class="roster-list" id="rosterList"></div>
+  </div>
+
+  <div class="panel-card chat-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12.5px;">江湖公屏（真人口语 + MBTI）</strong>
+      <span id="chatCount" style="font-size:10.5px;color:var(--gold);font-weight:700;">0 条</span>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="briefModal">
+  <div class="modal-card" style="max-width:510px;">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">📝 玄天四方台 · 赛前简报提示词（Pre-Match Briefing）</h3>
+    <p style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
+      开战前下发给全部 6 位侠客，并保存在各自整局连续多轮记忆顶部。你可以随时修改目标（如“全力把人轰下悬崖”或“3v3 誓死护住残血队友”）。
+    </p>
+    <div class="field">
+      <textarea id="briefInput" rows="5" style="width:100%;background:#060912;border:1px solid rgba(255,255,255,0.22);color:#fff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;outline:none;resize:vertical;">你正在144m宏大的3D玄天四方台参加江湖开放死斗。请像真实高手一样结合地形、体重击飞和悬崖边界思考：离崖边太近要迅速回撤，把敌人逼到崖边可用重击/必杀直接轰下悬崖(Ring-Out)；血量低时去抢四周碧玉酒坛；如果是3v3阵营战，必要时驰援护航队友。你的目标是靠脑子和身法笑到最后！</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+      <button class="btn" id="closeBriefBtn">取消</button>
+      <button class="btn primary" id="saveBriefBtn">保存并重新论剑</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="llmModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">🧠 接入真实大模型（3D 江湖开黑对白）</h3>
+    <p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">
+      填入 OpenAI 兼容接口（如 DeepSeek / GPT），各位 AI 侠客会在把人轰下悬崖、破防、抢酒坛时按各自 MBTI 发出极短真人口语（拥有沉默权，绝不阻塞 60FPS）。
+    </p>
+    <div class="field"><label>Base URL</label><input type="text" id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key（仅存本页内存）</label><input type="password" id="llmKey" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input type="text" id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div id="llmTestStatus" style="font-size:11.5px;min-height:18px;margin-top:6px;color:#fbbf24;word-break:break-all;"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;">
+      <button class="btn" id="testLlmBtn">🔌 测试连通性</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="closeLlmBtn">取消</button>
+        <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+if (typeof THREE === 'undefined') {
+  document.body.innerHTML = '<div style="padding:40px;color:#fff;font-size:16px;">无法加载 Three.js CDN，请检查网络连接后刷新页面。</div>';
+  throw new Error('THREE_NOT_LOADED');
+}
+
+// =============================================================================
+// 1. Three.js 场景：残阳云海绝壁、远景群山、96m×96m 宏大双层「玄天四方台」
+// =============================================================================
+const wrap = document.getElementById('webglWrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111324);
+scene.fog = new THREE.FogExp2(0x16172a, 0.0034);
+
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 900);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+wrap.appendChild(renderer.domElement);
+
+// 残阳暖金主光 + 清冷月色天光
+const hemiLight = new THREE.HemisphereLight(0x88b4ff, 0x2b1d2e, 0.95);
+scene.add(hemiLight);
+const sunLight = new THREE.DirectionalLight(0xffcf88, 1.5);
+sunLight.position.set(65, 85, 45);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.camera.left = -95; sunLight.shadow.camera.right = 95;
+sunLight.shadow.camera.top = 95; sunLight.shadow.camera.bottom = -95;
+scene.add(sunLight);
+
+// 远景残阳圆盘 + 悬浮云海 + 环绕绝壁群山
+const sunDisc = new THREE.Mesh(
+  new THREE.SphereGeometry(22, 20, 16),
+  new THREE.MeshBasicMaterial({ color: 0xff7a45 })
+);
+sunDisc.position.set(160, 72, -190);
+scene.add(sunDisc);
+
+const cloudSea = new THREE.Mesh(
+  new THREE.PlaneGeometry(900, 900),
+  new THREE.MeshBasicMaterial({ color: 0x1e223d, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+);
+cloudSea.rotation.x = -Math.PI / 2;
+cloudSea.position.y = -24;
+scene.add(cloudSea);
+
+const peakMat = new THREE.MeshStandardMaterial({ color: 0x1b2036, roughness: 0.92, flatShading: true });
+for (let i = 0; i < 24; i++) {
+  const ang = (i / 24) * Math.PI * 2;
+  const dist = 155 + (i % 4) * 38;
+  const h = 48 + (i * 23) % 75;
+  const r = 18 + (i % 3) * 10;
+  const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), peakMat);
+  peak.position.set(Math.cos(ang) * dist, h * 0.35 - 32, Math.sin(ang) * dist);
+  scene.add(peak);
+}
+
+// 玄天四方台宏大几何常量（144m × 144m，中央高台 52m × 52m，高差 1.8m，严格匹配 1.8m 真人骨架比例！）
+const OUTER_HALF = 72;
+const CENTER_HALF = 26;
+const CENTER_H = 1.8;
+const STAIR_HW = 6.0;
+const STAIR_LEN = 6.0;
+
+function samplePlatformY(x, z) {
+  if (Math.abs(x) > OUTER_HALF || Math.abs(z) > OUTER_HALF) return null;
+  const ax = Math.abs(x), az = Math.abs(z);
+  if (ax <= CENTER_HALF && az <= CENTER_HALF) return CENTER_H;
+  const sOut = CENTER_HALF + STAIR_LEN;
+  if (ax <= STAIR_HW && az > CENTER_HALF && az <= sOut) return (1 - (az - CENTER_HALF) / STAIR_LEN) * CENTER_H;
+  if (az <= STAIR_HW && ax > CENTER_HALF && ax <= sOut) return (1 - (ax - CENTER_HALF) / STAIR_LEN) * CENTER_H;
+  return 0;
+}
+
+// 1. 外围宏大青石台底座（厚 10m，悬于云海之上）
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x2a3146, roughness: 0.85 });
+const trimGoldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.65 });
+const outerBase = new THREE.Mesh(new THREE.BoxGeometry(OUTER_HALF * 2, 10, OUTER_HALF * 2), stoneMat);
+outerBase.position.y = -5;
+outerBase.receiveShadow = true;
+scene.add(outerBase);
+
+// 平台石砖刻线网格
+const tileGrid = new THREE.GridHelper(OUTER_HALF * 2, 36, 0x475569, 0x1e2538);
+tileGrid.position.y = 0.03;
+scene.add(tileGrid);
+
+// 四周悬崖警示金边
+const borderThick = 0.7;
+[
+  [0, 0.08, OUTER_HALF - 0.35, OUTER_HALF * 2, 0.16, borderThick],
+  [0, 0.08, -OUTER_HALF + 0.35, OUTER_HALF * 2, 0.16, borderThick],
+  [OUTER_HALF - 0.35, 0.08, 0, borderThick, 0.16, OUTER_HALF * 2],
+  [-OUTER_HALF + 0.35, 0.08, 0, borderThick, 0.16, OUTER_HALF * 2],
+].forEach(([x, y, z, w, h, d]) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), trimGoldMat);
+  m.position.set(x, y, z);
+  scene.add(m);
+});
+
+// 2. 中央微隆主擂台（36m × 36m × 1.4m）+ 太极八卦纹饰环
+const centerMat = new THREE.MeshStandardMaterial({ color: 0x353f59, roughness: 0.75 });
+const centerStage = new THREE.Mesh(new THREE.BoxGeometry(CENTER_HALF * 2, CENTER_H, CENTER_HALF * 2), centerMat);
+centerStage.position.y = CENTER_H / 2;
+centerStage.receiveShadow = true;
+scene.add(centerStage);
+
+const arenaRing = new THREE.Mesh(
+  new THREE.RingGeometry(16.5, 17.4, 56),
+  new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+);
+arenaRing.rotation.x = -Math.PI / 2;
+arenaRing.position.y = CENTER_H + 0.04;
+scene.add(arenaRing);
+
+// 3. 四向石阶（东/西/南/北，每向 5 级台阶）
+const stepMat = new THREE.MeshStandardMaterial({ color: 0x3e4966, roughness: 0.8 });
+for (let dir = 0; dir < 4; dir++) {
+  for (let s = 0; s < 5; s++) {
+    const h = CENTER_H * (1 - s / 5);
+    const offset = CENTER_HALF + (s + 0.5) * (STAIR_LEN / 5);
+    const isZ = dir < 2;
+    const sign = dir % 2 === 0 ? 1 : -1;
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(isZ ? STAIR_HW * 2 : STAIR_LEN / 5, h, isZ ? STAIR_LEN / 5 : STAIR_HW * 2),
+      stepMat
+    );
+    step.position.set(isZ ? 0 : sign * offset, h / 2, isZ ? sign * offset : 0);
+    step.receiveShadow = true;
+    scene.add(step);
+  }
+}
+
+// 4. 八根 16 米高朱红盘龙石柱（内圈4根+外圈4根，带真实撞柱反弹物理！）
+const PILLARS = [
+  { x: -34, z: -34, r: 2.3 }, { x: 34, z: -34, r: 2.3 },
+  { x: -34, z: 34,  r: 2.3 }, { x: 34, z: 34,  r: 2.3 },
+  { x: -56, z: 0,   r: 2.3 }, { x: 56, z: 0,   r: 2.3 },
+  { x: 0,   z: -56, r: 2.3 }, { x: 0,  z: 56,  r: 2.3 },
+];
+const pillarRedMat = new THREE.MeshStandardMaterial({ color: 0x8b1d1d, roughness: 0.55, metalness: 0.15 });
+const fireMat = new THREE.MeshBasicMaterial({ color: 0xff8c24 });
+PILLARS.forEach(pl => {
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.1, 14, 14), pillarRedMat);
+  col.position.set(pl.x, 7, pl.z); col.castShadow = true; col.receiveShadow = true;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.7, 1.2, 12), stoneMat);
+  base.position.set(pl.x, 0.6, pl.z);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.22, 8, 18), trimGoldMat);
+  ring.rotation.x = Math.PI / 2; ring.position.set(pl.x, 12.8, pl.z);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.8, 8), fireMat);
+  flame.position.set(pl.x, 15.2, pl.z);
+  scene.add(col, base, ring, flame);
+});
+
+// 四角石灯笼
+[[-66, -66], [66, -66], [-66, 66], [66, 66]].forEach(([lx, lz]) => {
+  const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 4.2, 1.2), stoneMat);
+  post.position.set(lx, 2.1, lz);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.4, 1.6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+  lamp.position.set(lx, 4.8, lz);
+  scene.add(post, lamp);
+});
+
+// =============================================================================
+// 2. 6 大 3D 兵器模型构建器 + 真实 1.80m 7.5 头身 3D 人物骨架构建器
+// =============================================================================
+const WEAPONS = {
+  LONG_SWORD:    { id: 'LONG_SWORD',    name: '青冥长剑', speed: 1.00, color: 0x38bdf8, range: 4.4,  dmg: 62,  kb: 9.5,  proj: false, ultName: '凤鸣九霄', minorName: '青莲剑舞', gbName: '孤鹤破云' },
+  DAGGER:        { id: 'DAGGER',        name: '寒影匕首', speed: 1.18, color: 0xa78bfa, range: 3.1,  dmg: 48,  kb: 6.5,  proj: false, ultName: '幽冥绝杀', minorName: '暗夜突袭', gbName: '鱼肠穿心' },
+  SPEAR:         { id: 'SPEAR',         name: '龙胆长枪', speed: 0.96, color: 0x34d399, range: 6.2,  dmg: 68,  kb: 11.5, proj: false, ultName: '伏龙翔天', minorName: '狂龙穿心', gbName: '破甲钻心' },
+  HEAVY_BLADE:   { id: 'HEAVY_BLADE',   name: '斩岳重刀', speed: 0.90, color: 0xff4560, range: 5.0,  dmg: 84,  kb: 14.5, proj: false, ultName: '血风乱舞', minorName: '惊雷旋斩', gbName: '单刀劈马' },
+  WAR_HAMMER:    { id: 'WAR_HAMMER',    name: '震天巨锤', speed: 0.84, color: 0xfbbf24, range: 4.5,  dmg: 98,  kb: 19.5, proj: false, ultName: '天崩地裂', minorName: '焚雷震八方', gbName: '金钟震裂' },
+  THROWING_DART: { id: 'THROWING_DART', name: '玄铁飞镖', speed: 1.12, color: 0xf472b6, range: 22.0, dmg: 44,  kb: 6.0,  proj: true,  ultName: '落樱漫天', minorName: '八方飞蝗', gbName: '雷神透骨锥' },
+};
+const WP_KEYS = Object.keys(WEAPONS);
+
+function build3DWeaponMesh(wpId) {
+  const g = new THREE.Group();
+  const wp = WEAPONS[wpId];
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: wp.color, emissive: wp.color, emissiveIntensity: 0.35, metalness: 0.5, roughness: 0.3 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+  if (wpId === 'LONG_SWORD') {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.28, 8), gripMat);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.06), trimGoldMat); guard.position.y = 0.14;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.25, 0.02), steelMat); blade.position.y = 0.78;
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.20, 0.026), accentMat); edge.position.y = 0.78;
+    g.add(grip, guard, blade, edge);
+    g.rotation.x = Math.PI / 2;
+  } else if (wpId === 'DAGGER') {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.20, 8), gripMat);
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.52, 4), accentMat); blade.position.y = 0.36;
+    g.add(grip, blade);
+    g.rotation.x = Math.PI / 2;
+  } else if (wpId === 'SPEAR') {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.65, 8), gripMat); shaft.position.y = 0.65;
+    const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 })); tassel.position.y = 1.92; tassel.rotation.x = Math.PI;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.45, 4), accentMat); tip.position.y = 2.18;
+    g.add(shaft, tassel, tip);
+    g.rotation.x = Math.PI / 2;
+  } else if (wpId === 'HEAVY_BLADE') {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8), gripMat);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.45, 0.04), steelMat); blade.position.set(0.04, 0.92, 0);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.42, 0.045), accentMat); glow.position.set(0.12, 0.92, 0);
+    g.add(grip, blade, glow);
+    g.rotation.x = Math.PI / 2;
+  } else if (wpId === 'WAR_HAMMER') {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.65, 8), gripMat); shaft.position.y = 0.65;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.68, 8), accentMat);
+    head.rotation.z = Math.PI / 2; head.position.y = 1.48;
+    g.add(shaft, head);
+    g.rotation.x = Math.PI / 2;
+  } else {
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), accentMat);
+    star.scale.set(1, 0.25, 1);
+    g.add(star);
+  }
+  return g;
+}
+
+/**
+ * 真实 1.80m 7.5 头身武侠人物多关节 3D 骨架
+ */
+function createRealisticWuxiaRig(robeHex, weaponId) {
+  const root = new THREE.Group();
+  const robeMat = new THREE.MeshStandardMaterial({ color: robeHex, roughness: 0.55 });
+  const darkClothMat = new THREE.MeshStandardMaterial({ color: 0x151b2b, roughness: 0.75 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.6 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x0f121a, roughness: 0.8 });
+
+  // 骨盆根节点（位于 y = 0.97m）
+  const hips = new THREE.Group();
+  hips.position.y = 0.97;
+  root.add(hips);
+
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.20), darkClothMat);
+  hips.add(pelvis);
+
+  // 飘动武侠下摆前后片
+  const frontFlap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.03), robeMat);
+  frontFlap.position.set(0, -0.24, 0.11);
+  const backFlap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.03), robeMat);
+  backFlap.position.set(0, -0.28, -0.11);
+  hips.add(frontFlap, backFlap);
+
+  // 躯干枢轴（胸腔 + 肩甲 + 腰带）
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.y = 0.08;
+  hips.add(torsoPivot);
+
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.50, 0.22), robeMat);
+  chest.position.y = 0.25; chest.castShadow = true;
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.24), trimGoldMat);
+  belt.position.y = 0.04;
+  torsoPivot.add(chest, belt);
+
+  // 颈部 + 头部 + 侠客发髻 + 飘动头带
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.08, 8), skinMat);
+  neck.position.y = 0.54;
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 0.68;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), skinMat);
+  head.scale.set(0.92, 1.05, 0.96); head.castShadow = true;
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+  hairCap.position.y = 0.015;
+  const topknot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), hairMat);
+  topknot.position.set(0, 0.14, -0.02);
+  const headband = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.55), robeMat);
+  headband.position.set(0, 0.06, -0.32);
+  headGroup.add(head, hairCap, topknot, headband);
+  torsoPivot.add(neck, headGroup);
+
+  // 构建真实两段式手臂（大臂 0.31m + 小臂 0.28m + 手掌 + 兵器挂点）
+  function makeArm(side) {
+    const shPivot = new THREE.Group();
+    shPivot.position.set(side * 0.25, 0.45, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.31, 8), robeMat);
+    upper.position.y = -0.155; upper.castShadow = true;
+    shPivot.add(upper);
+
+    const elbowPivot = new THREE.Group();
+    elbowPivot.position.y = -0.31;
+    shPivot.add(elbowPivot);
+
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.28, 8), darkClothMat);
+    fore.position.y = -0.14; fore.castShadow = true;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), skinMat);
+    hand.position.y = -0.29;
+    elbowPivot.add(fore, hand);
+
+    const socket = new THREE.Group();
+    socket.position.y = -0.30;
+    elbowPivot.add(socket);
+    return { shPivot, elbowPivot, socket };
+  }
+  const armR = makeArm(1);
+  const armL = makeArm(-1);
+  torsoPivot.add(armR.shPivot, armL.shPivot);
+
+  // 挂上初始 3D 兵器
+  let weaponMesh = build3DWeaponMesh(weaponId);
+  armR.socket.add(weaponMesh);
+
+  // 构建真实两段式双腿（大腿 0.46m + 小腿 0.45m + 战靴）
+  function makeLeg(side) {
+    const hipPivot = new THREE.Group();
+    hipPivot.position.set(side * 0.11, -0.05, 0);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.46, 8), darkClothMat);
+    thigh.position.y = -0.23; thigh.castShadow = true;
+    hipPivot.add(thigh);
+
+    const kneePivot = new THREE.Group();
+    kneePivot.position.y = -0.46;
+    hipPivot.add(kneePivot);
+
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.044, 0.45, 8), darkClothMat);
+    shin.position.y = -0.225; shin.castShadow = true;
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, 0.22), hairMat);
+    boot.position.set(0, -0.46, 0.05);
+    kneePivot.add(shin, boot);
+    return { hipPivot, kneePivot };
+  }
+  const legR = makeLeg(1);
+  const legL = makeLeg(-1);
+  hips.add(legR.hipPivot, legL.hipPivot);
+
+  // 格挡能量盾 & 加攻光环
+  const blockWard = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 14, 10),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.45 })
+  );
+  blockWard.position.y = 1.05; blockWard.visible = false;
+  root.add(blockWard);
+
+  scene.add(root);
+  return {
+    root, hips, torsoPivot, headGroup, headband, frontFlap, backFlap,
+    armR, armL, legR, legL, blockWard,
+    setWeapon(newWpId) {
+      armR.socket.remove(weaponMesh);
+      weaponMesh = build3DWeaponMesh(newWpId);
+      armR.socket.add(weaponMesh);
+    },
+  };
+}
+
+// =============================================================================
+// 3. 3D 动作姿势表与平滑插值
+// =============================================================================
+const POSES = {
+  IDLE:        { hy: 0,     tp: 0.08, ty: -0.18, rsx: -0.45, rsz: -0.22, rex: -0.65, lsx: -0.35, lsz: 0.25, lex: -0.75, rhx: -0.15, rkx: 0.22, lhx: 0.18, lkx: 0.18 },
+  RUN:         { hy: -0.05, tp: 0.26, ty: 0,     rsx: 0.35,  rsz: -0.15, rex: -0.80, lsx: -0.45, lsz: 0.15, lex: -0.80, rhx: -0.55, rkx: 0.65, lhx: 0.48, lkx: 0.35 },
+  COMBO_1:     { hy: -0.04, tp: 0.18, ty: 0.78,  rsx: -1.40, rsz: -0.58, rex: -0.15, lsx: 0.35,  lsz: 0.45, lex: -0.85, rhx: -0.38, rkx: 0.42, lhx: 0.36, lkx: 0.22 },
+  COMBO_2:     { hy: -0.05, tp: 0.16, ty: -0.82, rsx: -1.28, rsz: 0.58,  rex: -0.20, lsx: -0.25, lsz: 0.55, lex: -0.65, rhx: 0.32,  rkx: 0.25, lhx: -0.42,lkx: 0.45 },
+  COMBO_3:     { hy: -0.10, tp: 0.38, ty: 0.48,  rsx: -1.90, rsz: -0.18, rex: -0.08, lsx: 0.55,  lsz: 0.40, lex: -0.95, rhx: -0.62, rkx: 0.68, lhx: 0.55, lkx: 0.25 },
+  GUARD_BREAK: { hy: -0.12, tp: 0.48, ty: 0.15,  rsx: -2.30, rsz: -0.12, rex: -0.10, lsx: -1.95, lsz: 0.15, lex: -0.25, rhx: -0.58, rkx: 0.65, lhx: 0.52, lkx: 0.28 },
+  MINOR_ULT:   { hy: 0.14,  tp: 0.22, ty: 1.55,  rsx: -1.55, rsz: -1.15, rex: -0.10, lsx: -1.20, lsz: 1.15, lex: -0.35, rhx: -0.45, rkx: 0.75, lhx: 0.45, lkx: 0.75 },
+  RAGE_ULT:    { hy: 0.30,  tp: 0.42, ty: 0.85,  rsx: -2.55, rsz: -0.35, rex: -0.05, lsx: -1.80, lsz: 0.55, lex: -0.20, rhx: -0.65, rkx: 0.85, lhx: 0.55, lkx: 0.55 },
+  BLOCK:       { hy: -0.08, tp: -0.05,ty: -0.35, rsx: -1.15, rsz: 0.48,  rex: -1.25, lsx: -0.95, lsz: -0.25,lex: -1.15, rhx: -0.35, rkx: 0.48, lhx: 0.38, lkx: 0.35 },
+  DASH:        { hy: -0.14, tp: 0.62, ty: 0,     rsx: 0.85,  rsz: -0.25, rex: -0.35, lsx: 0.85,  lsz: 0.25, lex: -0.35, rhx: -0.75, rkx: 0.85, lhx: 0.72, lkx: 0.35 },
+  HITSTUN:     { hy: -0.04, tp: -0.38,ty: 0.25,  rsx: -0.25, rsz: -0.65, rex: -0.45, lsx: -0.25, lsz: 0.65, lex: -0.45, rhx: 0.15,  rkx: 0.25, lhx: -0.15,lkx: 0.35 },
+  FALLING:     { hy: 0,     tp: -0.75,ty: 0.5,   rsx: -2.4,  rsz: -0.9,  rex: -0.2,  lsx: -2.4,  lsz: 0.9,  lex: -0.2,  rhx: -0.5,  rkx: 0.9,  lhx: 0.3,  lkx: 0.8  },
+};
+
+function lerpPose(cur, tgt, t) {
+  for (const k of Object.keys(cur)) cur[k] += (tgt[k] - cur[k]) * t;
+}
+
+// =============================================================================
+// 4. 3D 场内拾取物（4 回血酒坛 + 2 增益符坛 + 6 兵器架）
+// =============================================================================
+const PICKUP_DEFS = [
+  { x: 0,   z: -48, kind: 'HEAL_JAR', cd: 720 }, { x: 0,   z: 48,  kind: 'HEAL_JAR', cd: 720 },
+  { x: -48, z: 0,   kind: 'HEAL_JAR', cd: 720 }, { x: 48,  z: 0,   kind: 'HEAL_JAR', cd: 720 },
+  { x: -16, z: 0,   kind: 'ATK_BUFF', cd: 900 }, { x: 16,  z: 0,   kind: 'DEF_BUFF', cd: 900 },
+  { x: -50, z: -50, kind: 'WEAPON', wp: 'LONG_SWORD', cd: 240 },
+  { x: 50,  z: -50, kind: 'WEAPON', wp: 'DAGGER', cd: 240 },
+  { x: -50, z: 50,  kind: 'WEAPON', wp: 'SPEAR', cd: 240 },
+  { x: 50,  z: 50,  kind: 'WEAPON', wp: 'HEAVY_BLADE', cd: 240 },
+  { x: 0,   z: -18, kind: 'WEAPON', wp: 'WAR_HAMMER', cd: 240 },
+  { x: 0,   z: 18,  kind: 'WEAPON', wp: 'THROWING_DART', cd: 240 },
+];
+const pickups3D = PICKUP_DEFS.map(def => {
+  const baseY = samplePlatformY(def.x, def.z) || 0;
+  let mesh;
+  if (def.kind === 'HEAL_JAR') {
+    mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.65, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.5, roughness: 0.25 })
+    );
+    mesh.scale.set(0.9, 1.2, 0.9);
+    mesh.position.set(def.x, baseY + 0.85, def.z);
+  } else if (def.kind === 'ATK_BUFF' || def.kind === 'DEF_BUFF') {
+    const col = def.kind === 'ATK_BUFF' ? 0xef4444 : 0x38bdf8;
+    mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.65, 0),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.65 })
+    );
+    mesh.position.set(def.x, baseY + 1.35, def.z);
+  } else {
+    mesh = build3DWeaponMesh(def.wp);
+    mesh.position.set(def.x, baseY + 1.35, def.z);
+  }
+  scene.add(mesh);
+  return { ...def, baseY, mesh, readyAt: 0 };
+});
+
+// =============================================================================
+// 5. 核心战斗引擎、3D 刀光特效、坠崖 Ring-Out、MBTI 真人开黑短句
+// =============================================================================
+let teamMode = 'ffa', humanMode = true, camMode = 0, focusIdx = 0;
+let tick = 0, totalChats = 0, matchOver = false, shake = 0;
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const keys = {};
+let fighters = [], projectiles3D = [], fx3D = [], chatLog = [];
+
+function hexCss(n) { return '#' + n.toString(16).padStart(6, '0'); }
+
+function addChat(who, mbti, colHex, text, tag, css = '') {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  chatLog.push({ who, mbti, col: hexCss(colHex), text, tag, css });
+  if (chatLog.length > 45) chatLog.shift();
+  document.getElementById('chatBox').innerHTML = chatLog.slice().reverse().map(m => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head"><span style="color:${m.col};font-weight:700;">${m.who}${m.mbti ? ` (${m.mbti})` : ''}</span><span>${m.tag}</span></div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+}
+
+const WUXIA_LINES = {
+  RING_OUT: ['哈哈下去吧你！', '站那么靠崖边干嘛', '飞咯！', '6'],
+  ULT:      ['接招！', '看我满气大招！', '别跑！'],
+  GB:       ['还敢龟缩格挡？', '破防了兄弟', '盾碎咯'],
+  HEAL:     ['抢到酒坛舒服', '续一口命', '谢了这坛酒'],
+  HIT:      ['？偷袭是吧', '轻点哥们！', '靠，差点掉下去'],
+};
+
+const llmStats = { ok: 0, fail: 0, lastMs: 0, lastErr: '', inflight: 0 };
+let preMatchBriefing = '你正在144m宏大的3D玄天四方台参加江湖开放死斗。请像真实高手一样结合地形、体重击飞和悬崖边界思考：离崖边太近要迅速回撤，把敌人逼到崖边可用重击/必杀直接轰下悬崖(Ring-Out)；血量低时去抢四周碧玉酒坛；如果是3v3阵营战，必要时驰援护航队友。你的目标是靠脑子和身法笑到最后！';
+
+const WUXIA_TACTIC_LABEL = {
+  DUEL_TARGET:   '⚔正面交锋',
+  EDGE_KNOCKOFF: '💀崖边逼落',
+  SEEK_HEAL:     '🍶抢坛回血',
+  PROTECT_ALLY:  '🤝护航队友',
+  FLANK_KITE:    '💨游走拉扯',
+};
+
+function isLlmEnabled() {
+  return Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model);
+}
+function updateLlmTelemetryUi() {
+  const el = document.getElementById('llmTelemetry');
+  if (!el) return;
+  if (!isLlmEnabled()) { el.textContent = 'LLM状态：未开启（当前使用本地逻辑）'; el.style.color = '#94a3b8'; return; }
+  if (llmStats.fail > 0 && llmStats.ok === 0) { el.textContent = `LLM报错(${llmStats.fail}次)：${llmStats.lastErr}`; el.style.color = '#ff4560'; }
+  else { el.textContent = `🧠 真LLM已接管：成功 ${llmStats.ok} | 失败 ${llmStats.fail} | ${llmStats.lastMs}ms${llmStats.inflight ? ' (思考中...)' : ''}`; el.style.color = '#34d399'; }
+}
+
+function buildWuxiaRadar(f) {
+  const edgeDist = Math.round(OUTER_HALF - Math.max(Math.abs(f.x), Math.abs(f.z)));
+  const tier = f.y > 0.8 ? '中央高台' : '外围石台';
+  const enemies = fighters.filter(o => o.alive && !o.falling && o.id !== f.id && o.team !== f.team)
+    .map(o => ({ o, d: Math.round(Math.hypot(o.x - f.x, o.z - f.z)), eEdge: Math.round(OUTER_HALF - Math.max(Math.abs(o.x), Math.abs(o.z))) }))
+    .sort((a, b) => a.d - b.d);
+  const nearEnemy = enemies[0] ? `${enemies[0].o.name}(${enemies[0].o.massKg}kg,距${enemies[0].d}m,血${Math.round(enemies[0].o.hp)},距崖${enemies[0].eEdge}m)` : '无';
+  const nearJar = pickups3D.filter(p => p.kind === 'HEAL_JAR' && p.readyAt <= tick)
+    .map(p => Math.round(Math.hypot(p.x - f.x, p.z - f.z))).sort((a, b) => a - b)[0];
+  return `位置:${tier}(距崖边${edgeDist}m) | 最近敌手:${nearEnemy} | 最近回血酒坛:${nearJar !== undefined ? nearJar + 'm' : '冷却中'}`;
+}
+
+function buildWuxiaSystemPrompt(f) {
+  const mates = teamMode === 'team'
+    ? fighters.filter(o => o.team === f.team && o.id !== f.id).map(o => o.name).join('、')
+    : '无（6人江湖混战FFA）';
+  return [
+    `【赛前简报与目标】\n${preMatchBriefing}`,
+    `【你的身份】你是侠客「${f.name}」(${f.mbti})，体重${f.massKg}kg，手持${WEAPONS[f.weapon].name}（${f.traitNote}）。队友：${mates}。`,
+    `【思考与输出规范】`,
+    `1. 先在 thought 里盘算战场局势（15~45字：血量、离悬崖多近、要不要抢酒坛、要不要把敌人逼到崖边轰下去、要不要帮队友）。`,
+    `2. 自主选择接下来 5 秒战术 tactic: "DUEL_TARGET"|"EDGE_KNOCKOFF"|"SEEK_HEAL"|"PROTECT_ALLY"|"FLANK_KITE"。`,
+    `3. 决定是否发公屏 speak: true/false（有沉默权），若发则说一句自然真人口语（2~20字，严禁播音腔）。`,
+    `4. 只输出一行合法 JSON：{"thought":"...","tactic":"...","speak":true|false,"text":"..."}`
+  ].join('\n');
+}
+
+async function speakWuxia(f, kind, tag = '💬', extraDetail = '') {
+  if (f.isHuman) return;
+  const isBrief = kind === 'PRE_MATCH_BRIEFING';
+  if (!isBrief && tick - f.lastTalk < 170) return;
+
+  if (isLlmEnabled()) {
+    if (f.thinkingLlm || llmStats.inflight >= 3) return;
+    f.thinkingLlm = true;
+    if (!isBrief) f.lastTalk = tick;
+    llmStats.inflight++;
+    updateLlmTelemetryUi();
+    const t0 = performance.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      if (!f.memory.length) f.memory.push({ role: 'system', content: buildWuxiaSystemPrompt(f) });
+      const recent = chatLog.slice(-4).map(m => `${m.who}: ${m.text}`).join('\n');
+      const radar = buildWuxiaRadar(f);
+      const userMsg = isBrief
+        ? `【开战倒计时】6位侠客已在144m玄天四方台就位。请结合赛前简报定好你的开局策略，也可发一句开场白。`
+        : `【战场雷达】气血:${Math.round(f.hp)}/1000 怒气:${Math.round(f.rage)}% 击杀:${f.kills} | ${radar}\n刚发生:${kind} ${extraDetail}\n公屏最近:\n${recent || '(无)'}`;
+      f.memory.push({ role: 'user', content: userMsg });
+      if (f.memory.length > 13) f.memory = [f.memory[0], ...f.memory.slice(-12)];
+
+      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+        body: JSON.stringify({ model: llmCfg.model, temperature: 0.85, max_tokens: 180, messages: f.memory }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${(await resp.text()).slice(0, 80)}`);
+      const d = await resp.json();
+      const raw = d.choices?.[0]?.message?.content || '';
+      const jm = raw.match(/\{[\s\S]*\}/);
+      if (!jm) throw new Error('模型未返回JSON');
+      const p = JSON.parse(jm[0]);
+      f.memory.push({ role: 'assistant', content: jm[0] });
+      f.memoryTurns = Math.floor((f.memory.length - 1) / 2);
+
+      llmStats.ok++;
+      llmStats.lastMs = Math.round(performance.now() - t0);
+      llmStats.lastErr = '';
+
+      if (p.thought) f.lastThought = String(p.thought).replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+      if (WUXIA_TACTIC_LABEL[p.tactic]) { f.tactic = p.tactic; f.tacticUntil = tick + 320; }
+      if (p.speak && p.text) {
+        const clean = String(p.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 26);
+        if (clean) {
+          f.bubble = clean; f.bubbleUntil = tick + 185;
+          addChat(f.name, f.mbti, f.color, clean, `${tag}·🧠${llmStats.lastMs}ms`, kind === 'RING_OUT' ? 'ko' : '');
+        }
+      }
+    } catch (err) {
+      if (f.memory.length > 1 && f.memory[f.memory.length - 1].role === 'user') f.memory.pop();
+      llmStats.fail++;
+      const msg = err?.name === 'AbortError' ? '超时(>9s)' : String(err?.message || err);
+      llmStats.lastErr = msg.includes('Failed to fetch') ? 'CORS跨域拦截(请用llm-cors-proxy.mjs)' : msg.slice(0, 55);
+    } finally {
+      clearTimeout(timer); f.thinkingLlm = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1);
+      updateLlmTelemetryUi();
+    }
+    return;
+  }
+
+  const isE = f.mbti[0] === 'E';
+  if (!isE && Math.random() < 0.45 && kind !== 'RING_OUT') return;
+  f.lastTalk = tick;
+  const pool = WUXIA_LINES[kind] || ['6'];
+  const txt = pool[Math.floor(Math.random() * pool.length)];
+  f.bubble = txt; f.bubbleUntil = tick + 150;
+  addChat(f.name, f.mbti, f.color, txt, `${tag}·本地`, kind === 'RING_OUT' ? 'ko' : '');
+}
+
+function initMatch() {
+  fighters.forEach(f => { scene.remove(f.rig.root); f.tagEl.remove(); });
+  projectiles3D.forEach(p => scene.remove(p.mesh));
+  fx3D.forEach(f => scene.remove(f.mesh));
+  tick = 0; totalChats = 0; matchOver = false; shake = 0;
+  fighters = []; projectiles3D = []; fx3D = []; chatLog = [];
+  pickups3D.forEach(p => { p.readyAt = 0; p.mesh.visible = true; });
+
+  // 6 位侠客：1.8m 真人骨架 + 真实体重差异(58kg ~ 92kg) + 宽广 144m 大台初始站位
+  const defs = [
+    { name: humanMode ? '你 (青衫客)' : '叶孤舟', mbti: 'INTP', wp: 'LONG_SWORD',    x: -16, z: -16, team: 'A', col: 0x38bdf8, massKg: 72, trait: '均衡剑客、擅高台拉扯与剑气收割' },
+    { name: '冷霜',   mbti: 'ISTP', wp: 'DAGGER',        x: 16,  z: -16, team: 'B', col: 0xa78bfa, massKg: 58, trait: '超轻刺客、轻功极快但抗击飞弱' },
+    { name: '赵云澜', mbti: 'ENTJ', wp: 'SPEAR',         x: -16, z: 16,  team: 'A', col: 0x34d399, massKg: 78, trait: '中重长枪手、中距离压制与崖边戳击' },
+    { name: '狂刀客', mbti: 'ESTP', wp: 'HEAVY_BLADE',   x: 16,  z: 16,  team: 'B', col: 0xff4560, massKg: 86, trait: '重刀霸体猛将、爱正面硬刚与轰人下崖' },
+    { name: '铁震山', mbti: 'ISFJ', wp: 'WAR_HAMMER',    x: 0,   z: -36, team: 'A', col: 0xfbbf24, massKg: 92, trait: '92kg巨锤铁塔、极难被击飞且一锤轰飞轻敌' },
+    { name: '花无影', mbti: 'ENTP', wp: 'THROWING_DART', x: 0,   z: 36,  team: 'B', col: 0xf472b6, massKg: 60, trait: '灵巧飞镖风筝手、爱游走骚扰与抢酒坛' },
+  ];
+
+  const labelLayer = document.getElementById('labelLayer');
+  fighters = defs.map((d, i) => {
+    const col = teamMode === 'team' ? (d.team === 'A' ? 0x38bdf8 : 0xff4560) : d.col;
+    const tagEl = document.createElement('div'); tagEl.className = 'fighter-tag'; labelLayer.appendChild(tagEl);
+    const y0 = samplePlatformY(d.x, d.z) || 0;
+    return {
+      id: `F_${i}`, name: d.name, mbti: d.mbti, isHuman: humanMode && i === 0,
+      team: teamMode === 'team' ? d.team : `SOLO_${i}`, color: col,
+      weapon: d.wp, rig: createRealisticWuxiaRig(col, d.wp), tagEl,
+      massKg: d.massKg, traitNote: d.trait,
+      x: d.x, y: y0, z: d.z, vx: 0, vy: 0, vz: 0, yaw: 0, airborne: false,
+      hp: 1000, maxHp: 1000, rage: 25, alive: true, falling: false,
+      atkBuff: 0, defBuff: 0, blocking: false, dashCd: 0, dashTimer: 0,
+      animState: 'IDLE', attackTimer: 0, comboStep: 0, comboResetTick: 0, stunTimer: 0,
+      curPose: { ...POSES.IDLE }, kills: 0, lastTalk: -999, bubble: '', bubbleUntil: 0,
+      aiThinkTick: 15 + i * 7, aiGoal: null, lastHitBy: null,
+      tactic: 'DUEL_TARGET', tacticUntil: 0, memory: [], memoryTurns: 0,
+      lastThought: '观察144m四方台地形与敌手...', thinkingLlm: false,
+      nextLlmPulseTick: 240 + i * 110,
+    };
+  });
+
+  if (humanMode) focusIdx = 0;
+  document.getElementById('matchState').textContent = teamMode === 'team' ? '3v3 宏大阵营死斗' : '6人 144m 江湖混战';
+  document.getElementById('matchState').style.color = '#34d399';
+  document.getElementById('chatBox').innerHTML = '';
+  updateLlmTelemetryUi();
+  addChat('江湖裁判', '', 0xfbbf24, '144m 宏大玄天四方台开战！真实体重动量击飞、挑飞重力与撞柱反弹已激活！', '⚔ 开战');
+  renderWeaponBar();
+
+  // 全员错峰下发赛前提示词简报！
+  if (isLlmEnabled()) {
+    let q = 0;
+    fighters.forEach(f => {
+      if (!f.isHuman) {
+        const d = 250 + q * 700; q++;
+        setTimeout(() => { if (!matchOver) speakWuxia(f, 'PRE_MATCH_BRIEFING', '📋 赛前思考'); }, d);
+      }
+    });
+  }
+}
+
+function renderWeaponBar() {
+  const me = fighters[focusIdx] || fighters[0];
+  document.getElementById('weaponBar').innerHTML = WP_KEYS.map((wk, idx) => `
+    <div class="wp-chip ${me.weapon === wk ? 'active' : ''}" onclick="switchMyWeapon('${wk}')">
+      ${idx + 1}. ${WEAPONS[wk].name}
+    </div>
+  `).join('');
+}
+window.switchMyWeapon = function(wk) {
+  const me = fighters[0];
+  if (me && me.isHuman && me.alive) { me.weapon = wk; me.rig.setWeapon(wk); renderWeaponBar(); }
+};
+
+function spawnSlashArc3D(x, y, z, yaw, radius, colorHex, isFullRing) {
+  const geo = isFullRing
+    ? new THREE.RingGeometry(radius * 0.45, radius, 28)
+    : new THREE.RingGeometry(radius * 0.45, radius, 18, 1, -Math.PI * 0.45, Math.PI * 0.9);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.82 }));
+  mesh.position.set(x, y + 1.1, z); mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = yaw - Math.PI / 2;
+  scene.add(mesh);
+  fx3D.push({ mesh, life: 14, maxLife: 14, grow: isFullRing ? 1.06 : 1.02 });
+}
+
+function performAttack(f, kind) {
+  if (!f.alive || f.falling || f.attackTimer > 0 || f.stunTimer > 0) return;
+  const wp = WEAPONS[f.weapon];
+  let dmg = wp.dmg, kb = wp.kb, range = wp.range, guardBreak = false, fullRing = false, moveName = '连击', launchVy = 0;
+
+  if (kind === 'COMBO') {
+    f.comboStep = tick < f.comboResetTick ? (f.comboStep % 3) + 1 : 1;
+    f.comboResetTick = tick + 45;
+    f.animState = `COMBO_${f.comboStep}`;
+    dmg = wp.dmg * (f.comboStep === 3 ? 1.48 : (f.comboStep === 2 ? 1.15 : 1.0));
+    kb = wp.kb * (f.comboStep === 3 ? 1.65 : 0.72);
+    launchVy = f.comboStep === 3 ? 0.24 : 0;
+    f.attackTimer = f.weapon === 'DAGGER' ? 14 : (f.weapon === 'WAR_HAMMER' ? 24 : 18);
+    moveName = `${f.comboStep}段连击`;
+  } else if (kind === 'GUARD_BREAK') {
+    f.animState = 'GUARD_BREAK';
+    dmg = wp.dmg * 1.55; kb = wp.kb * 1.75; launchVy = 0.28; guardBreak = true;
+    f.attackTimer = 24; moveName = wp.gbName;
+  } else if (kind === 'MINOR_ULT') {
+    if (f.rage < 60) return;
+    f.rage -= 60; f.animState = 'MINOR_ULT';
+    dmg = wp.dmg * 2.2; kb = wp.kb * 2.15; launchVy = 0.34; range = wp.range * 1.3; fullRing = true; guardBreak = true;
+    f.attackTimer = 26; moveName = wp.minorName; shake = 0.35;
+  } else if (kind === 'RAGE_ULT') {
+    if (f.rage < 100) return;
+    f.rage = 0; f.animState = 'RAGE_ULT';
+    dmg = wp.dmg * 3.2; kb = wp.kb * 2.95; launchVy = 0.44; range = wp.range * 1.5; fullRing = true; guardBreak = true;
+    f.attackTimer = 32; moveName = wp.ultName; shake = 0.65;
+    speakWuxia(f, 'ULT', '🔥 必杀', `释放满气必杀「${moveName}」`);
+  }
+
+  if (f.atkBuff > 0) dmg *= 1.35;
+  const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+
+  if (wp.proj || (f.weapon === 'LONG_SWORD' && kind === 'RAGE_ULT')) {
+    const count = kind === 'RAGE_ULT' ? 5 : (kind === 'MINOR_ULT' ? 8 : 1);
+    for (let i = 0; i < count; i++) {
+      const spread = count === 1 ? 0 : (kind === 'MINOR_ULT' ? (i * Math.PI * 2) / count : (i - 2) * 0.16);
+      const ang = f.yaw + spread;
+      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(guardBreak ? 0.42 : 0.24, 0), new THREE.MeshBasicMaterial({ color: wp.color }));
+      mesh.position.set(f.x + Math.sin(ang) * 1.2, f.y + 1.2, f.z + Math.cos(ang) * 1.2);
+      scene.add(mesh);
+      projectiles3D.push({
+        owner: f, mesh, vx: Math.sin(ang) * 0.78, vz: Math.cos(ang) * 0.78,
+        dmg: dmg / (count > 1 ? 1.8 : 1), kb, launchVy, guardBreak, life: 48,
+      });
+    }
+    return;
+  }
+
+  spawnSlashArc3D(f.x, f.y, f.z, f.yaw, range * 0.9, guardBreak ? 0xfbbf24 : wp.color, fullRing);
+  // 兵器重量挥舞惯性前冲
+  f.vx += fx * (0.28 * (75 / f.massKg));
+  f.vz += fz * (0.28 * (75 / f.massKg));
+
+  for (const opp of fighters) {
+    if (!opp.alive || opp.falling || opp.id === f.id || opp.team === f.team) continue;
+    const dx = opp.x - f.x, dz = opp.z - f.z, dist = Math.hypot(dx, dz);
+    if (dist > range + 0.95) continue;
+    if (!fullRing) {
+      const dot = (dx * fx + dz * fz) / (dist || 1);
+      if (dot < 0.25) continue;
+    }
+    applyDamage(f, opp, dmg, kb, launchVy, dx / (dist || 1), dz / (dist || 1), guardBreak, moveName);
+  }
+}
+
+function applyDamage(atk, vic, dmg, kb, launchVy, nx, nz, guardBreak, moveName) {
+  if (vic.dashTimer > 0) return;
+  // 真实质量比动量击飞（92kg铁震山轰58kg冷霜，击飞倍率高达 1.58x！）
+  const massRatio = Math.max(0.65, Math.min(1.65, atk.massKg / Math.max(45, vic.massKg)));
+  const isHeavyHyperArmor = (vic.weapon === 'WAR_HAMMER' || vic.weapon === 'HEAVY_BLADE') && vic.attackTimer > 0 && !guardBreak;
+
+  if (vic.blocking && !guardBreak) {
+    vic.hp = Math.max(1, vic.hp - dmg * 0.18);
+    vic.vx += nx * (kb * 0.028 * massRatio); vic.vz += nz * (kb * 0.028 * massRatio);
+    atk.rage = Math.min(100, atk.rage + 6);
+    return;
+  }
+  if (vic.blocking && guardBreak) speakWuxia(atk, 'GB', '💥 破防', `一招破开了${vic.name}的防御`);
+  const finalDmg = (vic.defBuff > 0 ? dmg * 0.65 : dmg) * (isHeavyHyperArmor ? 0.78 : 1.0);
+  vic.hp = Math.max(0, vic.hp - finalDmg);
+  vic.vx += nx * (kb * 0.075 * massRatio * (isHeavyHyperArmor ? 0.35 : 1.0));
+  vic.vz += nz * (kb * 0.075 * massRatio * (isHeavyHyperArmor ? 0.35 : 1.0));
+  if (launchVy > 0 && !isHeavyHyperArmor) {
+    vic.vy = Math.max(vic.vy, launchVy * massRatio);
+    vic.airborne = true;
+  }
+  if (!isHeavyHyperArmor) {
+    vic.stunTimer = 18;
+    vic.animState = 'HITSTUN';
+  }
+  atk.rage = Math.min(100, atk.rage + 13);
+  vic.rage = Math.min(100, vic.rage + 10);
+  vic.lastHitBy = atk;
+  if (Math.random() < 0.28) speakWuxia(vic, 'HIT', '💢', `刚被${atk.name}(${atk.massKg}kg)以${moveName}击退`);
+
+  if (vic.hp <= 0) {
+    vic.alive = false;
+    atk.kills++;
+    addChat('江湖战报', '', 0xff4560, `${atk.name} 以「${moveName}」击倒了 ${vic.name}！`, '⚔ 击败', 'ko');
+  }
+}
+
+function stepAi(ai) {
+  if (ai.tactic !== 'DUEL_TARGET' && tick >= ai.tacticUntil) ai.tactic = 'DUEL_TARGET';
+  if (isLlmEnabled() && tick >= ai.nextLlmPulseTick) {
+    ai.nextLlmPulseTick = tick + 420 + Math.floor(Math.random() * 200);
+    speakWuxia(ai, 'TACTICAL_REVIEW', '💬 思考');
+  }
+  if (tick < ai.aiThinkTick) return;
+  ai.aiThinkTick = tick + 12 + Math.floor(Math.random() * 10);
+
+  // 崖边保命：离 72m 悬崖边 9m 内立刻往高台中心回撤
+  if (Math.abs(ai.x) > OUTER_HALF - 9 || Math.abs(ai.z) > OUTER_HALF - 9) {
+    ai.aiGoal = { x: 0, z: 0, mode: 'CENTER' }; return;
+  }
+  if (ai.tactic === 'SEEK_HEAL' || ai.hp < 440) {
+    const jar = pickups3D.filter(p => p.kind === 'HEAL_JAR' && p.readyAt <= tick)
+      .sort((a, b) => Math.hypot(a.x - ai.x, a.z - ai.z) - Math.hypot(b.x - ai.x, b.z - ai.z))[0];
+    if (jar) { ai.aiGoal = { x: jar.x, z: jar.z, mode: 'HEAL' }; return; }
+  }
+  if (ai.tactic === 'PROTECT_ALLY' && teamMode === 'team') {
+    const mate = fighters.find(o => o.alive && !o.falling && o.team === ai.team && o.id !== ai.id && o.hp < 650);
+    if (mate) { ai.aiGoal = { x: mate.x, z: mate.z, mode: 'PROTECT' }; return; }
+  }
+  let best = null, bestScore = 1e9;
+  for (const o of fighters) {
+    if (!o.alive || o.falling || o.id === ai.id || o.team === ai.team) continue;
+    const d = Math.hypot(o.x - ai.x, o.z - ai.z);
+    const edgeBonus = ai.tactic === 'EDGE_KNOCKOFF' ? (OUTER_HALF - Math.max(Math.abs(o.x), Math.abs(o.z))) * 0.6 : 0;
+    const sc = d + edgeBonus;
+    if (sc < bestScore) { bestScore = sc; best = o; }
+  }
+  if (best) ai.aiGoal = { target: best, mode: 'FIGHT' };
+}
+
+let prevJ = false, prevK = false, prevL = false, prevO = false;
+function stepSimulation() {
+  if (matchOver) return;
+  tick++;
+
+  for (const pk of pickups3D) {
+    pk.mesh.visible = pk.readyAt <= tick;
+    if (pk.mesh.visible) {
+      pk.mesh.rotation.y += 0.03;
+      pk.mesh.position.y = pk.baseY + (pk.kind === 'HEAL_JAR' ? 0.85 : 1.35) + Math.sin(tick * 0.06 + pk.x) * 0.14;
+    }
+  }
+
+  for (let i = fx3D.length - 1; i >= 0; i--) {
+    const fx = fx3D[i]; fx.life--;
+    fx.mesh.scale.multiplyScalar(fx.grow);
+    fx.mesh.material.opacity = (fx.life / fx.maxLife) * 0.82;
+    if (fx.life <= 0) { scene.remove(fx.mesh); fx3D.splice(i, 1); }
+  }
+  for (let i = projectiles3D.length - 1; i >= 0; i--) {
+    const pr = projectiles3D[i]; pr.life--;
+    pr.mesh.position.x += pr.vx; pr.mesh.position.z += pr.vz; pr.mesh.rotation.y += 0.35;
+    let hit = false;
+    for (const o of fighters) {
+      if (!o.alive || o.falling || o.id === pr.owner.id || o.team === pr.owner.team) continue;
+      if (Math.hypot(o.x - pr.mesh.position.x, o.z - pr.mesh.position.z) < 1.35) {
+        const l = Math.hypot(pr.vx, pr.vz) || 1;
+        applyDamage(pr.owner, o, pr.dmg, pr.kb, pr.launchVy || 0, pr.vx / l, pr.vz / l, pr.guardBreak, '暗器/剑气');
+        hit = true; break;
+      }
+    }
+    if (hit || pr.life <= 0) { scene.remove(pr.mesh); projectiles3D.splice(i, 1); }
+  }
+
+  for (const f of fighters) {
+    if (!f.alive) {
+      if (f.falling) {
+        f.vy -= 0.036; f.y += f.vy; f.x += f.vx; f.z += f.vz;
+        f.rig.root.position.set(f.x, f.y, f.z); f.rig.root.rotation.x += 0.12;
+      } else {
+        f.rig.root.rotation.x += (Math.PI / 2 - f.rig.root.rotation.x) * 0.15;
+      }
+      continue;
+    }
+
+    if (f.atkBuff > 0) f.atkBuff--;
+    if (f.defBuff > 0) f.defBuff--;
+    if (f.dashCd > 0) f.dashCd--;
+    if (f.dashTimer > 0) f.dashTimer--;
+    if (f.attackTimer > 0) f.attackTimer--;
+    if (f.stunTimer > 0) f.stunTimer--;
+
+    const wp = WEAPONS[f.weapon];
+    const agilityFactor = Math.max(0.82, Math.min(1.22, 74 / f.massKg)); // 轻侠客跑得更快、轻功更远！
+    let mx = 0, mz = 0;
+    f.blocking = false;
+
+    if (f.isHuman) {
+      mx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      mz = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+      f.blocking = Boolean(keys['KeyF']);
+      if ((keys['ShiftLeft'] || keys['ShiftRight']) && f.dashCd <= 0) {
+        f.dashCd = 42; f.dashTimer = 12; f.animState = 'DASH';
+        const ang = (mx || mz) ? Math.atan2(mx, mz) : f.yaw;
+        f.vx = Math.sin(ang) * (0.92 * agilityFactor); f.vz = Math.cos(ang) * (0.92 * agilityFactor);
+      }
+      const cJ = Boolean(keys['KeyJ']), cK = Boolean(keys['KeyK']), cL = Boolean(keys['KeyL']), cO = Boolean(keys['KeyO'] || keys['Space']);
+      if (cO && !prevO) performAttack(f, 'RAGE_ULT');
+      else if (cL && !prevL) performAttack(f, 'MINOR_ULT');
+      else if (cK && !prevK) performAttack(f, 'GUARD_BREAK');
+      else if (cJ && !prevJ) performAttack(f, 'COMBO');
+      prevJ = cJ; prevK = cK; prevL = cL; prevO = cO;
+    } else {
+      stepAi(f);
+      if (f.aiGoal && f.aiGoal.mode === 'FIGHT' && f.aiGoal.target && f.aiGoal.target.alive) {
+        const t = f.aiGoal.target;
+        const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1;
+        f.yaw = Math.atan2(dx, dz);
+        if (f.tactic === 'FLANK_KITE' && d < 7) {
+          mx = -dx / d + dz / d * 0.5; mz = -dz / d - dx / d * 0.5;
+        } else if (d > wp.range * 0.85) { mx = dx / d; mz = dz / d; }
+        else if (wp.proj && d < 10) { mx = -dx / d; mz = -dz / d; }
+        if (d <= wp.range + 0.8 && f.attackTimer <= 0) {
+          if (f.rage >= 100 && Math.random() < 0.38) performAttack(f, 'RAGE_ULT');
+          else if (f.rage >= 60 && Math.random() < 0.28) performAttack(f, 'MINOR_ULT');
+          else if (t.blocking && Math.random() < 0.55) performAttack(f, 'GUARD_BREAK');
+          else performAttack(f, Math.random() < 0.25 ? 'GUARD_BREAK' : 'COMBO');
+        }
+      } else if (f.aiGoal) {
+        const dx = f.aiGoal.x - f.x, dz = f.aiGoal.z - f.z, d = Math.hypot(dx, dz) || 1;
+        mx = dx / d; mz = dz / d;
+      }
+    }
+
+    const moving = (mx !== 0 || mz !== 0) && f.stunTimer <= 0 && !f.blocking && !f.airborne;
+    if (moving) {
+      const l = Math.hypot(mx, mz);
+      const spd = 0.28 * wp.speed * agilityFactor;
+      f.vx = f.vx * 0.68 + (mx / l) * spd * 0.32;
+      f.vz = f.vz * 0.68 + (mz / l) * spd * 0.32;
+      if (f.isHuman || !f.aiGoal || f.aiGoal.mode !== 'FIGHT') f.yaw = Math.atan2(mx, mz);
+    } else {
+      const fric = f.airborne ? 0.96 : (f.stunTimer > 0 ? 0.90 : 0.82);
+      f.vx *= fric; f.vz *= fric;
+    }
+
+    f.x += f.vx; f.z += f.vz;
+
+    // 8 根朱红盘龙石柱实体碰撞 + 高速撞柱反弹物理！
+    for (const pl of PILLARS) {
+      const dx = f.x - pl.x, dz = f.z - pl.z, d = Math.hypot(dx, dz) || 1;
+      const minD = pl.r + 0.78;
+      if (d < minD) {
+        const nx = dx / d, nz = dz / d;
+        f.x = pl.x + nx * minD; f.z = pl.z + nz * minD;
+        const impactSpd = Math.hypot(f.vx, f.vz);
+        if (impactSpd > 0.42 && f.stunTimer > 0) {
+          // 撞柱弹性反弹 + 额外撞击伤害！
+          f.vx = nx * impactSpd * 0.75; f.vz = nz * impactSpd * 0.75;
+          f.vy = Math.max(f.vy, 0.16); f.airborne = true;
+          f.hp = Math.max(1, f.hp - 35);
+          shake = Math.max(shake, 0.25);
+          spawnSlashArc3D(f.x, f.y, f.z, f.yaw, 2.2, 0xf97316, true);
+        }
+      }
+    }
+
+    // 高度采样 + 3D 抛物线重力落体 + 悬崖 Ring-Out 检测
+    const groundY = samplePlatformY(f.x, f.z);
+    if (groundY === null) {
+      f.alive = false; f.falling = true; f.vy = Math.max(f.vy, 0.18); f.animState = 'FALLING';
+      const killer = f.lastHitBy;
+      if (killer) {
+        killer.kills++;
+        speakWuxia(killer, 'RING_OUT', '💀 Ring-Out', `刚把${f.name}轰下了144m悬崖！`);
+        addChat('玄天悬崖', '', 0xff4560, `${killer.name}(${killer.massKg}kg) 一记重击将 ${f.name}(${f.massKg}kg) 轰落万丈悬崖！`, '💀 坠崖淘汰', 'ko');
+      } else {
+        addChat('玄天悬崖', '', 0xff4560, `${f.name} 失足跌落玄天悬崖！`, '💀 坠崖', 'ko');
+      }
+      continue;
+    }
+
+    // 真实垂直重力与跳下高台落体物理
+    if (f.y > groundY + 0.05 || f.vy > 0) {
+      f.vy -= 0.024;
+      f.y += f.vy;
+      f.airborne = true;
+      if (f.y <= groundY) {
+        if (f.vy < -0.24 && f.stunTimer > 0) {
+          f.vy = -f.vy * 0.35; // 浮空重摔落地小弹跳！
+          f.y = groundY + 0.02;
+        } else {
+          f.y = groundY; f.vy = 0; f.airborne = false;
+        }
+      }
+    } else {
+      f.y += (groundY - f.y) * 0.35;
+      f.airborne = false;
+    }
+
+    for (const pk of pickups3D) {
+      if (pk.readyAt > tick) continue;
+      if (Math.hypot(f.x - pk.x, f.z - pk.z) < 2.4) {
+        if (pk.kind === 'HEAL_JAR' && f.hp < f.maxHp) {
+          pk.readyAt = tick + pk.cd; f.hp = Math.min(f.maxHp, f.hp + 280); speakWuxia(f, 'HEAL', '🍶 回血', '抢到碧玉酒坛恢复280气血');
+        } else if (pk.kind === 'ATK_BUFF') { pk.readyAt = tick + pk.cd; f.atkBuff = 480; }
+        else if (pk.kind === 'DEF_BUFF') { pk.readyAt = tick + pk.cd; f.defBuff = 480; }
+        else if (pk.kind === 'WEAPON' && !f.isHuman && f.weapon !== pk.wp && Math.random() < 0.05) {
+          pk.readyAt = tick + pk.cd; f.weapon = pk.wp; f.rig.setWeapon(pk.wp);
+        }
+      }
+    }
+
+    if (f.stunTimer > 0) f.animState = 'HITSTUN';
+    else if (f.attackTimer <= 0 && f.dashTimer <= 0) {
+      f.animState = f.blocking ? 'BLOCK' : (moving ? 'RUN' : 'IDLE');
+    }
+
+    const tgt = { ...(POSES[f.animState] || POSES.IDLE) };
+    if (f.animState === 'RUN') {
+      const stride = Math.sin(tick * 0.32 + f.x * 0.1);
+      tgt.rhx = stride * 0.72; tgt.lhx = -stride * 0.72;
+      tgt.rkx = Math.max(0.12, -stride * 0.85); tgt.lkx = Math.max(0.12, stride * 0.85);
+      tgt.rsx = -stride * 0.45; tgt.lsx = stride * 0.45;
+    } else if (f.animState === 'IDLE') {
+      tgt.hy += Math.sin(tick * 0.09 + f.x) * 0.025;
+    }
+    lerpPose(f.curPose, tgt, 0.32);
+
+    const r = f.rig, p = f.curPose;
+    r.root.position.set(f.x, f.y, f.z); r.root.rotation.y = f.yaw;
+    r.hips.position.y = 0.97 + p.hy;
+    r.torsoPivot.rotation.set(p.tp, p.ty, 0);
+    r.armR.shPivot.rotation.set(p.rsx, 0, p.rsz); r.armR.elbowPivot.rotation.x = p.rex;
+    r.armL.shPivot.rotation.set(p.lsx, 0, p.lsz); r.armL.elbowPivot.rotation.x = p.lex;
+    r.legR.hipPivot.rotation.x = p.rhx; r.legR.kneePivot.rotation.x = p.rkx;
+    r.legL.hipPivot.rotation.x = p.lhx; r.legL.kneePivot.rotation.x = p.lkx;
+    r.headband.rotation.y = Math.sin(tick * 0.22 + f.x) * 0.25;
+    r.frontFlap.rotation.x = -Math.abs(p.rhx) * 0.35;
+    r.backFlap.rotation.x = Math.abs(p.lhx) * 0.35;
+    r.blockWard.visible = f.blocking;
+  }
+
+  // 人物之间质量比物理挤撞推开（绝不穿模）
+  for (let i = 0; i < fighters.length; i++) {
+    for (let j = i + 1; j < fighters.length; j++) {
+      const a = fighters[i], b = fighters[j];
+      if (!a.alive || !b.alive || a.falling || b.falling) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < 1.35) {
+        const push = 1.35 - d;
+        const tot = a.massKg + b.massKg;
+        a.x -= (dx / d) * push * (b.massKg / tot);
+        a.z -= (dz / d) * push * (b.massKg / tot);
+        b.x += (dx / d) * push * (a.massKg / tot);
+        b.z += (dz / d) * push * (a.massKg / tot);
+      }
+    }
+  }
+
+  const aliveTeams = new Set(fighters.filter(f => f.alive).map(f => f.team));
+  if (aliveTeams.size <= 1) {
+    matchOver = true;
+    const winners = fighters.filter(f => f.alive);
+    const label = winners.length ? (teamMode === 'team' ? `${winners[0].team === 'A' ? '青龙阵营' : '朱雀阵营'} 胜出！` : `${winners[0].name} 独步武林！`) : '同归于尽！';
+    document.getElementById('matchState').textContent = label;
+    document.getElementById('matchState').style.color = '#fbbf24';
+  }
+}
+
+// =============================================================================
+// 6. 3D 相机跟随（3 种镜头）+ 屏幕投影血条气泡 + HUD
+// =============================================================================
+const camPosSmooth = new THREE.Vector3(0, 14, 24);
+const camLookSmooth = new THREE.Vector3(0, 1.5, 0);
+
+function updateCameraAndLabels() {
+  const f = (fighters[focusIdx] && fighters[focusIdx].alive) ? fighters[focusIdx] : (fighters.find(x => x.alive) || fighters[0]);
+  let desiredPos, desiredLook;
+
+  if (camMode === 0) { // 第三人称武侠过肩追尾视角
+    desiredPos = new THREE.Vector3(f.x, f.y + 8.5, f.z + 13.5);
+    desiredLook = new THREE.Vector3(f.x, f.y + 1.4, f.z);
+  } else if (camMode === 1) { // 近景 1.8m 骨架动作特写
+    desiredPos = new THREE.Vector3(f.x + 3.6, f.y + 2.8, f.z + 5.2);
+    desiredLook = new THREE.Vector3(f.x, f.y + 1.15, f.z);
+  } else { // 96m 宏大四方台全景俯视
+    desiredPos = new THREE.Vector3(f.x * 0.45, 62, f.z * 0.45 + 66);
+    desiredLook = new THREE.Vector3(f.x * 0.4, 0, f.z * 0.4);
+  }
+
+  if (shake > 0) {
+    shake = Math.max(0, shake - 0.04);
+    desiredPos.x += (Math.random() - 0.5) * shake * 2;
+    desiredPos.y += (Math.random() - 0.5) * shake * 2;
+  }
+
+  camPosSmooth.lerp(desiredPos, 0.12);
+  camLookSmooth.lerp(desiredLook, 0.16);
+  camera.position.copy(camPosSmooth);
+  camera.lookAt(camLookSmooth);
+
+  const tmpV = new THREE.Vector3();
+  fighters.forEach(x => {
+    if (!x.alive && !x.falling) { x.tagEl.style.display = 'none'; return; }
+    tmpV.set(x.x, x.y + 2.35, x.z).project(camera);
+    if (tmpV.z > 1) { x.tagEl.style.display = 'none'; return; }
+    x.tagEl.style.display = 'block';
+    x.tagEl.style.left = `${(tmpV.x * 0.5 + 0.5) * window.innerWidth}px`;
+    x.tagEl.style.top = `${(-tmpV.y * 0.5 + 0.5) * window.innerHeight}px`;
+    const bHtml = (x.bubble && tick < x.bubbleUntil) ? `<div class="fighter-bubble">${x.bubble}</div>` : '';
+    x.tagEl.innerHTML = `${bHtml}<div class="fighter-name" style="border-color:${hexCss(x.color)};">${x.name}</div><div class="hp-overhead"><div class="hp-overhead-fill" style="width:${(x.hp / x.maxHp) * 100}%"></div></div>`;
+  });
+}
+
+window.focusFighter = function(idx) { focusIdx = idx; renderWeaponBar(); };
+
+function updateHud() {
+  const f = fighters[focusIdx] || fighters[0];
+  document.getElementById('hudName').textContent = `${f.name} (${f.mbti})`;
+  document.getElementById('hudWp').textContent = WEAPONS[f.weapon].name;
+  document.getElementById('hudHpTxt').textContent = `${Math.round(f.hp)} / ${f.maxHp}`;
+  document.getElementById('hudHpFill').style.width = `${(f.hp / f.maxHp) * 100}%`;
+  document.getElementById('hudRageTxt').textContent = `${Math.round(f.rage)}%`;
+  document.getElementById('hudRageFill').style.width = `${f.rage}%`;
+  const edgeD = Math.max(0, Math.round(OUTER_HALF - Math.max(Math.abs(f.x), Math.abs(f.z))));
+  const flg = [f.airborne ? '🛫浮空' : '', f.blocking ? '🛡格挡' : ''].filter(Boolean).join(' ');
+  document.getElementById('hudPhysics').textContent = `物理：${f.massKg}kg ｜ ${WUXIA_TACTIC_LABEL[f.tactic] || '⚔交锋'} ｜ 海拔 ${f.y.toFixed(1)}m ｜ 距崖 ${edgeD}m ${flg}`;
+  document.getElementById('hudThought').textContent = f.isHuman ? '（当前为人类手操视角，点击右侧任意 AI 侠客可偷听它的内心独白）' : f.lastThought;
+  document.getElementById('hudMemCount').textContent = `${f.memoryTurns || 0}轮`;
+
+  document.getElementById('rosterList').innerHTML = fighters.map((x, idx) => `
+    <div class="roster-row ${!x.alive ? 'dead' : ''} ${idx === focusIdx ? 'focused' : ''}" style="border-left-color:${hexCss(x.color)};" onclick="focusFighter(${idx})">
+      <div><b>${x.name}</b> <span style="color:var(--muted);font-size:9.5px;">${WEAPONS[x.weapon].name.slice(2)}</span></div>
+      <div class="hp-mini"><div class="hp-mini-fill" style="width:${(x.hp / x.maxHp) * 100}%"></div></div>
+      <span style="font-size:10px;color:var(--gold);">${x.alive ? `${x.kills}杀` : '淘汰'}</span>
+    </div>
+  `).join('');
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  stepSimulation();
+  updateCameraAndLabels();
+  if (tick % 4 === 0) updateHud();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'KeyC') cycleCam();
+  if (e.code.startsWith('Digit')) {
+    const n = Number(e.code.replace('Digit', '')) - 1;
+    if (n >= 0 && n < WP_KEYS.length) window.switchMyWeapon(WP_KEYS[n]);
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function cycleCam() {
+  camMode = (camMode + 1) % 3;
+  document.getElementById('camBtn').textContent = camMode === 0 ? '🎥 武侠追尾视角' : (camMode === 1 ? '🎥 1.8m骨架近景' : '🎥 144m宏大全景');
+}
+document.getElementById('modeFfaBtn').addEventListener('click', () => { teamMode = 'ffa'; document.getElementById('modeFfaBtn').classList.add('active'); document.getElementById('modeTeamBtn').classList.remove('active'); initMatch(); });
+document.getElementById('modeTeamBtn').addEventListener('click', () => { teamMode = 'team'; document.getElementById('modeTeamBtn').classList.add('active'); document.getElementById('modeFfaBtn').classList.remove('active'); initMatch(); });
+document.getElementById('humanBtn').addEventListener('click', e => {
+  humanMode = !humanMode; e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类手操' : '🤖 6 AI 观战'; initMatch();
+});
+document.getElementById('camBtn').addEventListener('click', cycleCam);
+document.getElementById('restartBtn').addEventListener('click', initMatch);
+
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('briefBtn').addEventListener('click', () => {
+  document.getElementById('briefInput').value = preMatchBriefing;
+  document.getElementById('briefModal').classList.add('show');
+});
+document.getElementById('closeBriefBtn').addEventListener('click', () => document.getElementById('briefModal').classList.remove('show'));
+document.getElementById('saveBriefBtn').addEventListener('click', () => {
+  const v = document.getElementById('briefInput').value.trim();
+  if (v) preMatchBriefing = v;
+  document.getElementById('briefModal').classList.remove('show');
+  initMatch();
+});
+document.getElementById('testLlmBtn').addEventListener('click', async () => {
+  const url = document.getElementById('llmUrl').value.trim().replace(/\/+$/, '');
+  const key = document.getElementById('llmKey').value.trim();
+  const model = document.getElementById('llmModel').value.trim();
+  const st = document.getElementById('llmTestStatus');
+  if (!url || !key || !model) { st.style.color = '#ff4560'; st.textContent = '请先填完整 Base URL、API Key 和 Model'; return; }
+  st.style.color = '#fbbf24'; st.textContent = '正在测试连通性（最多8秒）...';
+  const t0 = performance.now(); const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(`${url}/chat/completions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, max_tokens: 20, messages: [{ role: 'user', content: '只回复OK' }] }), signal: ctrl.signal,
+    });
+    const ms = Math.round(performance.now() - t0);
+    if (!resp.ok) { st.style.color = '#ff4560'; st.textContent = `❌ HTTP ${resp.status} (${ms}ms): ${(await resp.text()).slice(0, 100)}`; return; }
+    const d = await resp.json();
+    st.style.color = '#34d399'; st.textContent = `✅ 连通成功！耗时 ${ms}ms，回复：${d.choices?.[0]?.message?.content || 'OK'}`;
+  } catch (err) {
+    st.style.color = '#ff4560';
+    const m = err?.name === 'AbortError' ? '连接超时(>8s)' : String(err?.message || err);
+    st.textContent = m.includes('Failed to fetch') ? '❌ CORS跨域拦截！请运行包内的 llm-cors-proxy.mjs 转发。' : `❌ 报错: ${m}`;
+  } finally { clearTimeout(tm); }
+});
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  llmStats.ok = 0; llmStats.fail = 0; llmStats.lastErr = '';
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (isLlmEnabled()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 9)}`; initMatch(); }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入LLM: 关'; updateLlmTelemetryUi(); }
+});
+
+initMatch();
+animate();
+</script>
+</body>
+</html>
