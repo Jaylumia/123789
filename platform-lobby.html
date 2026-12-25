@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 统一开放 AI 游戏平台 (角色工坊 · 多模型同房调度 · MCP 网关)</title>
+<style>
+  :root {
+    --bg: #050811;
+    --panel: rgba(13, 18, 32, 0.84);
+    --panel-strong: rgba(16, 23, 40, 0.94);
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --cyan: #38bdf8;
+    --violet: #a78bfa;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #ff4560;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden;
+  }
+  /* 流动赛博微光背景 */
+  .bg-aurora {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(circle at 15% 18%, rgba(56, 189, 248, 0.14), transparent 36%),
+      radial-gradient(circle at 82% 24%, rgba(167, 139, 250, 0.14), transparent 38%),
+      radial-gradient(circle at 52% 85%, rgba(255, 69, 96, 0.10), transparent 42%);
+    filter: blur(18px);
+  }
+  .app-shell { position: relative; z-index: 1; max-width: 1480px; margin: 0 auto; padding: 0 20px 44px; }
+
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    padding: 14px 0; margin-bottom: 16px;
+    background: rgba(5, 8, 17, 0.84); backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px;
+    background: linear-gradient(135deg, #00d2ff, #a78bfa, #ff4560);
+    display: grid; place-items: center; font-weight: 900; font-size: 14px;
+    box-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
+  }
+  .brand h1 { font-size: 16.5px; letter-spacing: 0.2px; }
+  .brand span { font-size: 11.5px; color: var(--muted); display: block; margin-top: 1px; }
+
+  .nav-tabs { display: flex; gap: 6px; background: rgba(255,255,255,0.04); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
+  .tab-btn {
+    padding: 7px 14px; border-radius: 9px; border: none; background: transparent;
+    color: var(--muted); font-size: 12.5px; font-weight: 700; cursor: pointer; transition: all 0.16s;
+  }
+  .tab-btn:hover { color: #fff; }
+  .tab-btn.active { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45); }
+
+  .server-pill {
+    font-size: 11.5px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(52, 211, 153, 0.14); border: 1px solid rgba(52, 211, 153, 0.35); color: #6ee7b7;
+  }
+  .server-pill.warn { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .glass {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 18px; padding: 16px;
+  }
+  .section-title { font-size: 14px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .muted { color: var(--muted); font-size: 12px; }
+
+  .btn {
+    padding: 7px 13px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); }
+  .btn.active { background: rgba(56, 189, 248, 0.22); border-color: var(--cyan); color: #7dd3fc; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.gold { background: linear-gradient(135deg, #d97706, #ea580c); border-color: transparent; }
+  .btn.danger { border-color: rgba(255, 69, 96, 0.45); color: #fda4af; }
+
+  input, select, textarea {
+    width: 100%; background: rgba(6, 10, 19, 0.92); border: 1px solid rgba(255,255,255,0.16);
+    color: #fff; border-radius: 9px; padding: 8px 10px; font-size: 12px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--cyan); }
+  label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+
+  /* Room Orchestrator Layout */
+  .room-layout { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1100px) { .room-layout { grid-template-columns: 1fr; } }
+
+  .game-cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .game-card {
+    padding: 11px 12px; border-radius: 13px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.03); cursor: pointer; transition: all 0.15s;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .game-card:hover { background: rgba(255,255,255,0.07); }
+  .game-card.active { border-color: var(--cyan); background: rgba(56, 189, 248, 0.13); }
+  .badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 700; }
+  .badge.ok { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+  .badge.miss { background: rgba(255, 69, 96, 0.18); color: #fda4af; }
+  .badge.mbti { background: rgba(167, 139, 250, 0.22); color: #e9d5ff; }
+
+  .toggle-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border); margin: 10px 0;
+  }
+  .switch-btn {
+    padding: 5px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    border: 1px solid rgba(52, 211, 153, 0.5); background: rgba(52, 211, 153, 0.2); color: #6ee7b7;
+  }
+  .switch-btn.off { border-color: rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.12); color: #cbd5e1; }
+
+  .slots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .slot-card {
+    background: rgba(255,255,255,0.035); border: 1px solid var(--border);
+    border-radius: 14px; padding: 11px; border-top: 3px solid var(--cyan);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .slot-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; }
+  .mini-genes { display: flex; gap: 5px; flex-wrap: wrap; font-size: 10px; color: var(--muted); }
+  .mini-genes span { background: rgba(255,255,255,0.05); padding: 1px 5px; border-radius: 4px; }
+
+  .roundtable-box {
+    margin-top: 14px; background: rgba(6, 10, 19, 0.72); border: 1px solid var(--border);
+    border-radius: 14px; padding: 12px; max-height: 320px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .rt-item {
+    padding: 9px 11px; border-radius: 10px; background: rgba(255,255,255,0.04);
+    border-left: 3px solid var(--violet); font-size: 12px; line-height: 1.45;
+  }
+  .rt-thought { font-size: 11px; color: #c4b5fd; margin-top: 3px; }
+  .rt-speech { font-size: 12.5px; color: #fff; font-weight: 700; margin-top: 4px; }
+
+  /* Character Forge Layout */
+  .forge-layout { display: grid; grid-template-columns: 420px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1050px) { .forge-layout { grid-template-columns: 1fr; } }
+
+  .gene-bar-row { display: grid; grid-template-columns: 42px 1fr 30px; gap: 8px; align-items: center; font-size: 11.5px; margin-bottom: 6px; }
+  .bar-bg { height: 7px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #0284c7, #38bdf8); }
+  .roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .char-card {
+    padding: 12px; border-radius: 14px; background: rgba(255,255,255,0.035);
+    border: 1px solid var(--border); border-left: 4px solid var(--cyan);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+
+  /* Model Vault Layout */
+  .model-layout { display: grid; grid-template-columns: 420px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1050px) { .model-layout { grid-template-columns: 1fr; } }
+  .preset-card {
+    padding: 12px; border-radius: 13px; background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border); margin-bottom: 10px;
+  }
+  pre.code-box {
+    background: #060912; border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; font-size: 11px; color: #7dd3fc; overflow-x: auto; line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="bg-aurora"></div>
+<div class="app-shell">
+  <header>
+    <div class="brand">
+      <div class="logo">AA</div>
+      <div>
+        <h1>Agent Arena · 统一开放 AI 游戏平台 v1.0</h1>
+        <span>统一 MCP 接入 · 提示词/随机双模式创角（6维基因+双层人格） · 多模型同房调度 · 关系系统开关</span>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <button class="tab-btn active" data-tab="room">🏟 多模型同房调度</button>
+      <button class="tab-btn" data-tab="forge">🧬 角色工坊 (<span id="rosterCount">0</span>)</button>
+      <button class="tab-btn" data-tab="models">🧠 模型池 & MCP (<span id="presetCount">0</span>)</button>
+    </div>
+
+    <div class="server-pill" id="serverStatus">检查本地网关中...</div>
+  </header>
+
+  <!-- ==================== TAB 1: 多模型同房调度 ==================== -->
+  <section class="tab-panel active" id="tab-room">
+    <div class="room-layout">
+      <div class="glass">
+        <div class="section-title"><span>1. 选择接入游戏与房间规则</span></div>
+        <div class="game-cards" id="gameCards"></div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+          <button class="btn active" id="modeFfaBtn">⚔ AI 大乱战 (FFA)</button>
+          <button class="btn" id="modeTeamBtn">🛡 组队对战 (Team)</button>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <div style="font-size:12.5px;font-weight:700;">🔗 关系系统（宿敌账本 / 队友默契）</div>
+            <div class="muted" id="relDesc" style="font-size:11px;">已启用：AI 记住跨局恩怨与配合，影响针对目标与口吻</div>
+          </div>
+          <button class="switch-btn" id="relToggleBtn">已启用</button>
+        </div>
+
+        <div style="margin-top:10px;">
+          <label>📝 赛前全局目标提示词（下发给房间内全部 Agent）</label>
+          <textarea id="briefingInput" rows="4">你现在以真实玩家的身份参加比赛。请结合你的性格、6维属性和当前局势合理制定策略：遇到对手挑衅或攻击可以回击，也可以为了大局无视；若是组队赛，必要时保护队友。请像真人开黑一样思考与交流，严禁播音腔。</textarea>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+          <button class="btn gold" id="roundtableBtn">⚡ 发起同房多模型圆桌试跑（实时看不同模型差异）</button>
+          <button class="btn primary" id="launchGameBtn" style="padding:10px 14px;font-size:13px;">🚀 同步配置并启动游戏对局</button>
+        </div>
+        <div id="launchMsg" class="muted" style="margin-top:8px;min-height:18px;"></div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title">
+          <span>2. 房间槽位调度（每个槽位可绑定不同模型 / 人类 / 外部 MCP）</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn" id="autoAssignModelsBtn">🎲 轮流分配模型池</button>
+            <button class="btn" id="addHumanSlotBtn">🎮 设1号位为人类</button>
+          </div>
+        </div>
+        <div class="slots-grid" id="slotsGrid"></div>
+
+        <div style="margin-top:16px;">
+          <div class="section-title" style="margin-bottom:6px;">
+            <span>🎙 同房多模型圆桌实时推演（验证不同 Agent 在同一房间的性格与判断差异）</span>
+            <span class="muted" id="rtStatus">等待发起试跑</span>
+          </div>
+          <div class="roundtable-box" id="roundtableBox">
+            <div class="muted">先在「🧠 模型池」添加 1~多个 API 模型（如 DeepSeek / GPT / Claude），再给上方槽位分别绑定不同模型，点左侧「⚡ 发起同房多模型圆桌试跑」即可实时看到不同模型扮演不同角色互相博弈与对话。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: 角色工坊 ==================== -->
+  <section class="tab-panel" id="tab-forge">
+    <div class="forge-layout">
+      <div class="glass">
+        <div class="section-title"><span>🧬 跨游戏角色工坊（随机抽卡 / 提示词生成）</span></div>
+        <div style="margin-bottom:12px;">
+          <label>✨ 提示词引导生成（描述你想要的性格、口癖、打法倾向）</label>
+          <textarea id="charPromptInput" rows="3" placeholder="例如：一个嘴毒心善的广东赛车老哥，平时很稳，但连挨两次阴招必红温飙垃圾话，极其护短队友"></textarea>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+          <button class="btn primary" id="forgePromptBtn">✨ 按提示词生成角色</button>
+          <button class="btn" id="forgeRandomBtn">🎲 纯随机抽卡（钟形人格）</button>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label>生成引擎（可选用模型池中的真实 LLM 精准捏人，不选则用本地语义引擎）</label>
+          <select id="forgeModelSelect"></select>
+        </div>
+        <div id="forgeStatus" class="muted" style="min-height:18px;margin-bottom:10px;"></div>
+
+        <div id="previewBox" style="padding:12px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid var(--border);">
+          <div class="muted">点击上方按钮生成一个新角色，预览满意后点击“存入角色库”。</div>
+        </div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title">
+          <span>📚 平台通用角色库（全游戏共享 6 维基因与人格）</span>
+          <button class="btn" id="resetRosterBtn">恢复默认 8 人库</button>
+        </div>
+        <div class="roster-grid" id="rosterGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: 模型池 & MCP 接入 ==================== -->
+  <section class="tab-panel" id="tab-models">
+    <div class="model-layout">
+      <div class="glass">
+        <div class="section-title"><span>➕ 添加独立 Agent 模型预设</span></div>
+        <p class="muted" style="margin-bottom:10px;">可添加多个不同厂商或中转站的模型（DeepSeek / GPT / Claude / 本地 Ollama），在同房调度中自由分配给不同角色。</p>
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div><label>预设名称（方便区分）</label><input id="mName" placeholder="例如：GPT-6.2 中转 / DeepSeek-V3" /></div>
+          <div><label>Base URL（OpenAI 兼容，含 /v1）</label><input id="mUrl" placeholder="https://api.deepseek.com/v1" /></div>
+          <div><label>API Key（仅存本机浏览器 localStorage）</label><input id="mKey" type="password" placeholder="sk-..." /></div>
+          <div><label>Model ID</label><input id="mModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+        </div>
+        <div id="mTestStatus" class="muted" style="margin-top:8px;min-height:18px;word-break:break-all;"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button class="btn" id="testNewModelBtn">🔌 测试连通性</button>
+          <button class="btn primary" id="saveModelBtn" style="flex:1;">💾 保存到模型池</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="glass">
+          <div class="section-title"><span>🧠 已保存的模型池（供同房多模型混战绑定）</span></div>
+          <div id="presetsList"></div>
+        </div>
+
+        <div class="glass">
+          <div class="section-title"><span>🔌 外部统一 MCP 接入端点（供 Claude Code / Codex / 自定义 Agent 接入）</span></div>
+          <p class="muted" style="margin-bottom:8px;">在「同房调度」里把任意槽位设为 <b>🔌 外部 MCP 接入</b> 后，任意外部 Agent 均可通过以下统一协议加入房间并实时交互：</p>
+          <pre class="code-box"># 1. 查看平台 MCP 工具清单与当前房间状态
+GET  http://127.0.0.1:8788/api/mcp/tools
+GET  http://127.0.0.1:8788/api/mcp/room/state
+
+# 2. 外部 Agent 认领房间内空闲的 MCP 槽位
+POST http://127.0.0.1:8788/api/mcp/room/join
+{"clientId":"my-claude-agent","agentName":"Claude-Sonnet-Player"}
+
+# 3. 外部 Agent 提交思考、战术意图与公屏发言
+POST http://127.0.0.1:8788/api/mcp/room/decision
+{"slotIndex":1,"thought":"前面两人互撞，我走外线","tactic":"OVERTAKE_PUSH","speak":true,"text":"谢谢两位让道"}</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// =============================================================================
+// 1. 平台持久化存储（角色库、模型池、房间状态）
+// =============================================================================
+const STORAGE_KEYS = {
+  ROSTER: 'AGENT_ARENA_ROSTER_V1',
+  PRESETS: 'AGENT_ARENA_MODEL_PRESETS_V1',
+  SESSION: 'AGENT_ARENA_ROOM_SESSION',
+};
+
+const GAMES = [
+  { id: 'drift-kart-3d', name: '🏎 3D 极速道具赛 v5.0', desc: '真实物理(车重/动量碰撞/漂移/腾空) · 8车大环线', maxSlots: 8, file: 'drift-kart-3d-v5-physics.html' },
+  { id: 'wuxia-3d',      name: '⚔ 3D 玄天四方台 v3.0', desc: '1.8m真人骨架 · 144m双层悬崖大台 · 6大兵器Ring-Out', maxSlots: 6, file: 'wuxia-sky-platform-3d-v3-grand.html' },
+  { id: 'fighter-2d',    name: '🥊 2D 街机格斗场 v4.0', desc: '1v1硬核立回 · 体重击飞/版边反弹/精准弹反', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
+];
+
+const DEFAULT_ROSTER = [
+  { id: 'c_xinggui', codename: '星轨', originMode: 'RANDOM_GACHA', mbti: 'INTP', genes: { POW: 58, AGI: 74, VIT: 64, INT: 86, TEC: 78, LCK: 60 }, axes: { aggression: -10, teamwork: 15, composure: 48, talkativeness: -12 }, speechStyle: '冷静理性、爱一针见血吐槽走线', quirk: '逆风局喜欢算计反打', colorHex: '#00d2ff' },
+  { id: 'c_linlan',  codename: '林岚', originMode: 'RANDOM_GACHA', mbti: 'ISFJ', genes: { POW: 55, AGI: 70, VIT: 72, INT: 70, TEC: 75, LCK: 58 }, axes: { aggression: -28, teamwork: 68, composure: 42, talkativeness: -8 }, speechStyle: '温和护短、组队优先保队友', quirk: '被连续针对两次也会突然黑化', colorHex: '#34d399' },
+  { id: 'c_ahuo',    codename: '阿火', originMode: 'RANDOM_GACHA', mbti: 'ESTP', genes: { POW: 86, AGI: 76, VIT: 88, INT: 48, TEC: 64, LCK: 72 }, axes: { aggression: 66, teamwork: 5, composure: -52, talkativeness: 55 }, speechStyle: '火爆直爽、挨炸必指名道姓开喷', quirk: '容易5秒短时红温硬刚', colorHex: '#ff4560' },
+  { id: 'c_subai',   codename: '苏白', originMode: 'RANDOM_GACHA', mbti: 'ENTP', genes: { POW: 62, AGI: 78, VIT: 60, INT: 80, TEC: 72, LCK: 70 }, axes: { aggression: 22, teamwork: 12, composure: 20, talkativeness: 72 }, speechStyle: '爱整活接梗、阴阳怪气逗对手红温', quirk: '爱立Flag然后翻车', colorHex: '#fbbf24' },
+  { id: 'c_chenxiao',codename: '陈骁', originMode: 'RANDOM_GACHA', mbti: 'ENTJ', genes: { POW: 82, AGI: 78, VIT: 80, INT: 76, TEC: 74, LCK: 52 }, axes: { aggression: 45, teamwork: 30, composure: 28, talkativeness: 25 }, speechStyle: '指挥官口吻、嘴硬不服输', quirk: '只认第一名，第二算输', colorHex: '#fb923c' },
+  { id: 'c_luchen',  codename: '陆沉', originMode: 'RANDOM_GACHA', mbti: 'INTJ', genes: { POW: 78, AGI: 74, VIT: 76, INT: 90, TEC: 84, LCK: 55 }, axes: { aggression: 18, teamwork: -18, composure: 62, talkativeness: -48 }, speechStyle: '极简冷淡、平时闭麦开口扎心', quirk: '爱憋关键道具/大招阴第一名', colorHex: '#a78bfa' },
+  { id: 'c_xiaoju',  codename: '小橘', originMode: 'RANDOM_GACHA', mbti: 'ENFP', genes: { POW: 48, AGI: 76, VIT: 46, INT: 62, TEC: 68, LCK: 90 }, axes: { aggression: -5, teamwork: 54, composure: 10, talkativeness: 78 }, speechStyle: '开黑气氛组、看热闹不嫌事大', quirk: '极度贪道具箱与酒坛', colorHex: '#f472b6' },
+  { id: 'c_guying',  codename: '顾影', originMode: 'RANDOM_GACHA', mbti: 'ISTP', genes: { POW: 68, AGI: 84, VIT: 56, INT: 74, TEC: 88, LCK: 50 }, axes: { aggression: 8, teamwork: -25, composure: 70, talkativeness: -65 }, speechStyle: '沉默高手、偶尔只发一个"6"或"？"', quirk: '专心走极限内线与精准弹反', colorHex: '#2dd4bf' },
+];
+
+let roster = JSON.parse(localStorage.getItem(STORAGE_KEYS.ROSTER) || 'null') || JSON.parse(JSON.stringify(DEFAULT_ROSTER));
+let modelPresets = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRESETS) || '[]');
+let selectedGameId = 'drift-kart-3d';
+let matchMode = 'ffa';
+let enableRelationships = true;
+let gameFileStatus = {};
+let roomSlots = [];
+let previewChar = null;
+let serverOnline = false;
+
+function saveRoster() { localStorage.setItem(STORAGE_KEYS.ROSTER, JSON.stringify(roster)); }
+function savePresets() { localStorage.setItem(STORAGE_KEYS.PRESETS, JSON.stringify(modelPresets)); }
+
+// =============================================================================
+// 2. 本地网关检测
+// =============================================================================
+async function checkServer() {
+  const pill = document.getElementById('serverStatus');
+  try {
+    const resp = await fetch('/api/games/status');
+    if (resp.ok) {
+      const d = await resp.json();
+      serverOnline = true;
+      gameFileStatus = d.games || {};
+      pill.className = 'server-pill';
+      pill.textContent = '🟢 平台网关在线 (免CORS多模型代理 & MCP就绪)';
+      renderGameCards();
+      return;
+    }
+  } catch {}
+  serverOnline = false;
+  pill.className = 'server-pill warn';
+  pill.textContent = '⚠ 请通过 node platform-hub-server.mjs 打开以启用免CORS代理与MCP';
+  renderGameCards();
+}
+
+// =============================================================================
+// 3. TAB 1: 房间调度 UI 渲染与同房多模型圆桌试跑
+// =============================================================================
+function rebuildSlots() {
+  const game = GAMES.find(g => g.id === selectedGameId) || GAMES[0];
+  const prev = roomSlots;
+  roomSlots = Array.from({ length: game.maxSlots }, (_, i) => {
+    const old = prev[i];
+    const ch = (old && roster.find(r => r.id === old.characterId)) ? old.characterId : roster[i % roster.length].id;
+    const ctrl = old ? old.controllerType : (modelPresets.length > 0 ? 'LLM_API' : 'LOCAL_BOT');
+    const presetId = old?.presetId || (modelPresets[i % Math.max(1, modelPresets.length)]?.id || '');
+    return { slotIndex: i, characterId: ch, controllerType: ctrl, presetId };
+  });
+  renderSlots();
+}
+
+function renderGameCards() {
+  document.getElementById('gameCards').innerHTML = GAMES.map(g => {
+    const st = gameFileStatus[g.id];
+    const badge = serverOnline
+      ? (st?.exists ? '<span class="badge ok">已就绪</span>' : '<span class="badge miss">未找到文件</span>')
+      : `<span class="badge mbti">${g.maxSlots}人</span>`;
+    return `
+      <div class="game-card ${selectedGameId === g.id ? 'active' : ''}" onclick="selectGame('${g.id}')">
+        <div>
+          <div style="font-size:13px;font-weight:800;">${g.name}</div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">${g.desc}</div>
+        </div>
+        ${badge}
+      </div>
+    `;
+  }).join('');
+}
+
+window.selectGame = function(gid) {
+  selectedGameId = gid;
+  renderGameCards();
+  rebuildSlots();
+};
+
+function renderSlots() {
+  const grid = document.getElementById('slotsGrid');
+  grid.innerHTML = roomSlots.map((slot, idx) => {
+    const ch = roster.find(r => r.id === slot.characterId) || roster[0];
+    const teamTag = matchMode === 'team' ? (idx % 2 === 0 ? '<span class="badge ok">蓝队 ALPHA</span>' : '<span class="badge miss">红队 BETA</span>') : `<span class="badge mbti">混战 #${idx + 1}</span>`;
+    const charOpts = roster.map(r => `<option value="${r.id}" ${r.id === ch.id ? 'selected' : ''}>${r.codename} (${r.mbti})</option>`).join('');
+    const presetOpts = modelPresets.length
+      ? modelPresets.map(p => `<option value="${p.id}" ${p.id === slot.presetId ? 'selected' : ''}>🧠 ${p.presetName} (${p.model})</option>`).join('')
+      : '<option value="">（请先去「模型池」添加API）</option>';
+    return `
+      <div class="slot-card" style="border-top-color:${ch.colorHex};">
+        <div class="slot-head">
+          <span>槽位 #${idx + 1} · ${ch.codename}</span>
+          ${teamTag}
+        </div>
+        <div class="mini-genes">
+          <span>POW ${ch.genes.POW}</span><span>AGI ${ch.genes.AGI}</span><span>VIT ${ch.genes.VIT}</span>
+          <span>INT ${ch.genes.INT}</span><span>TEC ${ch.genes.TEC}</span><span>LCK ${ch.genes.LCK}</span>
+        </div>
+        <div style="font-size:10.5px;color:#cbd5e1;">性格：${ch.mbti} · ${ch.speechStyle}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <select onchange="updateSlotChar(${idx}, this.value)">${charOpts}</select>
+          <select onchange="updateSlotCtrl(${idx}, this.value)">
+            <option value="LLM_API" ${slot.controllerType === 'LLM_API' ? 'selected' : ''}>🧠 独立 LLM 模型</option>
+            <option value="HUMAN" ${slot.controllerType === 'HUMAN' ? 'selected' : ''}>🎮 人类玩家</option>
+            <option value="MCP_EXTERNAL" ${slot.controllerType === 'MCP_EXTERNAL' ? 'selected' : ''}>🔌 外部 MCP 接入</option>
+            <option value="LOCAL_BOT" ${slot.controllerType === 'LOCAL_BOT' ? 'selected' : ''}>🤖 本地托管</option>
+          </select>
+        </div>
+        ${slot.controllerType === 'LLM_API' ? `<select onchange="updateSlotPreset(${idx}, this.value)">${presetOpts}</select>` : ''}
+        ${slot.controllerType === 'MCP_EXTERNAL' ? `<div style="font-size:10.5px;color:#7dd3fc;">🔌 等待外部 Agent 调用 /api/mcp/room/join 认领</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+window.updateSlotChar = (i, v) => { roomSlots[i].characterId = v; renderSlots(); };
+window.updateSlotCtrl = (i, v) => { roomSlots[i].controllerType = v; renderSlots(); };
+window.updateSlotPreset = (i, v) => { roomSlots[i].presetId = v; };
+
+function buildCurrentRoomSession() {
+  const slotsPayload = roomSlots.map((s, idx) => {
+    const ch = roster.find(r => r.id === s.characterId) || roster[0];
+    const preset = modelPresets.find(p => p.id === s.presetId) || null;
+    return {
+      slotIndex: idx,
+      teamId: matchMode === 'team' ? (idx % 2 === 0 ? 'ALPHA' : 'BETA') : `SOLO_${idx}`,
+      controllerType: s.controllerType,
+      character: ch,
+      modelBinding: s.controllerType === 'LLM_API' && preset ? {
+        presetName: preset.presetName,
+        baseUrl: preset.baseUrl,
+        apiKey: preset.apiKey,
+        model: preset.model,
+      } : null,
+    };
+  });
+
+  return {
+    roomId: `room_${Date.now().toString(36)}`,
+    gameId: selectedGameId,
+    matchMode,
+    enableRelationships,
+    preMatchBriefing: document.getElementById('briefingInput').value.trim(),
+    slots: slotsPayload,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+async function callProxyLlm(preset, messages, maxTokens = 200) {
+  if (serverOnline) {
+    const resp = await fetch('/api/llm-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseUrl: preset.baseUrl, apiKey: preset.apiKey, model: preset.model, messages, temperature: 0.88, max_tokens: maxTokens }),
+    });
+    const d = await resp.json();
+    if (!resp.ok || !d.ok) throw new Error(d.error || `HTTP ${resp.status}`);
+    return d;
+  }
+  const t0 = performance.now();
+  const resp = await fetch(`${preset.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${preset.apiKey}` },
+    body: JSON.stringify({ model: preset.model, messages, temperature: 0.88, max_tokens: maxTokens }),
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const d = await resp.json();
+  return { ok: true, latencyMs: Math.round(performance.now() - t0), content: d.choices?.[0]?.message?.content || '' };
+}
+
+// 同房多模型圆桌试跑：依次/并发让绑定的不同模型在同一房间里以各自角色互相发言和判断！
+document.getElementById('roundtableBtn').addEventListener('click', async () => {
+  const session = buildCurrentRoomSession();
+  const activeLlmSlots = session.slots.filter(s => s.controllerType === 'LLM_API' && s.modelBinding?.apiKey);
+  const box = document.getElementById('roundtableBox');
+  const st = document.getElementById('rtStatus');
+
+  if (!activeLlmSlots.length) {
+    st.textContent = '请先在「模型池」添加至少 1 个模型，并在槽位中选择它';
+    st.style.color = '#ff4560';
+    return;
+  }
+
+  box.innerHTML = '';
+  st.style.color = '#fbbf24';
+  st.textContent = `正在调度 ${activeLlmSlots.length} 个独立槽位模型进行同房赛前圆桌...`;
+
+  const game = GAMES.find(g => g.id === session.gameId);
+  const publicChat = [];
+
+  // 逐个或小批并发，让后发言的模型能看到前面模型刚说的话，产生真实跨模型接梗与互怼！
+  for (let i = 0; i < Math.min(activeLlmSlots.length, 6); i++) {
+    const slot = activeLlmSlots[i];
+    const ch = slot.character;
+    const mb = slot.modelBinding;
+    const relTxt = session.enableRelationships
+      ? `【关系系统：已启用】你记得上一局被同房对手阴过一次，这局看谁顺眼或谁不爽可以记仇或合作。`
+      : `【关系系统：已关闭】纯竞技排位，无历史恩怨，专注本局胜负。`;
+    const rosterSummary = session.slots.map(s => `${s.character.codename}(${s.character.mbti},${s.teamId})`).join('、');
+
+    const messages = [
+      {
+        role: 'system',
+        content: `【赛前简报】${session.preMatchBriefing}\n【游戏】${game.name} (${session.matchMode === 'team' ? '组队赛' : '大乱战FFA'})\n${relTxt}\n【你的角色】「${ch.codename}」(${ch.mbti})，6维基因:${JSON.stringify(ch.genes)}，说话风格:${ch.speechStyle}，怪癖:${ch.quirk}。\n请先在thought里思考你这局打算怎么针对场上对手或配合队友(20~50字)，再决定要不要在公屏接前面人的话(2~24字真人口语，严禁播音腔)。只输出JSON：{"thought":"...","opening_plan":"...","speak":true|false,"text":"..."}`
+      },
+      {
+        role: 'user',
+        content: `同房全员：${rosterSummary}\n公屏刚才大家说的话：\n${publicChat.length ? publicChat.join('\n') : '(你是第一个进房准备开口的人)'}`
+      }
+    ];
+
+    try {
+      const res = await callProxyLlm(mb, messages, 220);
+      const jm = res.content.match(/\{[\s\S]*\}/);
+      const p = jm ? JSON.parse(jm[0]) : { thought: res.content.slice(0, 60), opening_plan: '自由发挥', speak: true, text: res.content.slice(0, 24) };
+      if (p.speak && p.text) publicChat.push(`${ch.codename}: ${p.text}`);
+      const item = document.createElement('div');
+      item.className = 'rt-item';
+      item.style.borderLeftColor = ch.colorHex;
+      item.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);">
+          <span><b style="color:${ch.colorHex};">${ch.codename} (${ch.mbti})</b> · 驱动模型：<b>${mb.presetName} (${mb.model})</b></span>
+          <span>⏱ ${res.latencyMs}ms · 战术:${p.opening_plan || '自主'}</span>
+        </div>
+        <div class="rt-thought">💭 内心独白：${p.thought || '(无)'}</div>
+        <div class="rt-speech">${p.speak && p.text ? `💬 公屏：「${p.text}」` : '🤫 （选择沉默，专心备战）'}</div>
+      `;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    } catch (err) {
+      const item = document.createElement('div');
+      item.className = 'rt-item';
+      item.style.borderLeftColor = '#ff4560';
+      item.innerHTML = `<b style="color:#ff4560;">${ch.codename} (${mb.presetName}) 调用失败：</b>${err.message}`;
+      box.appendChild(item);
+    }
+  }
+  st.style.color = '#34d399';
+  st.textContent = '✅ 圆桌推演完成！';
+});
+
+document.getElementById('launchGameBtn').addEventListener('click', async () => {
+  const session = buildCurrentRoomSession();
+  localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(session));
+  if (serverOnline) {
+    try {
+      await fetch('/api/mcp/room/state', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(session),
+      });
+    } catch {}
+  }
+  const game = GAMES.find(g => g.id === session.gameId);
+  const msgEl = document.getElementById('launchMsg');
+  if (serverOnline && gameFileStatus[game.id] && !gameFileStatus[game.id].exists) {
+    msgEl.style.color = '#ff4560';
+    msgEl.textContent = `未在当前目录找到 ${game.file}，请先将对应游戏包解压到同一目录后再启动。`;
+    return;
+  }
+  msgEl.style.color = '#34d399';
+  msgEl.textContent = `✅ 房间 ${session.roomId} 已同步至平台网关，正在启动 ${game.name}...`;
+  window.open(`/${game.file}`, '_blank');
+});
+
+// =============================================================================
+// 4. TAB 2: 角色工坊（随机钟形抽卡 + 提示词生成角色）
+// =============================================================================
+const MBTIS = ['INTJ','INTP','ENTJ','ENTP','INFJ','INFP','ENFJ','ENFP','ISTJ','ISFJ','ESTJ','ESFJ','ISTP','ISFP','ESTP','ESFP'];
+const NAMES = ['林彻','沈念','江野','许燃','唐霜','周牧','叶知秋','顾凛','程风','温梨','秦墨','宋野','陆昭','谢尘','苏砚','裴青'];
+const COLORS = ['#00d2ff','#ff4560','#34d399','#fbbf24','#a78bfa','#f472b6','#fb923c','#2dd4bf'];
+
+function bell(center, spread, min, max) {
+  const u = (Math.random() + Math.random() + Math.random()) / 3;
+  return Math.max(min, Math.min(max, Math.round(center + (u - 0.5) * 2 * spread)));
+}
+
+function createRandomChar() {
+  const mbti = MBTIS[Math.floor(Math.random() * MBTIS.length)];
+  const isE = mbti[0] === 'E';
+  const axes = {
+    aggression: bell(0, 92, -100, 100),
+    teamwork: bell(mbti[2] === 'F' ? 18 : -6, 85, -100, 100),
+    composure: bell(4, 90, -100, 100),
+    talkativeness: bell(isE ? 28 : -26, 78, -100, 100),
+  };
+  return {
+    id: `c_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+    codename: NAMES[Math.floor(Math.random() * NAMES.length)],
+    originMode: 'RANDOM_GACHA',
+    mbti,
+    genes: {
+      POW: bell(60, 35, 15, 95), AGI: bell(62, 35, 15, 95), VIT: bell(60, 35, 15, 95),
+      INT: bell(62, 35, 15, 95), TEC: bell(62, 35, 15, 95), LCK: bell(58, 38, 15, 95),
+    },
+    axes,
+    speechStyle: isE ? '直爽爱接梗、偶尔嘴瓢' : '简短克制、关键时刻毒舌',
+    quirk: axes.composure < -25 ? '连挨两次阴招必红温反打' : '逆风局反而越打越稳',
+    colorHex: COLORS[Math.floor(Math.random() * COLORS.length)],
+  };
+}
+
+function renderPreview(ch) {
+  previewChar = ch;
+  const box = document.getElementById('previewBox');
+  const geneHtml = Object.entries(ch.genes).map(([k, v]) => `
+    <div class="gene-bar-row">
+      <b>${k}</b>
+      <div class="bar-bg"><div class="bar-fill" style="width:${v}%;background:${ch.colorHex};"></div></div>
+      <span>${v}</span>
+    </div>
+  `).join('');
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div><b style="font-size:15px;color:${ch.colorHex};">${ch.codename}</b> <span class="badge mbti">${ch.mbti}</span></div>
+      <span class="badge ok">${ch.originMode === 'PROMPT_FORGED' ? '✨ 提示词生成' : '🎲 随机抽卡'}</span>
+    </div>
+    ${geneHtml}
+    <div style="font-size:11.5px;color:#cbd5e1;margin-top:8px;">口吻风格：${ch.speechStyle}</div>
+    <div style="font-size:11.5px;color:#fde68a;margin-top:3px;">个人特质：${ch.quirk}</div>
+    <button class="btn primary" style="width:100%;margin-top:10px;" onclick="commitPreviewChar()">💾 存入平台角色库</button>
+  `;
+}
+
+window.commitPreviewChar = function() {
+  if (!previewChar) return;
+  roster.unshift(previewChar);
+  saveRoster();
+  renderRoster();
+  renderSlots();
+  document.getElementById('forgeStatus').textContent = `✅ 已将「${previewChar.codename}」存入角色库，现在可在同房调度里分配槽位！`;
+  document.getElementById('forgeStatus').style.color = '#34d399';
+};
+
+document.getElementById('forgeRandomBtn').addEventListener('click', () => {
+  renderPreview(createRandomChar());
+  document.getElementById('forgeStatus').textContent = '🎲 已按钟形分布随机生成一名自然人格角色';
+  document.getElementById('forgeStatus').style.color = '#7dd3fc';
+});
+
+document.getElementById('forgePromptBtn').addEventListener('click', async () => {
+  const prompt = document.getElementById('charPromptInput').value.trim();
+  const st = document.getElementById('forgeStatus');
+  if (!prompt) { st.style.color = '#ff4560'; st.textContent = '请先输入角色描述提示词'; return; }
+
+  const presetId = document.getElementById('forgeModelSelect').value;
+  const preset = modelPresets.find(p => p.id === presetId);
+  if (preset) {
+    st.style.color = '#fbbf24'; st.textContent = `正在调用 ${preset.presetName} 精准捏人...`;
+    try {
+      const res = await callProxyLlm(preset, [
+        { role: 'system', content: '你是AI游戏平台角色设计师。根据用户提示词生成一个6维基因(15..95)与MBTI人格角色。只输出一行合法JSON：{"codename":"2~4字中文名","mbti":"16型之一","genes":{"POW":60,"AGI":60,"VIT":60,"INT":60,"TEC":60,"LCK":60},"axes":{"aggression":0,"teamwork":0,"composure":0,"talkativeness":0},"speechStyle":"<=20字口吻","quirk":"<=24字性格特点"}' },
+        { role: 'user', content: prompt },
+      ], 220);
+      const jm = res.content.match(/\{[\s\S]*\}/);
+      if (jm) {
+        const p = JSON.parse(jm[0]);
+        renderPreview({
+          id: `c_${Date.now().toString(36)}`,
+          codename: String(p.codename || '新侠客').slice(0, 10),
+          originMode: 'PROMPT_FORGED',
+          mbti: MBTIS.includes(p.mbti) ? p.mbti : 'ENTP',
+          genes: p.genes || createRandomChar().genes,
+          axes: p.axes || { aggression: 0, teamwork: 0, composure: 0, talkativeness: 0 },
+          speechStyle: String(p.speechStyle || '自然真人口语'),
+          quirk: String(p.quirk || prompt.slice(0, 28)),
+          colorHex: COLORS[Math.floor(Math.random() * COLORS.length)],
+        });
+        st.style.color = '#34d399'; st.textContent = `✅ 由 ${preset.presetName} 生成完成 (${res.latencyMs}ms)`;
+        return;
+      }
+    } catch (err) {
+      st.style.color = '#fbbf24'; st.textContent = `LLM生成失败(${err.message})，已切到本地语义引擎生成`;
+    }
+  }
+
+  const ch = createRandomChar();
+  ch.originMode = 'PROMPT_FORGED';
+  if (/红温|暴躁|莽|路怒|硬刚/.test(prompt)) { ch.mbti = 'ESTP'; ch.axes.aggression = 68; ch.axes.composure = -50; }
+  if (/冷静|稳健|老六|算计|高手/.test(prompt)) { ch.mbti = 'INTJ'; ch.genes.INT = 88; ch.genes.TEC = 84; ch.axes.composure = 65; }
+  if (/话痨|搞笑|老哥|毒舌|整活/.test(prompt)) { ch.axes.talkativeness = 78; ch.speechStyle = '嘴毒爱接梗、真人开黑感拉满'; }
+  if (/护短|队友|保护/.test(prompt)) { ch.axes.teamwork = 75; }
+  if (/重装|肉|坦克|大汉/.test(prompt)) { ch.genes.VIT = 88; ch.genes.POW = 84; }
+  if (/刺客|轻功|灵巧|飘移/.test(prompt)) { ch.genes.AGI = 88; ch.genes.TEC = 82; }
+  ch.quirk = prompt.slice(0, 34);
+  renderPreview(ch);
+});
+
+function renderRoster() {
+  document.getElementById('rosterCount').textContent = roster.length;
+  document.getElementById('rosterGrid').innerHTML = roster.map((ch, idx) => `
+    <div class="char-card" style="border-left-color:${ch.colorHex};">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span><b style="color:${ch.colorHex};">${ch.codename}</b> <span class="badge mbti">${ch.mbti}</span></span>
+        ${roster.length > 2 ? `<button class="btn danger" style="padding:2px 7px;font-size:10px;" onclick="deleteChar(${idx})">删</button>` : ''}
+      </div>
+      <div class="mini-genes">
+        <span>POW ${ch.genes.POW}</span><span>AGI ${ch.genes.AGI}</span><span>VIT ${ch.genes.VIT}</span>
+        <span>INT ${ch.genes.INT}</span><span>TEC ${ch.genes.TEC}</span><span>LCK ${ch.genes.LCK}</span>
+      </div>
+      <div style="font-size:11px;color:#cbd5e1;">${ch.speechStyle}</div>
+      <div style="font-size:10.5px;color:#fde68a;">${ch.quirk}</div>
+    </div>
+  `).join('');
+}
+window.deleteChar = (idx) => { roster.splice(idx, 1); saveRoster(); renderRoster(); renderSlots(); };
+document.getElementById('resetRosterBtn').addEventListener('click', () => {
+  roster = JSON.parse(JSON.stringify(DEFAULT_ROSTER)); saveRoster(); renderRoster(); rebuildSlots();
+});
+
+// =============================================================================
+// 5. TAB 3: 模型池管理
+// =============================================================================
+function renderPresets() {
+  document.getElementById('presetCount').textContent = modelPresets.length;
+  const fSel = document.getElementById('forgeModelSelect');
+  fSel.innerHTML = `<option value="">本地语义引擎（极速免消耗）</option>` +
+    modelPresets.map(p => `<option value="${p.id}">🧠 ${p.presetName} (${p.model})</option>`).join('');
+
+  const list = document.getElementById('presetsList');
+  if (!modelPresets.length) {
+    list.innerHTML = `<div class="muted">暂无保存的模型预设。请在左侧添加 1~多个 OpenAI 兼容模型（例如同时添加 DeepSeek 和 GPT），即可在同房调度中让不同模型同场竞技。</div>`;
+    return;
+  }
+  list.innerHTML = modelPresets.map((p, idx) => `
+    <div class="preset-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <b>🧠 ${p.presetName}</b>
+        <button class="btn danger" style="padding:3px 8px;font-size:10.5px;" onclick="deletePreset(${idx})">删除</button>
+      </div>
+      <div class="muted" style="font-size:11px;">Model: <b style="color:#7dd3fc;">${p.model}</b> ｜ Endpoint: ${p.baseUrl}</div>
+    </div>
+  `).join('');
+}
+window.deletePreset = (idx) => { modelPresets.splice(idx, 1); savePresets(); renderPresets(); renderSlots(); };
+
+document.getElementById('testNewModelBtn').addEventListener('click', async () => {
+  const baseUrl = document.getElementById('mUrl').value.trim();
+  const apiKey = document.getElementById('mKey').value.trim();
+  const model = document.getElementById('mModel').value.trim();
+  const st = document.getElementById('mTestStatus');
+  if (!baseUrl || !apiKey || !model) { st.style.color = '#ff4560'; st.textContent = '请填完整 Base URL、API Key 和 Model'; return; }
+  st.style.color = '#fbbf24'; st.textContent = '正在测试连通性...';
+  try {
+    const res = await callProxyLlm({ baseUrl, apiKey, model }, [{ role: 'user', content: '只回复OK' }], 20);
+    st.style.color = '#34d399'; st.textContent = `✅ 连通成功！耗时 ${res.latencyMs}ms，回复：${res.content}`;
+  } catch (err) {
+    st.style.color = '#ff4560'; st.textContent = `❌ 失败：${err.message}`;
+  }
+});
+
+document.getElementById('saveModelBtn').addEventListener('click', () => {
+  const presetName = document.getElementById('mName').value.trim() || document.getElementById('mModel').value.trim();
+  const baseUrl = document.getElementById('mUrl').value.trim();
+  const apiKey = document.getElementById('mKey').value.trim();
+  const model = document.getElementById('mModel').value.trim();
+  const st = document.getElementById('mTestStatus');
+  if (!baseUrl || !apiKey || !model) { st.style.color = '#ff4560'; st.textContent = '请填完整 Base URL、API Key 和 Model'; return; }
+  modelPresets.push({ id: `m_${Date.now().toString(36)}`, presetName, baseUrl, apiKey, model });
+  savePresets();
+  renderPresets();
+  renderSlots();
+  st.style.color = '#34d399'; st.textContent = `✅ 已保存预设「${presetName}」，现在可以去「多模型同房调度」分配给任意槽位！`;
+  document.getElementById('mName').value = '';
+});
+
+// =============================================================================
+// 6. 顶栏切换与快捷按钮
+// =============================================================================
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const t = btn.getAttribute('data-tab');
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`tab-${t}`).classList.add('active');
+  });
+});
+
+document.getElementById('modeFfaBtn').addEventListener('click', () => {
+  matchMode = 'ffa'; document.getElementById('modeFfaBtn').classList.add('active'); document.getElementById('modeTeamBtn').classList.remove('active'); renderSlots();
+});
+document.getElementById('modeTeamBtn').addEventListener('click', () => {
+  matchMode = 'team'; document.getElementById('modeTeamBtn').classList.add('active'); document.getElementById('modeFfaBtn').classList.remove('active'); renderSlots();
+});
+document.getElementById('relToggleBtn').addEventListener('click', (e) => {
+  enableRelationships = !enableRelationships;
+  e.target.classList.toggle('off', !enableRelationships);
+  e.target.textContent = enableRelationships ? '已启用' : '已关闭';
+  document.getElementById('relDesc').textContent = enableRelationships
+    ? '已启用：AI 记住跨局恩怨与配合，影响针对目标与口吻'
+    : '已关闭：纯竞技排位模式，无历史恩怨包袱，只按当下最优决策';
+});
+document.getElementById('autoAssignModelsBtn').addEventListener('click', () => {
+  if (!modelPresets.length) { alert('请先去「模型池」添加至少 1 个模型！'); return; }
+  roomSlots.forEach((s, i) => {
+    if (s.controllerType !== 'HUMAN') {
+      s.controllerType = 'LLM_API';
+      s.presetId = modelPresets[i % modelPresets.length].id;
+    }
+  });
+  renderSlots();
+});
+document.getElementById('addHumanSlotBtn').addEventListener('click', () => {
+  if (roomSlots[0]) { roomSlots[0].controllerType = 'HUMAN'; renderSlots(); }
+});
+
+renderRoster();
+renderPresets();
+rebuildSlots();
+checkServer();
+</script>
+</body>
+</html>
