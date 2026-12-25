@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Agent Arena — 街机格斗场 v4.0 (2D真实物理 · 多轮记忆真思考) (完整骨架 · 全招式动作 · 3大场景)</title>
+<title>Agent Arena — 街机格斗场 v5.0 (三段发力 · 命中取消连招 · 刀光拖尾 · 物理音效) (完整骨架 · 全招式动作 · 3大场景)</title>
 <style>
   :root {
     --bg: #05070c;
@@ -145,7 +145,7 @@
   <div class="brand">
     <div class="logo">F3</div>
     <div>
-      <h1>Agent Arena · 街机格斗场 v4.0 (2D真实物理 · 多轮记忆真思考)</h1>
+      <h1>Agent Arena · 街机格斗场 v5.0 (三段发力 · 命中取消连招 · 刀光拖尾 · 物理音效)</h1>
       <span>多关节骨骼动画 · 轻重拳脚/扫腿/升龙/投技/弹反/超必杀暗屏 · 3大动态场景 · MBTI 自然对话</span>
     </div>
   </div>
@@ -154,6 +154,7 @@
     <button class="btn" id="modeHumanBtn">🎮 人类手操 P1 vs AI</button>
     <button class="btn" id="briefBtn">📝 赛前提示词</button>
     <button class="btn" id="llmBtn">🧠 接入LLM: 关</button>
+    <button class="btn active" id="sfxBtn">🔊 音效: 开</button>
     <button class="btn primary" id="restartBtn">▶ 重新开打</button>
   </div>
 </header>
@@ -312,10 +313,76 @@ const POSES = {
   VICTORY:      { lean: -0.08,hy: -4,  ht: -0.15, fs: -2.45, fe: -0.25, bs: 0.35,  be: -1.15, fh: -0.28, fk: 0.22, bh: 0.28, bk: 0.18 },
 };
 
-function lerpPose(a, b, t) {
+// 前摇蓄力姿势（Anticipation）：身体反向拧转、重心下沉蓄力
+const WINDUP_POSES = {
+  LIGHT_STRIKE: { lean: -0.05, hy: 4,  ht: 0.04,  fs: 0.25,  fe: -1.95, bs: -0.55, be: -1.55, fh: -0.25, fk: 0.55, bh: 0.45, bk: 0.35 },
+  HEAVY_STRIKE: { lean: 0.25,  hy: 12, ht: -0.10, fs: -0.85, fe: -1.65, bs: 0.35,  be: -1.45, fh: 0.45,  fk: 1.35, bh: 0.20, bk: 0.55 },
+  LOW_SWEEP:    { lean: 0.18,  hy: 22, ht: 0.12,  fs: -0.45, fe: -1.55, bs: 0.35,  be: -1.35, fh: 0.35,  fk: 1.20, bh: 0.55, bk: 0.95 },
+  ANTI_AIR:     { lean: 0.32,  hy: 22, ht: 0.18,  fs: 0.45,  fe: -1.85, bs: -0.45, be: -1.45, fh: -0.65, fk: 1.25, bh: 0.65, bk: 1.10 },
+  THROW:        { lean: -0.18, hy: 8,  ht: 0.08,  fs: 0.35,  fe: -1.55, bs: 0.45,  be: -1.55, fh: -0.35, fk: 0.65, bh: 0.45, bk: 0.45 },
+  OVERDRIVE_ULT:{ lean: -0.35, hy: 18, ht: 0.15,  fs: 0.85,  fe: -1.65, bs: 0.75,  be: -1.55, fh: -0.55, fk: 1.15, bh: 0.65, bk: 0.95 },
+};
+// 惯性随动姿势（Follow-through / Overshoot）：打完后肢体冲过头再微回弹
+const FOLLOW_POSES = {
+  LIGHT_STRIKE: { lean: 0.34, hy: 4,   ht: -0.14, fs: -1.68, fe: -0.02, bs: 0.65,  be: -1.45, fh: -0.62, fk: 0.52, bh: 0.48, bk: 0.22 },
+  HEAVY_STRIKE: { lean: -0.34,hy: -4,  ht: 0.18,  fs: 0.65,  fe: -0.95, bs: -0.85, be: -1.05, fh: -1.88, fk: 0.04, bh: 0.35, bk: 0.22 },
+  LOW_SWEEP:    { lean: -0.52,hy: 30,  ht: 0.28,  fs: 0.80,  fe: -0.15, bs: -0.70, be: -0.85, fh: -1.48, fk: 0.02, bh: 1.05, bk: 1.40 },
+  ANTI_AIR:     { lean: -0.24,hy: -42, ht: -0.42, fs: -2.85, fe: -0.05, bs: 0.75,  be: -1.15, fh: -1.18, fk: 1.55, bh: 0.30, bk: 0.12 },
+  THROW:        { lean: 0.48, hy: 10,  ht: -0.22, fs: -1.55, fe: -0.25, bs: -1.35, be: -0.35, fh: -0.75, fk: 0.72, bh: 0.62, bk: 0.32 },
+  OVERDRIVE_ULT:{ lean: 0.52, hy: -14, ht: -0.24, fs: -1.82, fe: -0.02, bs: -1.68, be: -0.08, fh: -1.05, fk: 0.92, bh: 0.85, bk: 0.28 },
+};
+
+// 动力链传导插值：腰胯(lean/hy)先动，四肢(fs/fe/fh/fk)滞后 2~3 帧甩出，彻底告别提线木偶！
+function lerpPoseKinetic(cur, tgt, torsoT, limbT) {
   const out = {};
-  for (const k of Object.keys(a)) out[k] = a[k] + (b[k] - a[k]) * t;
+  for (const k of Object.keys(cur)) {
+    const rate = (k === 'lean' || k === 'hy' || k === 'ht') ? torsoT : limbT;
+    out[k] = cur[k] + (tgt[k] - cur[k]) * rate;
+  }
   return out;
+}
+
+// 零依赖 Web Audio API 物理打击音效合成器（轻击/重击/格挡/弹反/撞墙/必杀）
+let sfxEnabled = true;
+let audioCtx = null;
+function ensureAudio() {
+  if (!sfxEnabled) return null;
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+function playCombatSfx(kind) {
+  const ctxA = ensureAudio();
+  if (!ctxA) return;
+  const now = ctxA.currentTime;
+  const osc = ctxA.createOscillator();
+  const gain = ctxA.createGain();
+  osc.connect(gain); gain.connect(ctxA.destination);
+  if (kind === 'light') {
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(320, now); osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+    gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.start(now); osc.stop(now + 0.09);
+  } else if (kind === 'heavy' || kind === 'super') {
+    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(kind === 'super' ? 160 : 195, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + (kind === 'super' ? 0.28 : 0.18));
+    gain.gain.setValueAtTime(kind === 'super' ? 0.34 : 0.26, now); gain.gain.exponentialRampToValueAtTime(0.001, now + (kind === 'super' ? 0.30 : 0.19));
+    osc.start(now); osc.stop(now + (kind === 'super' ? 0.30 : 0.19));
+  } else if (kind === 'guard') {
+    osc.type = 'square'; osc.frequency.setValueAtTime(760, now); osc.frequency.exponentialRampToValueAtTime(320, now + 0.08);
+    gain.gain.setValueAtTime(0.14, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.start(now); osc.stop(now + 0.09);
+  } else if (kind === 'parry') {
+    osc.type = 'sine'; osc.frequency.setValueAtTime(1180, now); osc.frequency.exponentialRampToValueAtTime(1760, now + 0.14);
+    gain.gain.setValueAtTime(0.24, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.start(now); osc.stop(now + 0.22);
+  } else if (kind === 'wall') {
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(125, now); osc.frequency.exponentialRampToValueAtTime(28, now + 0.22);
+    gain.gain.setValueAtTime(0.32, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.start(now); osc.stop(now + 0.24);
+  }
 }
 
 // =============================================================================
@@ -323,8 +390,8 @@ function lerpPose(a, b, t) {
 // =============================================================================
 let currentStage = 'neon_rooftop', humanP1 = false;
 let llmCfg = { baseUrl: '', apiKey: '', model: '' };
-let tick = 0, timerSec = 99, hitstop = 0, shakeTimer = 0, superFlashTimer = 0, matchOver = false;
-let sparks = [], weatherParticles = [], chatLog = [];
+let tick = 0, timerSec = 99, hitstop = 0, shakeTimer = 0, shakeDirX = 0, shakeDirY = 0, camZoom = 1.0, superFlashTimer = 0, matchOver = false;
+let sparks = [], shockwaves = [], weatherParticles = [], chatLog = [];
 const keys = {};
 let p1, p2;
 
@@ -365,12 +432,15 @@ function createFighter(side, name, mbti, color, scarfCol, props) {
     memory: [], memoryTurns: 0, lastThought: '观察对手起手距离...', thinkingLlm: false,
     nextLlmPulseTick: side === 'p1' ? 220 : 340,
     wallBounceCount: 0,
+    hitConfirmed: false, bufferedMove: null, bufferTimer: 0,
+    flashTimer: 0, hitShakeTimer: 0, landSquash: 0,
+    trailPoints: [], chatMemory: [], thinkingChat: false,
   };
 }
 
 function initMatch() {
   tick = 0; timerSec = 99; hitstop = 0; shakeTimer = 0; superFlashTimer = 0; matchOver = false;
-  sparks = []; chatLog = [];
+  sparks = []; shockwaves = []; camZoom = 1.0; chatLog = [];
   let d1 = { name: humanP1 ? '你 (P1)' : '苏白', mbti: 'ENTP', color: '#00d2ff', scarfCol: '#38bdf8', scale: 0.98, thick: 10.0, scarf: 44, massKg: 66, agility: 1.14, trait: '轻型敏捷、爱骗招挑衅与跳跃压制' };
   let d2 = { name: '陆沉', mbti: 'INTJ', color: '#ff4560', scarfCol: '#fb7185', scale: 1.07, thick: 12.6, scarf: 28, massKg: 84, agility: 0.94, trait: '重型硬汉、抗击退强、擅防守弹反与重拳版边压制' };
 
@@ -445,16 +515,93 @@ function addChat(side, who, text, tag = '') {
   `).join('');
 }
 
-function buildFighterSystemPrompt(f) {
+function buildFighterActionPrompt(f) {
   return [
-    `【赛前简报与目标】\n${preMatchBriefing}`,
-    `【你的身份】你是2D格斗选手「${f.name}」(${f.mbti})，体重${f.massKg}kg（${f.traitNote}）。`,
-    `【思考与输出规范】`,
-    `1. 先在 thought 里分析当前血量、距离、版边压制和对手习惯（15~45字）。`,
-    `2. 自主选择接下来 4 秒的短时战术 tactic: "BALANCED"|"PRESSURE"|"BAIT_PARRY"|"GUARD_BREAK"|"RETREAT_RESET"。`,
-    `3. 决定是否开口 speak: true/false（有沉默权），若开口说一句极短真人开黑口语（2~20字，严禁播音腔）。`,
-    `4. 只输出一行合法 JSON：{"thought":"...","tactic":"...","speak":true|false,"text":"..."}`
+    `【赛前战术目标】\n${preMatchBriefing}`,
+    `【选手身份】${f.name}(${f.mbti} · ${f.massKg}kg · ${f.traitNote})。`,
+    `你只负责立回战术决策（不聊天）。输出一行合法JSON：{"thought":"15~40字博弈盘算","tactic":"BALANCED|PRESSURE|BAIT_PARRY|GUARD_BREAK|RETREAT_RESET"}`
   ].join('\n');
+}
+
+function buildFighterChatPrompt(f) {
+  return [
+    `你是2D街机格斗选手「${f.name}」，性格${f.mbti}（${f.traitNote}），正在和对手在语音频道连麦打1v1格斗。`,
+    `【赛前约定】${preMatchBriefing}`,
+    `【说话要求】像真人朋友连麦打格斗一样自然聊天：会接梗、会吐槽对手出招、有情绪起伏。直接说你要说的话，不要输出JSON、不要加引号、不要播音腔，1~2句即可；专注立回不想说话只回：[沉默]`
+  ].join('\n');
+}
+
+async function runFighterActionTrack(f, eventDesc) {
+  if (f.thinkingLlm || llmStats.inflight >= 2) return;
+  f.thinkingLlm = true; llmStats.inflight++; updateLlmTelemetryUi();
+  const t0 = performance.now(); const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 8500);
+  try {
+    if (!f.memory.length) f.memory.push({ role: 'system', content: buildFighterActionPrompt(f) });
+    const opp = f === p1 ? p2 : p1;
+    const dist = Math.round(Math.abs(f.x - opp.x));
+    const myWall = Math.round(Math.min(f.x - 85, 875 - f.x));
+    const oppWall = Math.round(Math.min(opp.x - 85, 875 - opp.x));
+    f.memory.push({ role: 'user', content: `我HP:${f.hp} 气:${Math.round(f.meter)}% 距版边:${myWall}px | 对手(${opp.name})HP:${opp.hp} 气:${Math.round(opp.meter)}% 距版边:${oppWall}px 状态:${opp.state} | 间距:${dist}px | 事件:${eventDesc}` });
+    if (f.memory.length > 11) f.memory = [f.memory[0], ...f.memory.slice(-10)];
+    const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+      body: JSON.stringify({ model: llmCfg.model, temperature: 0.7, max_tokens: 120, messages: f.memory }), signal: ctrl.signal,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const d = await resp.json();
+    const jm = (d.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/);
+    if (!jm) throw new Error('操作线未返回JSON');
+    const p = JSON.parse(jm[0]);
+    f.memory.push({ role: 'assistant', content: jm[0] });
+    f.memoryTurns = Math.floor((f.memory.length - 1) / 2);
+    llmStats.ok++; llmStats.lastMs = Math.round(performance.now() - t0); llmStats.lastErr = '';
+    if (p.thought) f.lastThought = String(p.thought).replace(/[\r\n]/g, ' ').trim().slice(0, 72);
+    if (FIGHT_TACTIC_LABEL[p.tactic]) { f.tactic = p.tactic; f.tacticUntil = tick + 260; }
+  } catch (err) {
+    if (f.memory.length > 1 && f.memory[f.memory.length - 1].role === 'user') f.memory.pop();
+    llmStats.fail++;
+    const msg = err?.name === 'AbortError' ? '超时(>8.5s)' : String(err?.message || err);
+    llmStats.lastErr = msg.includes('Failed to fetch') ? 'CORS跨域拦截(请用网关启动)' : msg.slice(0, 55);
+  } finally {
+    clearTimeout(timer); f.thinkingLlm = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1); updateLlmTelemetryUi();
+  }
+}
+
+async function runFighterChatTrack(f, eventDesc, rivalName) {
+  if (f.thinkingChat || llmStats.inflight >= 2) return;
+  f.thinkingChat = true; f.lastTalkTick = tick; llmStats.inflight++; updateLlmTelemetryUi();
+  const t0 = performance.now(); const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 8500);
+  try {
+    if (!f.chatMemory.length) f.chatMemory.push({ role: 'system', content: buildFighterChatPrompt(f) });
+    const opp = f === p1 ? p2 : p1;
+    const recent = chatLog.slice(-5).map(m => `${m.who}：${m.text}`).join('\n');
+    const sit = eventDesc === '赛前思考'
+      ? `刚进格斗场，对面是${opp.name}(${opp.massKg}kg)，想开麦聊一句热热身吗？`
+      : `你现在血量${f.hp}/1000，对手${rivalName}血量${opp.hp}/1000。刚才场上发生了：${eventDesc}。`;
+    f.chatMemory.push({ role: 'user', content: `${sit}\n\n语音频道最近：\n${recent || '（还没人说话）'}\n\n直接自然回一句（不想说只回 [沉默]）：` });
+    if (f.chatMemory.length > 11) f.chatMemory = [f.chatMemory[0], ...f.chatMemory.slice(-10)];
+    const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+      body: JSON.stringify({ model: llmCfg.model, temperature: 0.95, max_tokens: 90, messages: f.chatMemory }), signal: ctrl.signal,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const d = await resp.json();
+    const raw = String(d.choices?.[0]?.message?.content || '').trim();
+    f.chatMemory.push({ role: 'assistant', content: raw || '[沉默]' });
+    llmStats.ok++; llmStats.lastMs = Math.round(performance.now() - t0); llmStats.lastErr = '';
+    if (raw && !raw.includes('[沉默]') && !raw.includes('沉默')) {
+      const clean = raw.replace(/^["'「『]|["'」』]$/g, '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60);
+      if (clean) {
+        f.bubble = clean.slice(0, 26); f.bubbleUntil = tick + 195;
+        addChat(f.side, `${f.name} (${f.mbti})`, clean, `🎙${llmStats.lastMs}ms · ${eventDesc}`);
+      }
+    }
+  } catch {
+    if (f.chatMemory.length > 1 && f.chatMemory[f.chatMemory.length - 1].role === 'user') f.chatMemory.pop();
+    llmStats.fail++;
+  } finally {
+    clearTimeout(timer); f.thinkingChat = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1); updateLlmTelemetryUi();
+  }
 }
 
 async function triggerDialogue(f, eventDesc, rivalName) {
@@ -463,64 +610,8 @@ async function triggerDialogue(f, eventDesc, rivalName) {
   if (!isBrief && tick - f.lastTalkTick < 150) return;
 
   if (isLlmEnabled()) {
-    if (f.thinkingLlm || llmStats.inflight >= 2) return;
-    f.thinkingLlm = true;
-    if (!isBrief) f.lastTalkTick = tick;
-    llmStats.inflight++;
-    updateLlmTelemetryUi();
-    const t0 = performance.now();
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8500);
-    try {
-      if (!f.memory.length) f.memory.push({ role: 'system', content: buildFighterSystemPrompt(f) });
-      const opp = f === p1 ? p2 : p1;
-      const dist = Math.round(Math.abs(f.x - opp.x));
-      const myWallDist = Math.round(Math.min(f.x - 85, 875 - f.x));
-      const oppWallDist = Math.round(Math.min(opp.x - 85, 875 - opp.x));
-      const recent = chatLog.slice(-4).map(m => `${m.who}: ${m.text}`).join('\n');
-      const userMsg = isBrief
-        ? `【开战倒计时】对手是${opp.name}(${opp.massKg}kg)，你在${STAGES[currentStage].name}。请定好开局立回思路。`
-        : `【战况雷达】我HP:${f.hp}/1000 气:${Math.round(f.meter)}% 距版边:${myWallDist}px | 对手(${opp.name})HP:${opp.hp}/1000 气:${Math.round(opp.meter)}% 距版边:${oppWallDist}px 状态:${opp.state} | 双方间距:${dist}px\n事件:${eventDesc}\n公屏最近:\n${recent || '(无)'}`;
-      f.memory.push({ role: 'user', content: userMsg });
-      if (f.memory.length > 13) f.memory = [f.memory[0], ...f.memory.slice(-12)];
-
-      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
-        body: JSON.stringify({ model: llmCfg.model, temperature: 0.85, max_tokens: 180, messages: f.memory }),
-        signal: ctrl.signal,
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${(await resp.text()).slice(0, 80)}`);
-      const d = await resp.json();
-      const raw = d.choices?.[0]?.message?.content || '';
-      const jm = raw.match(/\{[\s\S]*\}/);
-      if (!jm) throw new Error('模型未返回JSON');
-      const parsed = JSON.parse(jm[0]);
-      f.memory.push({ role: 'assistant', content: jm[0] });
-      f.memoryTurns = Math.floor((f.memory.length - 1) / 2);
-
-      llmStats.ok++;
-      llmStats.lastMs = Math.round(performance.now() - t0);
-      llmStats.lastErr = '';
-
-      if (parsed.thought) f.lastThought = String(parsed.thought).replace(/[\r\n]/g, ' ').trim().slice(0, 72);
-      if (FIGHT_TACTIC_LABEL[parsed.tactic]) { f.tactic = parsed.tactic; f.tacticUntil = tick + 260; }
-      if (parsed.speak && parsed.text) {
-        const txt = String(parsed.text).replace(/[\r\n"`{}<>]/g, '').trim().slice(0, 26);
-        if (txt) {
-          f.bubble = txt; f.bubbleUntil = tick + 185;
-          addChat(f.side, `${f.name} (${f.mbti})`, txt, `🧠${llmStats.lastMs}ms · ${eventDesc}`);
-        }
-      }
-    } catch (err) {
-      if (f.memory.length > 1 && f.memory[f.memory.length - 1].role === 'user') f.memory.pop();
-      llmStats.fail++;
-      const msg = err?.name === 'AbortError' ? '超时(>8.5s)' : String(err?.message || err);
-      llmStats.lastErr = msg.includes('Failed to fetch') ? 'CORS跨域拦截(请用llm-cors-proxy.mjs)' : msg.slice(0, 55);
-    } finally {
-      clearTimeout(timer); f.thinkingLlm = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1);
-      updateLlmTelemetryUi();
-    }
+    runFighterActionTrack(f, eventDesc);
+    if (eventDesc !== '战局复盘') runFighterChatTrack(f, eventDesc, rivalName);
     return;
   }
 
@@ -538,29 +629,47 @@ async function triggerDialogue(f, eventDesc, rivalName) {
   addChat(f.side, `${f.name} (${f.mbti})`, line, `${eventDesc}·本地`);
 }
 
+const CANCEL_CHAIN = {
+  LIGHT_STRIKE: ['HEAVY_STRIKE', 'LOW_SWEEP', 'ANTI_AIR', 'OVERDRIVE_ULT'],
+  LOW_SWEEP:    ['ANTI_AIR', 'OVERDRIVE_ULT'],
+  HEAVY_STRIKE: ['ANTI_AIR', 'OVERDRIVE_ULT'],
+};
+
 function startMove(f, moveName) {
-  if (f.state !== 'IDLE' && f.state !== 'WALK_FWD' && f.state !== 'WALK_BACK' && f.state !== 'GUARD') return;
-  if (moveName === 'OVERDRIVE_ULT' && f.meter < 100) return;
+  if (moveName === 'OVERDRIVE_ULT' && f.meter < 100) return false;
+  const canNormal = (f.state === 'IDLE' || f.state === 'WALK_FWD' || f.state === 'WALK_BACK' || f.state === 'GUARD');
+  // 命中取消（Hit-Cancel）：轻击/扫腿/重击打中或被防后，可直接取消后摇丝滑接下一招！
+  const canCancel = Boolean(f.hitConfirmed && CANCEL_CHAIN[f.state]?.includes(moveName));
+
+  if (!canNormal && !canCancel) {
+    // 8帧输入缓冲（Input Buffer）：出招中提前按键存入队列，一到可取消/收招帧立刻无缝接出
+    if (MOVES[f.state]) { f.bufferedMove = moveName; f.bufferTimer = 9; }
+    return false;
+  }
   if (moveName === 'OVERDRIVE_ULT') {
-    f.meter = 0; superFlashTimer = 22;
+    f.meter = 0; superFlashTimer = 22; camZoom = 1.09;
+    playCombatSfx('super');
     triggerDialogue(f, '释放超必杀', f === p1 ? p2.name : p1.name);
   }
-  f.state = moveName; f.stateFrame = 0; f.moveHitDone = false;
-  // 出招自带前冲物理惯性
-  if (moveName === 'HEAVY_STRIKE' || moveName === 'ANTI_AIR' || moveName === 'OVERDRIVE_ULT') {
-    f.vx += f.facing * (2.6 * f.agility);
-  }
-  if (moveName === 'ANTI_AIR' && f.y >= 427) {
-    f.vy = -10.5 * f.agility; // 升龙真实离地腾空！
-  }
+  f.state = moveName; f.stateFrame = 0; f.moveHitDone = false; f.hitConfirmed = false;
+  f.bufferedMove = null; f.bufferTimer = 0;
+  f.trailPoints = [];
+  // 前摇微退蓄力（Anticipation Root Motion）
+  if (moveName === 'HEAVY_STRIKE' || moveName === 'OVERDRIVE_ULT') f.vx -= f.facing * 1.4;
+  return true;
 }
 
-function spawnSparks(x, y, color, count = 14) {
+function spawnSparks(x, y, color, count = 14, dirX = 0, dirY = 0) {
   for (let i = 0; i < count; i++) {
-    const ang = Math.random() * Math.PI * 2;
-    const spd = 2.5 + Math.random() * 6.5;
-    sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, color, life: 16 + Math.floor(Math.random() * 10) });
+    const baseAng = (dirX || dirY) ? Math.atan2(dirY, dirX) : Math.random() * Math.PI * 2;
+    const spread = (dirX || dirY) ? (Math.random() - 0.5) * 1.35 : 0;
+    const ang = baseAng + spread;
+    const spd = 3.2 + Math.random() * 8.2;
+    sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.2, color, life: 14 + Math.floor(Math.random() * 10) });
   }
+}
+function spawnShockwave(x, y, color, maxR = 68) {
+  shockwaves.push({ x, y, r: 10, maxR, color, life: 14, maxLife: 14 });
 }
 
 function runAiBrain(ai, opp) {
@@ -569,8 +678,17 @@ function runAiBrain(ai, opp) {
     ai.nextLlmPulseTick = tick + 340 + Math.floor(Math.random() * 160);
     triggerDialogue(ai, '战局复盘', opp.name);
   }
+  // 命中取消连招！AI 打中轻拳/重脚后有概率丝滑取消接升龙或超必杀
+  if (ai.hitConfirmed && CANCEL_CHAIN[ai.state]) {
+    const dist = Math.abs(ai.x - opp.x);
+    if (ai.meter >= 100 && dist < 175 && Math.random() < 0.45) { startMove(ai, 'OVERDRIVE_ULT'); return; }
+    if (dist < 140 && Math.random() < 0.34) {
+      const nextPool = CANCEL_CHAIN[ai.state].filter(m => m !== 'OVERDRIVE_ULT');
+      if (nextPool.length) { startMove(ai, nextPool[Math.floor(Math.random() * nextPool.length)]); return; }
+    }
+  }
   if (tick < ai.aiNextDecisionTick) return;
-  ai.aiNextDecisionTick = tick + 10 + Math.floor(Math.random() * 12);
+  ai.aiNextDecisionTick = tick + 10 + Math.floor(Math.random() * 11);
   if (ai.state !== 'IDLE' && ai.state !== 'WALK_FWD' && ai.state !== 'WALK_BACK' && ai.state !== 'GUARD') return;
 
   const dist = Math.abs(ai.x - opp.x);
@@ -583,16 +701,9 @@ function runAiBrain(ai, opp) {
     if (r < parryRate) { ai.state = 'PARRY'; ai.stateFrame = 0; return; }
     if (r < guardRate) { ai.state = 'GUARD'; ai.stateFrame = 0; return; }
   }
-  if (ai.meter >= 100 && dist < 185 && Math.random() < 0.6) {
-    startMove(ai, 'OVERDRIVE_ULT'); return;
-  }
-  if (ai.tactic === 'RETREAT_RESET' && dist < 210) {
-    ai.state = 'WALK_BACK'; return;
-  }
-  if (dist < 95 && (opp.state === 'GUARD' || ai.tactic === 'GUARD_BREAK') && Math.random() < 0.7) {
-    startMove(ai, 'THROW'); return;
-  }
-  // 轻型角色在压制模式下会主动起跳压制
+  if (ai.meter >= 100 && dist < 185 && Math.random() < 0.6) { startMove(ai, 'OVERDRIVE_ULT'); return; }
+  if (ai.tactic === 'RETREAT_RESET' && dist < 210) { ai.state = 'WALK_BACK'; return; }
+  if (dist < 95 && (opp.state === 'GUARD' || ai.tactic === 'GUARD_BREAK') && Math.random() < 0.7) { startMove(ai, 'THROW'); return; }
   if (ai.tactic === 'PRESSURE' && ai.y >= 427 && dist > 130 && dist < 240 && Math.random() < 0.16 * ai.agility) {
     ai.vy = -12.5 * ai.agility; ai.vx = ai.facing * 6.2; return;
   }
@@ -607,6 +718,13 @@ function runAiBrain(ai, opp) {
 }
 
 function updateFighter(f, opp, isHuman) {
+  if (f.flashTimer > 0) f.flashTimer--;
+  if (f.hitShakeTimer > 0) f.hitShakeTimer--;
+  if (f.landSquash > 0) f.landSquash = Math.max(0, f.landSquash - 0.18);
+  if (f.bufferTimer > 0) {
+    f.bufferTimer--;
+    if (f.bufferedMove && startMove(f, f.bufferedMove)) f.bufferedMove = null;
+  }
   if (!MOVES[f.state]) f.facing = opp.x >= f.x ? 1 : -1;
 
   if (isHuman && !matchOver) {
@@ -633,41 +751,51 @@ function updateFighter(f, opp, isHuman) {
 
   f.stateFrame++;
 
-  // 真实 2D 物理：惯性滑步摩擦 + 体重影响移速 + 垂直重力抛物线
-  const groundFriction = f.state === 'HITSTUN' ? 0.88 : 0.78;
+  // 招式爆发帧根骨骼前冲位移（Root Motion）
+  const curMv = MOVES[f.state];
+  if (curMv && f.stateFrame === curMv.start) {
+    if (f.state === 'HEAVY_STRIKE' || f.state === 'OVERDRIVE_ULT') f.vx += f.facing * (4.4 * f.agility);
+    else if (f.state === 'LIGHT_STRIKE' || f.state === 'LOW_SWEEP') f.vx += f.facing * (2.2 * f.agility);
+    else if (f.state === 'ANTI_AIR' && f.y >= 427) { f.vy = -11.2 * f.agility; f.vx += f.facing * (2.8 * f.agility); }
+  }
+
+  // 真实 2D 物理：动摩擦滑行 + 体重移速 + 垂直重力抛物线
+  const groundFriction = f.state === 'HITSTUN' ? 0.89 : 0.78;
   if (f.y >= 427) {
     if (f.state === 'WALK_FWD') f.vx = f.vx * 0.55 + f.facing * (4.6 * f.agility) * 0.45;
     else if (f.state === 'WALK_BACK') f.vx = f.vx * 0.55 - f.facing * (3.5 * f.agility) * 0.45;
     else f.vx *= groundFriction;
   } else {
-    f.vx *= 0.985; // 空中保持水平动量
+    f.vx *= 0.985;
   }
 
-  f.vy += 0.72; // 真实重力加速度
+  f.vy += 0.72;
+  const wasAir = f.y < 425;
   f.y += f.vy;
   if (f.y >= 428) {
     if (f.vy > 7.5 && f.state === 'HITSTUN') {
-      f.vy = -f.vy * 0.35; // 浮空重摔落地小弹跳！
-      spawnSparks(f.x, 426, '#94a3b8', 8);
+      f.vy = -f.vy * 0.36;
+      spawnSparks(f.x, 426, '#94a3b8', 10, 0, -1);
+      spawnShockwave(f.x, 428, '#94a3b8', 46);
+      playCombatSfx('wall');
     } else {
+      if (wasAir) f.landSquash = 1.0; // 落地 5 帧微蹲缓冲！
       f.y = 428; f.vy = 0;
     }
   }
 
   f.x += f.vx;
-  // 版边撞墙反弹（Wall Bounce）：受击高速撞到左右边界时弹性弹回可追击！
   if (f.x < 85 || f.x > 875) {
     const hitWall = Math.abs(f.vx) > 6.5 && f.state === 'HITSTUN';
     f.x = Math.max(85, Math.min(875, f.x));
     if (hitWall) {
-      f.vx = -f.vx * 0.68;
-      f.vy = -6.5;
-      shakeTimer = 10;
-      spawnSparks(f.x, f.y - 60, '#fbbf24', 18);
+      f.vx = -f.vx * 0.70; f.vy = -6.8;
+      shakeTimer = 11; shakeDirX = Math.sign(f.vx) * 14; shakeDirY = 4;
+      spawnSparks(f.x, f.y - 60, '#fbbf24', 20, Math.sign(f.vx), -0.3);
+      spawnShockwave(f.x, f.y - 55, '#fbbf24', 72);
+      playCombatSfx('wall');
       triggerDialogue(opp, '版边撞墙反弹', f.name);
-    } else {
-      f.vx = 0;
-    }
+    } else f.vx = 0;
   }
 
   if (f.state === 'PARRY' && f.stateFrame > 14) { f.state = 'IDLE'; f.stateFrame = 0; }
@@ -680,39 +808,51 @@ function updateFighter(f, opp, isHuman) {
       const dy = Math.abs(f.y - opp.y);
       if (dist <= mv.range && dy < 95 && opp.state !== 'KO') {
         f.moveHitDone = true;
+        f.hitConfirmed = true; // 激活命中取消窗口！
         const hitX = (f.x + opp.x) / 2;
         const hitY = (f.state === 'LOW_SWEEP' ? opp.y - 22 : opp.y - 75);
-        // 质量比决定真实击退动量（84kg 陆沉重拳轰 66kg 苏白飞得更远！）
         const massRatio = f.massKg / Math.max(40, opp.massKg);
 
         if (opp.state === 'PARRY' && !mv.unblock) {
-          hitstop = 10; shakeTimer = 7;
+          hitstop = 11; shakeTimer = 7; shakeDirX = -f.facing * 9; shakeDirY = 0;
           opp.meter = Math.min(100, opp.meter + 25);
-          f.vx = -f.facing * 7.5; // 弹反反震推开攻击者！
-          spawnSparks(hitX, hitY, '#34d399', 22);
+          f.vx = -f.facing * 7.8; f.hitShakeTimer = 9;
+          spawnSparks(hitX, hitY, '#34d399', 24, -f.facing, -0.2);
+          spawnShockwave(hitX, hitY, '#34d399', 64);
+          playCombatSfx('parry');
           triggerDialogue(opp, '完美弹反成功', f.name);
         } else if (opp.state === 'GUARD' && !mv.unblock) {
-          hitstop = 5;
+          hitstop = 5; shakeTimer = 4; shakeDirX = f.facing * 5; shakeDirY = 0;
           opp.hp = Math.max(1, opp.hp - Math.round(mv.dmg * 0.14));
           opp.vx = f.facing * (mv.kb * 0.14 * massRatio);
-          f.vx = -f.facing * (mv.kb * 0.05); // 防御反作用力
+          f.vx = -f.facing * (mv.kb * 0.06);
           f.meter = Math.min(100, f.meter + Math.round(mv.meter * 0.5));
-          spawnSparks(hitX, hitY, '#38bdf8', 12);
+          spawnSparks(hitX, hitY, '#38bdf8', 14, f.facing, -0.2);
+          playCombatSfx('guard');
         } else {
+          const isHeavy = mv.superMove || f.state === 'HEAVY_STRIKE' || f.state === 'ANTI_AIR' || mv.unblock;
           hitstop = mv.hitstop;
-          shakeTimer = mv.superMove ? 18 : 8;
+          shakeTimer = mv.superMove ? 18 : (isHeavy ? 10 : 5);
+          shakeDirX = f.facing * (mv.superMove ? 18 : (isHeavy ? 11 : 5));
+          shakeDirY = f.state === 'ANTI_AIR' ? -10 : (isHeavy ? 5 : 2);
+          if (isHeavy) camZoom = mv.superMove ? 1.09 : 1.045;
+
           opp.hp = Math.max(0, opp.hp - mv.dmg);
           opp.vx = f.facing * (mv.kb * 0.22 * massRatio);
           if (mv.superMove || f.state === 'ANTI_AIR' || f.state === 'HEAVY_STRIKE') {
-            opp.vy = -(mv.superMove ? 11.5 : 7.2) * massRatio; // 重击/升龙/超必杀真实浮空挑飞！
+            opp.vy = -(mv.superMove ? 11.8 : 7.5) * massRatio;
           }
           opp.state = opp.hp <= 0 ? 'KO' : 'HITSTUN';
           opp.stateFrame = 0;
+          opp.flashTimer = 3; // 受击 2~3 帧高亮闪白！
+          opp.hitShakeTimer = mv.hitstop + 4; // 非对称卡肉高频震颤！
           opp.tilt = Math.min(100, opp.tilt + 18);
           f.meter = Math.min(100, f.meter + mv.meter);
           opp.meter = Math.min(100, opp.meter + 8);
           f.combo++;
-          spawnSparks(hitX, hitY, mv.superMove ? '#fbbf24' : '#ff4560', mv.superMove ? 30 : 16);
+          spawnSparks(hitX, hitY, mv.superMove ? '#fbbf24' : '#ff4560', mv.superMove ? 34 : (isHeavy ? 22 : 14), f.facing, -0.25);
+          if (isHeavy) spawnShockwave(hitX, hitY, mv.superMove ? '#fbbf24' : '#ff4560', mv.superMove ? 95 : 58);
+          playCombatSfx(mv.superMove ? 'super' : (isHeavy ? 'heavy' : 'light'));
 
           if (mv.unblock) triggerDialogue(f, '破防投技命中', opp.name);
           else if (opp.hp > 0 && opp.hp <= 280) triggerDialogue(opp, '残血反击宣言', f.name);
@@ -728,21 +868,35 @@ function updateFighter(f, opp, isHuman) {
       }
     }
     if (f.stateFrame >= mv.start + mv.active + mv.rec) {
-      f.state = 'IDLE'; f.stateFrame = 0;
+      f.state = 'IDLE'; f.stateFrame = 0; f.hitConfirmed = false;
     }
   }
 
+  // 三段发力曲线（Anticipation -> Active Snap -> Follow-through）+ 动力链错帧传导！
   let targetPose = { ...(POSES[f.state] || POSES.IDLE) };
-  if (f.state === 'IDLE') {
+  let torsoT = 0.36, limbT = 0.24;
+  if (mv) {
+    if (f.stateFrame < mv.start && WINDUP_POSES[f.state]) {
+      targetPose = { ...WINDUP_POSES[f.state] };
+      torsoT = 0.44; limbT = 0.28; // 蓄力阶段：腰胯先拧转拉满
+    } else if (f.stateFrame < mv.start + mv.active) {
+      targetPose = { ...POSES[f.state] };
+      torsoT = 0.72; limbT = 0.62; // 爆发帧：极速 Ease-Out 甩出！
+    } else if (FOLLOW_POSES[f.state]) {
+      const recProgress = (f.stateFrame - mv.start - mv.active) / Math.max(1, mv.rec);
+      targetPose = recProgress < 0.45 ? { ...FOLLOW_POSES[f.state] } : { ...POSES.IDLE };
+      torsoT = 0.22; limbT = 0.18; // 惯性冲过头再自然回弹收势
+    }
+  } else if (f.state === 'IDLE') {
     const breath = Math.sin(tick * 0.11 + (f.side === 'p1' ? 0 : 2)) * 3.5;
     targetPose.hy += breath; targetPose.fs += breath * 0.015;
   } else if (f.state === 'WALK_FWD' || f.state === 'WALK_BACK') {
     const stride = Math.sin(tick * 0.28);
     targetPose.fh = stride * 0.65; targetPose.bh = -stride * 0.65;
   }
-  f.curPose = lerpPose(f.curPose, targetPose, 0.34);
+  if (f.landSquash > 0) targetPose.hy += f.landSquash * 14;
+  f.curPose = lerpPoseKinetic(f.curPose, targetPose, torsoT, limbT);
 
-  // 更新物理遥测与内心独白面板
   if (tick % 4 === 0 && f === p2) {
     const dist = Math.round(Math.abs(p1.x - p2.x));
     const pt = document.getElementById('physTelemetry');
@@ -757,7 +911,7 @@ function updateFighter(f, opp, isHuman) {
 }
 
 // =============================================================================
-// 3. 场景视差渲染 + 多关节 2D 骨骼渲染器
+// 3. 场景视差渲染 + 多关节 2D 骨骼渲染器（含动态丝带拖尾 + 闪白 + 冲击波）
 // =============================================================================
 const canvas = document.getElementById('fightCanvas');
 const ctx = canvas.getContext('2d');
@@ -844,63 +998,87 @@ function drawFighterSkeleton(f) {
   const p = f.curPose;
   const s = f.props.scale;
   const th = f.props.thick;
+  const isFlash = f.flashTimer > 0;
+  const vibX = f.hitShakeTimer > 0 ? Math.sin(f.hitShakeTimer * 2.6) * 6.5 : 0;
 
-  // 地面投影
+  // 绘制动态拳脚光影拖尾丝带（Ribbon Trail）
+  if (f.trailPoints && f.trailPoints.length >= 2) {
+    ctx.save();
+    for (let i = 1; i < f.trailPoints.length; i++) {
+      const a = f.trailPoints[i - 1], b = f.trailPoints[i];
+      const ratio = i / f.trailPoints.length;
+      ctx.strokeStyle = f.state === 'OVERDRIVE_ULT' ? `rgba(251,191,36,${ratio * 0.78})` : `rgba(56,189,248,${ratio * 0.65})`;
+      ctx.lineWidth = ratio * (f.state === 'OVERDRIVE_ULT' ? 22 : 13);
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 地面投影（随跳跃高度动态缩放）
+  const shadowScale = Math.max(0.45, 1 - (428 - f.y) / 260);
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(f.x, 434, 42, 10, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(f.x, 434, 42 * shadowScale, 10 * shadowScale, 0, 0, Math.PI * 2); ctx.fill();
 
   ctx.save();
-  ctx.translate(f.x, f.y + p.hy);
+  ctx.translate(f.x + vibX, f.y + p.hy);
   ctx.scale(f.facing * s, s);
 
   const hipX = 0, hipY = -58;
   const shX = hipX + Math.sin(p.lean) * 48;
   const shY = hipY - Math.cos(p.lean) * 48;
 
-  // 飘动头带 / 围巾
-  ctx.strokeStyle = f.scarfCol; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  // 次级物理围巾（受实时速度 vx/vy 滞后甩动）
+  const speedLag = Math.max(-18, Math.min(18, -f.vx * f.facing * 2.2));
+  const wave = Math.sin(tick * 0.22 + (f.side === 'p1' ? 0 : 2)) * 7 + f.vy * 0.8;
+  ctx.strokeStyle = isFlash ? '#ffffff' : f.scarfCol; ctx.lineWidth = 5; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(shX - 4, shY - 6);
-  const wave = Math.sin(tick * 0.18 + (f.side === 'p1' ? 0 : 2)) * 8;
-  ctx.quadraticCurveTo(shX - f.props.scarf * 0.6, shY - 12 + wave, shX - f.props.scarf, shY + 6 - wave);
+  ctx.quadraticCurveTo(shX - f.props.scarf * 0.6 + speedLag * 0.5, shY - 10 + wave, shX - f.props.scarf + speedLag, shY + 6 - wave * 0.7);
   ctx.stroke();
 
-  // 后腿 & 后臂（稍暗体现立体纵深）
-  drawLimb(hipX - 4, hipY, p.bh, 32, p.bk, 32, th, '#334155', '#1e293b');
-  drawLimb(shX - 5, shY + 4, p.bs, 26, p.be, 26, th * 0.85, '#475569', f.color);
+  const mainCol = isFlash ? '#ffffff' : f.color;
+  const bodyCol = isFlash ? '#ffffff' : '#e2e8f0';
+
+  // 后腿 & 后臂
+  drawLimb(hipX - 4, hipY, p.bh, 32, p.bk, 32, th, isFlash ? '#ffffff' : '#334155', isFlash ? '#ffffff' : '#1e293b');
+  drawLimb(shX - 5, shY + 4, p.bs, 26, p.be, 26, th * 0.85, isFlash ? '#ffffff' : '#475569', mainCol);
 
   // 躯干
-  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = th * 1.45; ctx.lineCap = 'round';
+  ctx.strokeStyle = bodyCol; ctx.lineWidth = th * 1.45; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(shX, shY); ctx.stroke();
-  ctx.strokeStyle = f.color; ctx.lineWidth = th * 0.55;
+  ctx.strokeStyle = mainCol; ctx.lineWidth = th * 0.55;
   ctx.beginPath(); ctx.moveTo(hipX, hipY - 4); ctx.lineTo(shX, shY + 4); ctx.stroke();
 
-  // 头部 + 护目镜高光
-  const headX = shX + Math.sin(p.lean + p.headTilt) * 18;
-  const headY = shY - Math.cos(p.lean + p.headTilt) * 18;
+  // 头部 + 护目镜高光（修复 ht 倾角）
+  const headTilt = p.ht || 0;
+  const headX = shX + Math.sin(p.lean + headTilt) * 18;
+  const headY = shY - Math.cos(p.lean + headTilt) * 18;
   ctx.fillStyle = '#f8fafc';
   ctx.beginPath(); ctx.arc(headX, headY, 13.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = f.color;
+  ctx.fillStyle = mainCol;
   ctx.fillRect(headX + 2, headY - 5, 11, 5);
 
   // 前腿 & 前臂
-  const foot = drawLimb(hipX + 4, hipY, p.fh, 33, p.fk, 33, th, '#64748b', f.color);
-  const hand = drawLimb(shX + 5, shY + 4, p.fs, 27, p.fe, 27, th * 0.9, '#cbd5e1', f.color);
+  const foot = drawLimb(hipX + 4, hipY, p.fh, 33, p.fk, 33, th, isFlash ? '#ffffff' : '#64748b', mainCol);
+  const hand = drawLimb(shX + 5, shY + 4, p.fs, 27, p.fe, 27, th * 0.9, isFlash ? '#ffffff' : '#cbd5e1', mainCol);
 
-  // 招式光效拖尾（重击 / 升龙 / 超必杀）
-  if (f.state === 'LIGHT_STRIKE' || f.state === 'ANTI_AIR' || f.state === 'OVERDRIVE_ULT') {
-    ctx.fillStyle = f.state === 'OVERDRIVE_ULT' ? 'rgba(251,191,36,0.75)' : 'rgba(255,255,255,0.55)';
-    ctx.beginPath(); ctx.arc(hand.ex, hand.ey, f.state === 'OVERDRIVE_ULT' ? 22 : 11, 0, Math.PI * 2); ctx.fill();
+  // 采样活跃帧拳脚世界坐标用于丝带拖尾
+  const mv = MOVES[f.state];
+  if (mv && f.stateFrame >= mv.start - 1 && f.stateFrame <= mv.start + mv.active + 2) {
+    const pt = (f.state === 'HEAVY_STRIKE' || f.state === 'LOW_SWEEP') ? foot : hand;
+    const wx = f.x + pt.ex * f.facing * s;
+    const wy = f.y + p.hy + pt.ey * s;
+    f.trailPoints.push({ x: wx, y: wy });
+    if (f.trailPoints.length > 7) f.trailPoints.shift();
+  } else if (f.trailPoints.length > 0) {
+    f.trailPoints.shift();
   }
-  if (f.state === 'HEAVY_STRIKE' || f.state === 'LOW_SWEEP') {
-    ctx.fillStyle = 'rgba(251,191,36,0.55)';
-    ctx.beginPath(); ctx.arc(foot.ex, foot.ey, 13, 0, Math.PI * 2); ctx.fill();
-  }
+
   if (f.state === 'GUARD' || f.state === 'PARRY') {
     ctx.strokeStyle = f.state === 'PARRY' ? '#34d399' : '#38bdf8';
     ctx.lineWidth = 3.5;
     ctx.beginPath(); ctx.arc(shX + 16, shY + 12, 36, -1.1, 1.1); ctx.stroke();
   }
-
   ctx.restore();
 
   // 头顶实时对话气泡
@@ -921,6 +1099,8 @@ function loop() {
     superFlashTimer--;
   } else if (hitstop > 0) {
     hitstop--;
+    if (p1.hitShakeTimer > 0) p1.hitShakeTimer--;
+    if (p2.hitShakeTimer > 0) p2.hitShakeTimer--;
   } else {
     tick++;
     if (!matchOver && tick % 60 === 0 && timerSec > 0) {
@@ -945,9 +1125,17 @@ function loop() {
   }
 
   ctx.save();
+  // 微距推拉缩放平滑回弹 + 方向性阻尼震屏
+  camZoom = camZoom * 0.86 + 1.0 * 0.14;
+  if (Math.abs(camZoom - 1.0) > 0.002) {
+    const midX = (p1.x + p2.x) * 0.5, midY = 340;
+    ctx.translate(midX, midY); ctx.scale(camZoom, camZoom); ctx.translate(-midX, -midY);
+  }
   if (shakeTimer > 0) {
     shakeTimer--;
-    ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+    const decay = shakeTimer / 14;
+    ctx.translate(shakeDirX * decay + (Math.random() - 0.5) * 4, shakeDirY * decay + (Math.random() - 0.5) * 4);
+    shakeDirX *= -0.72; shakeDirY *= -0.72;
   }
   drawStage();
 
@@ -962,8 +1150,17 @@ function loop() {
   drawFighterSkeleton(p1);
   drawFighterSkeleton(p2);
 
-  // 打击火花
-  for (let i = sparks.length - 1; i >= 0; i--) {
+  // 地面/命中冲击波扩散环
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i]; sw.life--;
+    sw.r += (sw.maxR - sw.r) * 0.28;
+    if (sw.life <= 0) { shockwaves.splice(i, 1); continue; }
+    ctx.strokeStyle = sw.color; ctx.globalAlpha = sw.life / sw.maxLife; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // 打击火花（带重力下落）
+  for (let i = sparks.length - 1; i >= 0; i--) { sparks[i].vy += 0.25;
     const sp = sparks[i];
     sp.x += sp.vx; sp.y += sp.vy; sp.life--;
     if (sp.life <= 0) { sparks.splice(i, 1); continue; }
@@ -1008,6 +1205,11 @@ document.getElementById('modeHumanBtn').addEventListener('click', () => {
   document.getElementById('modeHumanBtn').classList.add('active');
   document.getElementById('modeAiBtn').classList.remove('active');
   initMatch();
+});
+document.getElementById('sfxBtn').addEventListener('click', (e) => {
+  sfxEnabled = !sfxEnabled;
+  e.target.classList.toggle('active', sfxEnabled);
+  e.target.textContent = sfxEnabled ? '🔊 音效: 开' : '🔇 音效: 关';
 });
 document.getElementById('restartBtn').addEventListener('click', initMatch);
 
