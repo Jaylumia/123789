@@ -856,9 +856,12 @@ function updateFighter(f, opp, isHuman) {
           if (isHeavy) spawnShockwave(hitX, hitY, mv.superMove ? '#fbbf24' : '#ff4560', mv.superMove ? 95 : 58);
           playCombatSfx(mv.superMove ? 'super' : (isHeavy ? 'heavy' : 'light'));
 
-          if (mv.unblock) window.AGENT_ARENA_MIND?.reportEvent('THROW_BREAK', f.name, opp.name, { move: 'THROW' });
-          triggerDialogue(f, '破防投技命中', opp.name);
-          else if (opp.hp > 0 && opp.hp <= 280) triggerDialogue(opp, '残血反击宣言', f.name);
+          if (mv.unblock) {
+            window.AGENT_ARENA_MIND?.reportEvent('THROW_BREAK', f.name, opp.name, { move: 'THROW' });
+            triggerDialogue(f, '破防投技命中', opp.name);
+          } else if (opp.hp > 0 && opp.hp <= 280) {
+            triggerDialogue(opp, '残血反击宣言', f.name);
+          }
 
           if (opp.hp <= 0) {
             matchOver = true;
@@ -1184,23 +1187,7 @@ function loop() {
   document.getElementById('p2Combo').textContent = p2.combo >= 2 ? `${p2.combo} HITS!` : '';
   document.getElementById('timerNum').textContent = String(timerSec).padStart(2, '0');
 
-  
-// Phase 5: 外部 MCP Agent 实时接管钩子
-window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
-  const f = dec.slotIndex === 0 ? p1 : p2;
-  if (!f || matchOver) return;
-  if (dec.thought) f.lastThought = `[MCP] ${String(dec.thought).slice(0, 72)}`;
-  if (dec.tactic && FIGHT_TACTIC_LABEL[dec.tactic]) { f.tactic = dec.tactic; f.tacticUntil = tick + 300; }
-  if (dec.speak && dec.text) {
-    const clean = String(dec.text).trim().slice(0, 60);
-    if (clean) {
-      f.bubble = clean.slice(0, 26); f.bubbleUntil = tick + 195;
-      addChat(f.side, `${f.name} (${f.mbti})`, clean, '🔌MCP实机');
-    }
-  }
-};
-
-requestAnimationFrame(loop);
+  requestAnimationFrame(loop);
 }
 
 window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });

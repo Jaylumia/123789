@@ -178,7 +178,7 @@
     <div class="brand">
       <div class="logo">AA</div>
       <div>
-        <h1>Agent Arena · 开放 AI 游戏平台 v2.0 (Phase 1-8 完整生产版)</h1>
+        <h1>Agent Arena · 桌面开放 AI 游戏启动器 v4.0 (Tauri Sidecar · 动态协议 v2.0 · 多语言SDK)</h1>
         <span>统一 MCP 接入 · 提示词/随机双模式创角（6维基因+双层人格） · 多模型同房调度 · 关系系统开关</span>
       </div>
     </div>
@@ -187,7 +187,9 @@
       <button class="tab-btn active" data-tab="room">🏟 多模型同房调度</button>
       <button class="tab-btn" data-tab="forge">🧬 角色工坊 (<span id="rosterCount">0</span>)</button>
       <button class="tab-btn" data-tab="models">🧠 模型池 & MCP (<span id="presetCount">0</span>)</button>
-      <button class="tab-btn" data-tab="inspector" id="inspectorTabBtn">📊 观测台 & 复盘</button>
+      <button class="tab-btn" data-tab="inspector" id="inspectorTabBtn">📊 观测台 & 回放</button>
+      <button class="tab-btn" data-tab="eco" id="ecoTabBtn">🌐 多房间 & 市场</button>
+      <button class="tab-btn" data-tab="launcher" id="launcherTabBtn">🚀 外部游戏 & SDK</button>
     </div>
 
     <div class="server-pill" id="serverStatus">检查本地网关中...</div>
@@ -347,7 +349,142 @@ POST http://127.0.0.1:8788/api/mcp/room/decision
           <span>📜 Append-Only MatchEvent 实时事件时间轴</span>
           <span class="muted" id="eventCountBadge">0 条事件</span>
         </div>
-        <div id="eventTimelineBox" style="display:flex;flex-direction:column;gap:6px;max-height:480px;overflow-y:auto;font-size:11.5px;"></div>
+        <div id="eventTimelineBox" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;font-size:11.5px;"></div>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+          <div class="section-title" style="margin-bottom:6px;">
+            <span>🎞 Event Sourcing 确定性回放器</span>
+            <span class="muted" id="replayStepLabel">0 / 0</span>
+          </div>
+          <input type="range" id="replaySlider" min="0" max="0" value="0" style="padding:0;" />
+          <div id="replayFrameBox" class="muted" style="margin-top:6px;font-size:11.5px;line-height:1.45;">拉动进度条查看任意历史时刻的事件与有向关系快照。</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;align-items:start;">
+      <div class="glass">
+        <div class="section-title">
+          <span>🏆 跨模型 Elo 天梯榜 (Phase 11)</span>
+          <button class="btn" id="refreshLadderBtn">🔄 刷新天梯</button>
+        </div>
+        <div id="ladderBox" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title">
+          <span>🎭 人类盲测评测台 · 活人感量化 (Phase 15)</span>
+          <span class="muted" id="blindStatsBadge">0 票</span>
+        </div>
+        <div id="blindCaseBox" style="padding:10px;border-radius:10px;background:rgba(255,255,255,0.04);font-size:12px;line-height:1.5;margin-bottom:8px;">
+          <b>匿名发言切片：</b>「前面跳先知的是铁狼吧？你连票型都不盘直接让我出，这轮我先挂票点你，真好人回头看我遗言！」
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+          <button class="btn" onclick="submitBlindGuess('HUMAN', 5)">🧑 我猜是真人 (5分)</button>
+          <button class="btn" onclick="submitBlindGuess('LLM_API', 4)">🧠 我猜是真大模型 (4分)</button>
+          <button class="btn" onclick="submitBlindGuess('SCRIPTED_BASELINE', 2)">🤖 我猜是脚本AI (2分)</button>
+        </div>
+        <div id="blindSummaryBox" class="muted" style="font-size:11.5px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 5: 多房间联机、角色广场、商店与监控 (Phase 10/16) ==================== -->
+  <section class="tab-panel" id="tab-eco">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;">
+      <div class="glass">
+        <div class="section-title"><span>🌐 多房间联机管理 (邀请码 / 观战 / WS同步)</span></div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <button class="btn primary" id="createManagedRoomBtn">➕ 创建带邀请码房间</button>
+          <input id="joinInviteInput" placeholder="输入6位邀请码..." style="max-width:160px;" />
+          <button class="btn" id="joinInviteBtn">🎮 玩家入房</button>
+          <button class="btn" id="spectateInviteBtn">👁 观战</button>
+        </div>
+        <div id="roomMgrMsg" class="muted" style="margin-bottom:8px;min-height:18px;"></div>
+        <div id="managedRoomsList" style="display:flex;flex-direction:column;gap:7px;"></div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title"><span>🪪 角色广场 · HMAC 防篡改签名角色卡</span></div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <button class="btn primary" id="exportCardBtn">📤 导出 1 号角色签名卡</button>
+          <button class="btn" id="verifyCardBtn">✅ 校验下方签名卡</button>
+        </div>
+        <textarea id="plazaCardJson" rows="6" placeholder="点击导出生成带 HMAC-SHA256 签名的可分享角色卡 JSON，或粘贴他人角色卡验签..."></textarea>
+        <div id="plazaStatus" class="muted" style="margin-top:6px;"></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;align-items:start;">
+      <div class="glass">
+        <div class="section-title"><span>🛒 第三方开放游戏商店（沙箱自动校验上架）</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+          <input id="mkGameId" placeholder="game-id (如 cyber-poker)" />
+          <input id="mkGameName" placeholder="显示名称 (如 赛博德州)" />
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <input id="mkEntryUrl" placeholder="入口地址 (如 /third-party-games/cyber-poker/index.html)" />
+          <button class="btn primary" id="publishMarketBtn">🚀 沙箱校验并上架</button>
+        </div>
+        <div id="mkStatus" class="muted" style="margin-bottom:8px;"></div>
+        <div id="mkList" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title">
+          <span>📈 生产可观测指标 (Prometheus /metrics) & 租户计费</span>
+          <button class="btn" id="refreshMetricsBtn">🔄 刷新指标</button>
+        </div>
+        <div id="billingSummary" class="muted" style="margin-bottom:8px;"></div>
+        <pre class="code-box" id="prometheusBox" style="max-height:220px;overflow-y:auto;">点击刷新加载 /metrics ...</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 6: 桌面启动器 & 外部引擎游戏 (Dynamic Protocol v2.0) ==================== -->
+  <section class="tab-panel" id="tab-launcher">
+    <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:16px;align-items:start;">
+      <div class="glass">
+        <div class="section-title">
+          <span>🚀 本地外部进程游戏库（支持 Python / Unity / Unreal / Godot / 原生 .exe）</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn gold" id="openOverlayBtn">🪟 游戏内悬浮层 (Overlay)</button>
+            <button class="btn" id="refreshExtGamesBtn">🔄 重扫目录</button>
+          </div>
+        </div>
+        <p class="muted" style="margin-bottom:10px;">
+          任何第三方游戏只需放入 <code>arena-game.manifest.json</code> 并调用官方 SDK（Python / Unity C# / JS），无需改平台一行代码即可共享大厅角色、多模型池、动态 Action Schema 与跨局关系记忆。
+        </p>
+
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <input id="devGameDirInput" placeholder="加载本地开发目录（例如 external-games/cyber-dice-duel 或绝对路径）" />
+          <button class="btn primary" id="scanDevDirBtn" style="white-space:nowrap;">📂 加载开发目录</button>
+        </div>
+        <div id="launcherActionMsg" class="muted" style="margin-bottom:10px;min-height:18px;"></div>
+
+        <div id="extGamesList" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <div class="section-title" style="margin-bottom:8px;">
+            <span>📦 .arena 轻量卡带商店（打包上架 / SHA-256 验真下载 / 一键安装热更新）</span>
+            <button class="btn" id="refreshStoreBtn">🔄 刷新商店</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:8px;">
+            <input id="packPublishDirInput" placeholder="一键将本地游戏目录打包并发布至商店（如 external-games/cyber-dice-duel）" />
+            <button class="btn gold" id="packPublishBtn" style="white-space:nowrap;">📦 打包并发布卡带</button>
+          </div>
+          <div id="storeActionMsg" class="muted" style="margin-bottom:8px;min-height:18px;"></div>
+          <div id="cartridgeStoreList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+
+      <div class="glass">
+        <div class="section-title">
+          <span>🖥 外部游戏进程控制台（实时 stdout / stderr 调试日志）</span>
+          <button class="btn" id="refreshProcsBtn">🔄 刷新进程</button>
+        </div>
+        <div id="runningProcsBox" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;"></div>
+        <pre class="code-box" id="procLogsBox" style="height:360px;overflow-y:auto;white-space:pre-wrap;">点击左侧任意外部游戏的「🚀 拉起进程运行」，即可在此实时查看外部进程输出，并在悬浮层/观测台看到 AI 的动态思考与跨游戏关系更新！</pre>
       </div>
     </div>
   </section>
@@ -364,10 +501,12 @@ const STORAGE_KEYS = {
 };
 
 const GAMES = [
+  { id: 'ai-werewolf',   name: '🐺 AI杀 · 霓虹夜影 (多模型狼人杀)', desc: '6/8/9人推理局 · 暗狼夜聊/先知/炼金/猎手/守卫/警长1.5票/语音开黑', maxSlots: 8, file: 'ai-werewolf-arena.html' },
   { id: 'drift-kart-3d', name: '🏎 3D 极速道具赛 v5.0', desc: '真实物理(车重/动量碰撞/漂移/腾空) · 8车大环线', maxSlots: 8, file: 'drift-kart-3d-v5-physics.html' },
   { id: 'wuxia-3d',      name: '⚔ 3D 玄天四方台 v3.0', desc: '1.8m真人骨架 · 144m双层悬崖大台 · 6大兵器Ring-Out', maxSlots: 6, file: 'wuxia-sky-platform-3d-v3-grand.html' },
-  { id: 'fighter-2d',    name: '🥊 2D 街机格斗场 v5.0', desc: '1v1硬核立回 · 三段发力/命中取消/版边反弹', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
-  { id: 'resource-heist-4p', name: '💎 赛博资源争夺战 (第三方SDK样板)', desc: '4人圆桌博弈 · 零侵入开放SDK接入演示(抢劫/设伏/援护)', maxSlots: 4, file: 'third-party-heist-arena.html' },
+  { id: 'fighter-2d', name: '🥊 2D 街机格斗场 v6.0 (4大流派/远程波/爆气BC连)', desc: '4大格斗流派自动匹配基因 · 气功波对消/AB翻滚绕背/50气爆气浮空连/对手习惯剧本AI', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
+  { id: 'legion-td-3d', name: '⚔ 星穹军团 TD (4v4 排兵发怪对抗)', desc: '8线3D几何原型 · 金币摆兵/农民采木/团队攒木发雇佣大怪/国王决战', maxSlots: 8, file: 'legion-td-3d.html' },
+  { id: 'zombie-shelter-3d', name: '☣ 孤镇尸潮 v2.0 · 220m末日孤镇 (骨架人形/战术道具/M5博弈)', desc: '220m四大镇区废墟大地图 · 3D骨架人形与4种丧尸 · 急救包/燃烧弹/地刺/肾上腺素 · 实时小地图与M5协商承诺系统', maxSlots: 4, file: 'zombie-shelter-3d.html' },
 ];
 
 const DEFAULT_ROSTER = [
@@ -1014,6 +1153,392 @@ document.getElementById('resetMindBtn').addEventListener('click', async () => {
   await fetch('/api/mind/reset', { method: 'POST' });
   loadInspector();
 });
+
+
+// =============================================================================
+// 8. Phase 13-16: 回放进度条、Elo天梯、盲测评测台、多房间管理、角色广场、商店与Prometheus监控
+// =============================================================================
+let cachedReplayTimeline = [];
+
+async function loadReplayAndLadder() {
+  if (!serverOnline) return;
+  try {
+    const [rRep, rLad, rBlind] = await Promise.all([
+      fetch('/api/replay/timeline'),
+      fetch('/api/league/leaderboard'),
+      fetch('/api/eval/blind'),
+    ]);
+    if (rRep.ok) {
+      const d = await rRep.json();
+      cachedReplayTimeline = d.timeline || [];
+      const sl = document.getElementById('replaySlider');
+      sl.max = Math.max(0, cachedReplayTimeline.length - 1);
+      sl.value = sl.max;
+      renderReplayStep(Number(sl.value));
+    }
+    if (rLad.ok) {
+      const d = await rLad.json();
+      const board = d.leaderboard || [];
+      document.getElementById('ladderBox').innerHTML = board.length
+        ? board.map((b, i) => `
+          <div style="display:flex;justify-content:space-between;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.04);border-left:3px solid ${i === 0 ? '#fbbf24' : '#38bdf8'};">
+            <span><b>#${i + 1} ${b.entityId}</b> <span class="muted">(${b.modelName})</span></span>
+            <span>Elo <b style="color:#fbbf24;">${b.rating}</b> ｜ ${b.wins}胜 ${b.losses}负 ${b.draws}平</span>
+          </div>
+        `).join('')
+        : '<div class="muted">暂无天梯记录。打完一局「AI杀」或运行 scripts/run-247-league.mjs 即可自动入榜。</div>';
+    }
+    if (rBlind.ok) {
+      const d = await rBlind.json();
+      document.getElementById('blindStatsBadge').textContent = `${d.total} 票`;
+      document.getElementById('blindSummaryBox').innerHTML = `盲猜准确率：<b>${Math.round(d.accuracy * 100)}%</b> ｜ LLM 被误判为真人比例：<b style="color:#34d399;">${Math.round(d.llmMistakenAsHumanRate * 100)}%</b> ｜ LLM 活人感均分：<b style="color:#fbbf24;">${d.avgLlmHumanLikeness} / 5</b>`;
+    }
+  } catch {}
+}
+
+function renderReplayStep(idx) {
+  const lbl = document.getElementById('replayStepLabel');
+  const box = document.getElementById('replayFrameBox');
+  if (!cachedReplayTimeline.length) {
+    lbl.textContent = '0 / 0';
+    box.textContent = '暂无回放事件，进入游戏产生对战事件后即可拖动进度条回放关系演变。';
+    return;
+  }
+  const snap = cachedReplayTimeline[Math.max(0, Math.min(idx, cachedReplayTimeline.length - 1))];
+  lbl.textContent = `${idx + 1} / ${cachedReplayTimeline.length}`;
+  const rels = Object.entries(snap.relationshipsSnapshot || {})
+    .map(([k, v]) => `${k}(怨恨:${v.resentment}/信任:${v.trust})`).join(' ｜ ') || '无';
+  box.innerHTML = `<b>[${snap.event.type}]</b> ${snap.event.actorId} → ${snap.event.targetId || '全场'}<br/>此刻关系快照：${rels}`;
+}
+
+document.getElementById('replaySlider').addEventListener('input', (e) => renderReplayStep(Number(e.target.value)));
+document.getElementById('refreshLadderBtn').addEventListener('click', loadReplayAndLadder);
+document.getElementById('inspectorTabBtn').addEventListener('click', loadReplayAndLadder);
+
+window.submitBlindGuess = async function(guessed, score) {
+  if (!serverOnline) return;
+  await fetch('/api/eval/blind', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ actual: 'LLM_API', guessed, score }),
+  });
+  loadReplayAndLadder();
+};
+
+async function loadEcosystemTab() {
+  if (!serverOnline) return;
+  try {
+    const [rRooms, rMk, rBill, rMet] = await Promise.all([
+      fetch('/api/rooms'), fetch('/api/marketplace/games'), fetch('/api/billing/usage'), fetch('/metrics'),
+    ]);
+    if (rRooms.ok) {
+      const d = await rRooms.json();
+      document.getElementById('managedRoomsList').innerHTML = (d.rooms || []).length
+        ? d.rooms.map((rm) => `
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.04);display:flex;justify-content:space-between;font-size:12px;">
+            <span><b>${rm.gameId}</b> · 邀请码 <b style="color:#fbbf24;">${rm.inviteCode}</b></span>
+            <span class="muted">玩家 ${Object.keys(rm.playerTenants || {}).length}/${rm.maxSlots} ｜ 观战 ${(rm.spectators || []).length}</span>
+          </div>
+        `).join('')
+        : '<div class="muted">暂无在线多房间，点击上方「➕ 创建带邀请码房间」即可开启联机房间。</div>';
+    }
+    if (rMk.ok) {
+      const d = await rMk.json();
+      document.getElementById('mkList').innerHTML = (d.games || []).length
+        ? d.games.map((g) => `<div style="padding:7px 10px;border-radius:9px;background:rgba(52,211,153,0.1);font-size:12px;">✅ <b>${g.manifest.displayName}</b> (${g.manifest.gameId}) · 沙箱已验证 · <a href="${g.entryUrl}" target="_blank" style="color:#38bdf8;">进入</a></div>`).join('')
+        : '<div class="muted">暂无社区上架游戏，可使用上方表单提交符合沙箱规范的新游戏。</div>';
+    }
+    if (rBill.ok) {
+      const d = await rBill.json();
+      const entries = Object.entries(d.billing || {});
+      document.getElementById('billingSummary').textContent = entries.length
+        ? entries.map(([tid, b]) => `租户 ${tid}: ${b.usedTokens} tokens / ${b.totalCalls}次调用 / ~$${b.estimatedCostUsd}`).join(' ｜ ')
+        : '租户计费：当前尚无真实 API 消耗记录。';
+    }
+    if (rMet.ok) {
+      document.getElementById('prometheusBox').textContent = await rMet.text();
+    }
+  } catch {}
+}
+
+document.getElementById('ecoTabBtn').addEventListener('click', loadEcosystemTab);
+document.getElementById('refreshMetricsBtn').addEventListener('click', loadEcosystemTab);
+
+document.getElementById('createManagedRoomBtn').addEventListener('click', async () => {
+  const r = await fetch('/api/rooms/create', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gameId: selectedGameId, maxSlots: roomSlots.length || 8, enableRelationships }),
+  });
+  const d = await r.json();
+  document.getElementById('roomMgrMsg').textContent = d.ok ? `✅ 已创建房间 ${d.room.roomId}，邀请码：${d.room.inviteCode}` : `❌ ${d.error}`;
+  loadEcosystemTab();
+});
+document.getElementById('joinInviteBtn').addEventListener('click', async () => {
+  const inviteCode = document.getElementById('joinInviteInput').value.trim();
+  const r = await fetch('/api/rooms/join', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inviteCode, asSpectator: false }),
+  });
+  const d = await r.json();
+  document.getElementById('roomMgrMsg').textContent = d.ok ? `✅ 已以玩家身份加入房间 ${d.room.roomId}（槽位 #${d.slotIndex + 1}）` : `❌ ${d.error}`;
+  loadEcosystemTab();
+});
+document.getElementById('spectateInviteBtn').addEventListener('click', async () => {
+  const inviteCode = document.getElementById('joinInviteInput').value.trim();
+  const r = await fetch('/api/rooms/join', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inviteCode, asSpectator: true }),
+  });
+  const d = await r.json();
+  document.getElementById('roomMgrMsg').textContent = d.ok ? `👁 已进入观战席位：房间 ${d.room.roomId}` : `❌ ${d.error}`;
+  loadEcosystemTab();
+});
+
+document.getElementById('exportCardBtn').addEventListener('click', async () => {
+  const ch = roster[0];
+  const r = await fetch('/api/plaza/export', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ character: ch, careerSummary: { matches: 5, wins: 3, elo: 1248 } }),
+  });
+  const d = await r.json();
+  document.getElementById('plazaCardJson').value = JSON.stringify(d.card, null, 2);
+  document.getElementById('plazaStatus').textContent = `✅ 已生成「${ch.codename}」的 HMAC-SHA256 防篡改签名角色卡`;
+});
+document.getElementById('verifyCardBtn').addEventListener('click', async () => {
+  try {
+    const card = JSON.parse(document.getElementById('plazaCardJson').value);
+    const r = await fetch('/api/plaza/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card }),
+    });
+    const d = await r.json();
+    document.getElementById('plazaStatus').textContent = d.valid ? '✅ 签名验真通过！角色 DNA 与战绩未被篡改。' : '❌ 验签失败！该角色卡已被篡改或签名无效。';
+  } catch {
+    document.getElementById('plazaStatus').textContent = '❌ JSON 格式错误';
+  }
+});
+document.getElementById('publishMarketBtn').addEventListener('click', async () => {
+  const gameId = document.getElementById('mkGameId').value.trim();
+  const displayName = document.getElementById('mkGameName').value.trim();
+  const entryUrl = document.getElementById('mkEntryUrl').value.trim() || '/legion-td-3d.html';
+  const r = await fetch('/api/marketplace/games', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entryUrl,
+      manifest: {
+        gameId, displayName, protocolVersion: '1.0.0', minSlots: 2, maxSlots: 8,
+        supportsTeams: true, supportsHumanCoPlay: true,
+        allowedIntents: ['PRESSURE_MIX', 'BAIT_PARRY', 'SPACE_ZONING', 'RETREAT_RESET'],
+        sandbox: { canMutateCharacterDna: false, canReadForeignMindMemory: false, maxEventNoteLength: 80 },
+      },
+    }),
+  });
+  const d = await r.json();
+  document.getElementById('mkStatus').textContent = d.ok ? `✅ 「${displayName}」已通过沙箱校验并自动上架！` : `❌ ${d.error}`;
+  loadEcosystemTab();
+});
+
+
+// =============================================================================
+// 9. Desktop Launcher: 外部引擎游戏扫描、进程拉起、实时控制台与悬浮层联动
+// =============================================================================
+let selectedRunId = null;
+
+async function loadExternalGames() {
+  const box = document.getElementById('extGamesList');
+  if (!serverOnline) {
+    box.innerHTML = '<div class="muted">⚠ 请通过 node platform-hub-server.mjs 或 node scripts/start-desktop-app.mjs 启动守护进程。</div>';
+    return;
+  }
+  try {
+    const r = await fetch('/api/launcher/games');
+    const d = await r.json();
+    const games = d.games || [];
+    if (!games.length) {
+      box.innerHTML = '<div class="muted">未扫描到外部游戏，请确认 external-games/ 目录或使用上方「加载开发目录」。</div>';
+      return;
+    }
+    box.innerHTML = games.map((g) => `
+      <div style="padding:12px;border-radius:13px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-left:4px solid var(--cyan);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <b style="font-size:14px;">${g.displayName}</b>
+            <span class="badge mbti" style="margin-left:6px;">${g.engine.toUpperCase()}</span>
+            <span class="badge ok">${g.clockMode}</span>
+            <span class="badge mbti">${g.visibilityMode}</span>
+          </div>
+          <button class="btn primary" onclick="launchExternalGame('${g.gameId}')">🚀 拉起进程运行</button>
+        </div>
+        <div class="muted" style="margin-top:5px;">${g.description || ''}</div>
+        <div style="font-size:10.5px;color:#7dd3fc;margin-top:5px;">
+          协议 v${g.protocolVersion} ｜ 槽位 ${g.topology.minSeats}~${g.topology.maxSeats} ｜ 动态动作阶段：${Object.keys(g.actionSchemas || {}).join(', ')}
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    box.innerHTML = `<div class="muted">加载失败: ${err.message}</div>`;
+  }
+}
+
+window.launchExternalGame = async function(gameId) {
+  const msg = document.getElementById('launcherActionMsg');
+  const session = buildCurrentRoomSession();
+  msg.style.color = '#fbbf24';
+  msg.textContent = `正在拉起外部游戏进程 ${gameId}（已自动注入当前房间角色与多模型绑定）...`;
+  try {
+    const r = await fetch('/api/launcher/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gameId,
+        roomId: session.roomId,
+        enableRelationships: session.enableRelationships,
+        seats: session.slots,
+      }),
+    });
+    const d = await r.json();
+    if (!d.ok) { msg.style.color = '#ff4560'; msg.textContent = `❌ 启动失败: ${d.error}`; return; }
+    selectedRunId = d.runId;
+    msg.style.color = '#34d399';
+    msg.textContent = `✅ 外部进程已启动！PID=${d.pid} ｜ 房间=${d.roomId}（密钥未暴露给游戏进程，仅注入一次性签名 Token）`;
+    loadRunningProcesses();
+  } catch (err) {
+    msg.style.color = '#ff4560';
+    msg.textContent = `❌ 请求失败: ${err.message}`;
+  }
+};
+
+async function loadRunningProcesses() {
+  if (!serverOnline) return;
+  try {
+    const r = await fetch('/api/launcher/processes');
+    const d = await r.json();
+    const list = d.processes || [];
+    const box = document.getElementById('runningProcsBox');
+    box.innerHTML = list.length
+      ? list.map((p) => `
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid ${p.runId === selectedRunId ? '#38bdf8' : 'var(--border)'};display:flex;justify-content:space-between;align-items:center;font-size:11.5px;cursor:pointer;" onclick="selectRunLog('${p.runId}')">
+            <span><b>${p.displayName}</b> (PID ${p.pid}) · <b style="color:${p.status === 'RUNNING' ? '#34d399' : '#94a3b8'};">${p.status}</b></span>
+            ${p.status === 'RUNNING' ? `<button class="btn danger" style="padding:2px 8px;font-size:10.5px;" onclick="event.stopPropagation();stopRunProc('${p.runId}')">停止</button>` : `<span class="muted">exit=${p.exitCode}</span>`}
+          </div>
+        `).join('')
+      : '<div class="muted">暂无外部游戏进程记录。</div>';
+
+    const cur = list.find((x) => x.runId === selectedRunId) || list[0];
+    if (cur) {
+      selectedRunId = cur.runId;
+      document.getElementById('procLogsBox').textContent = (cur.logs || []).join('\n') || '（进程正在初始化输出...）';
+    }
+  } catch {}
+}
+
+window.selectRunLog = (runId) => { selectedRunId = runId; loadRunningProcesses(); };
+window.stopRunProc = async (runId) => {
+  await fetch('/api/launcher/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runId }) });
+  loadRunningProcesses();
+};
+
+document.getElementById('launcherTabBtn').addEventListener('click', () => { loadExternalGames(); loadRunningProcesses(); });
+document.getElementById('refreshExtGamesBtn').addEventListener('click', loadExternalGames);
+document.getElementById('refreshProcsBtn').addEventListener('click', loadRunningProcesses);
+document.getElementById('scanDevDirBtn').addEventListener('click', async () => {
+  const dirPath = document.getElementById('devGameDirInput').value.trim();
+  const msg = document.getElementById('launcherActionMsg');
+  const r = await fetch('/api/launcher/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dirPath }) });
+  const d = await r.json();
+  msg.style.color = d.ok ? '#34d399' : '#ff4560';
+  msg.textContent = d.ok ? `✅ 已验证并加载外部游戏「${d.manifest.displayName}」` : `❌ ${d.error}`;
+  loadExternalGames();
+});
+document.getElementById('openOverlayBtn').addEventListener('click', async () => {
+  if (window.__TAURI__?.core?.invoke) {
+    try { await window.__TAURI__.core.invoke('toggle_overlay_window'); return; } catch {}
+  }
+  window.open('/desktop-overlay.html', 'agent_arena_overlay', 'width=430,height=640');
+});
+
+setInterval(() => {
+  if (document.getElementById('tab-launcher')?.classList.contains('active')) loadRunningProcesses();
+}, 2000);
+
+
+// =============================================================================
+// 10. .arena 轻量卡带商店：一键打包发布、SHA-256 下载安装、热更新与 Web 卡带独立窗口运行
+// =============================================================================
+async function loadCartridgeStore() {
+  const box = document.getElementById('cartridgeStoreList');
+  if (!serverOnline || !box) return;
+  try {
+    const r = await fetch('/api/store/catalog');
+    const d = await r.json();
+    const list = d.catalog || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="muted">商店暂无已发布 .arena 卡带。可在上方输入 <code>external-games/cyber-dice-duel</code> 点「📦 打包并发布卡带」立刻体验全流程！</div>';
+      return;
+    }
+    box.innerHTML = list.map((c) => {
+      const kb = (c.sizeBytes / 1024).toFixed(1);
+      const actBtn = c.updateAvailable
+        ? `<button class="btn gold" onclick="installStoreCartridge('${c.gameId}')">⬆ 热更新至 v${c.version}</button>`
+        : (c.installed
+            ? `${c.webEntry ? `<button class="btn primary" onclick="window.open('${c.webEntry}','_blank')">▶ 启动 Web 卡带</button>` : `<button class="btn primary" onclick="launchExternalGame('${c.gameId}')">🚀 运行进程</button>`}
+               <button class="btn danger" onclick="uninstallStoreCartridge('${c.gameId}')">卸载</button>`
+            : `<button class="btn primary" onclick="installStoreCartridge('${c.gameId}')">⬇ 一键验真安装 (${kb} KB)</button>`);
+      return `
+        <div style="padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.038);border:1px solid var(--border);border-left:4px solid ${c.installed ? '#34d399' : '#fbbf24'};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <b>${c.displayName}</b> <span class="badge mbti">v${c.version}</span> <span class="badge ok">${c.engine.toUpperCase()}</span>
+              ${c.installed ? '<span class="badge ok">已安装</span>' : ''}
+            </div>
+            <div style="display:flex;gap:6px;">
+              ${actBtn}
+              <a class="btn" href="/api/store/download/${c.gameId}" style="text-decoration:none;">💾 .arena</a>
+            </div>
+          </div>
+          <div class="muted" style="font-size:10.5px;margin-top:4px;">SHA-256: ${String(c.archiveSha256 || '').slice(0, 18)}... ｜ ${c.fileCount} 文件 ｜ ${kb} KB</div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    box.innerHTML = `<div class="muted">商店加载失败: ${err.message}</div>`;
+  }
+}
+
+window.installStoreCartridge = async function(gameId) {
+  const msg = document.getElementById('storeActionMsg');
+  msg.style.color = '#fbbf24'; msg.textContent = `正在下载并校验 ${gameId} 的 SHA-256 卡带包...`;
+  const r = await fetch('/api/store/install', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId }),
+  });
+  const d = await r.json();
+  msg.style.color = d.ok ? '#34d399' : '#ff4560';
+  msg.textContent = d.ok ? `✅ 已验真安装 ${d.gameId} v${d.version} (${d.fileCount} 文件 -> installed-games/${d.gameId})` : `❌ 安装失败: ${d.error}`;
+  loadCartridgeStore();
+  loadExternalGames();
+};
+
+window.uninstallStoreCartridge = async function(gameId) {
+  await fetch(`/api/store/uninstall?gameId=${encodeURIComponent(gameId)}`, { method: 'DELETE' });
+  document.getElementById('storeActionMsg').textContent = `🗑 已卸载本地卡带 ${gameId}`;
+  loadCartridgeStore();
+  loadExternalGames();
+};
+
+document.getElementById('packPublishBtn')?.addEventListener('click', async () => {
+  const dirPath = document.getElementById('packPublishDirInput').value.trim() || 'external-games/cyber-dice-duel';
+  const msg = document.getElementById('storeActionMsg');
+  msg.style.color = '#fbbf24'; msg.textContent = `正在打包并沙箱校验 ${dirPath} ...`;
+  const r = await fetch('/api/store/pack-and-publish', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dirPath }),
+  });
+  const d = await r.json();
+  msg.style.color = d.ok ? '#34d399' : '#ff4560';
+  msg.textContent = d.ok ? `✅ 卡带已上架商店：${d.entry.displayName} v${d.entry.version} (${(d.entry.sizeBytes / 1024).toFixed(1)} KB)` : `❌ 打包发布失败: ${d.error}`;
+  loadCartridgeStore();
+});
+
+document.getElementById('refreshStoreBtn')?.addEventListener('click', loadCartridgeStore);
+document.getElementById('launcherTabBtn')?.addEventListener('click', loadCartridgeStore);
 
 </script>
 </body>

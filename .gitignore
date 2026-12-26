@@ -1,5 +1,6 @@
 node_modules/
 dist/
+!desktop-launcher/dist/
 .vscode/
 *.log
 
@@ -11,5 +12,13 @@ dist/
 .env.*.local
 !.env.example
 
-# Runtime mind store
+# Runtime mind store & local artifacts
 .agent-arena-mind-store.json
+.agent-arena-desktop-profile/
+.agent-arena.sqlite*
+.agent-arena-league.json
+.agent-arena-cross-game-eval.json
+.agent-arena-behavior-lab.json
+*.arena-pkg.json
+dist-cartridges/
+target/

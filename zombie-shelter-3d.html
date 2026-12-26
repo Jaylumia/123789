@@ -1,0 +1,2413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 孤镇尸潮 v2.0 (220m废墟孤镇 · 3D骨架人形 · 战术道具 · M5自主社会博弈)</title>
+<style>
+  :root {
+    --bg: #050811;
+    --panel: rgba(9, 14, 26, 0.80);
+    --panel-strong: rgba(11, 17, 32, 0.92);
+    --border: rgba(255, 255, 255, 0.12);
+    --border-hi: rgba(56, 189, 248, 0.42);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --cyan: #38bdf8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #ff4560;
+    --violet: #a78bfa;
+    --orange: #fb923c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: var(--bg); color: var(--text); overflow: hidden; height: 100vh; width: 100vw;
+    user-select: none;
+  }
+  #webglWrap { position: fixed; inset: 0; z-index: 1; }
+  #labelLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+
+  /* 3D 浮空标签与气泡 */
+  .sv-tag {
+    position: absolute; transform: translate(-50%, -100%);
+    text-align: center; pointer-events: none; white-space: nowrap;
+  }
+  .sv-name {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(6, 10, 20, 0.84); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.22);
+    font-size: 10.5px; font-weight: 800; color: #fff;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+  }
+  .sv-hpbar { width: 46px; height: 4px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; margin: 3px auto 0; }
+  .sv-hpfill { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); }
+  .sv-bubble {
+    margin-bottom: 5px; padding: 5px 10px; border-radius: 11px; max-width: 235px;
+    white-space: normal; line-height: 1.32;
+    background: rgba(11, 18, 34, 0.94); backdrop-filter: blur(12px);
+    border: 1.5px solid var(--gold);
+    font-size: 11px; font-weight: 700; color: #fff; box-shadow: 0 8px 22px rgba(0,0,0,0.6);
+  }
+  .zone-tag {
+    position: absolute; transform: translate(-50%, -50%);
+    padding: 3px 9px; border-radius: 999px;
+    background: rgba(7, 11, 22, 0.72); border: 1px solid rgba(255,255,255,0.16);
+    font-size: 10.5px; font-weight: 800; color: #cbd5e1; letter-spacing: 0.3px;
+    pointer-events: none; white-space: nowrap;
+  }
+  .float-toast {
+    position: absolute; transform: translate(-50%, -100%);
+    font-size: 11.5px; font-weight: 900; text-shadow: 0 2px 8px rgba(0,0,0,0.9);
+    pointer-events: none; white-space: nowrap;
+  }
+
+  /* 顶部极简玻璃顶栏 */
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 12;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+    padding: 7px 14px;
+    background: linear-gradient(180deg, rgba(6, 10, 20, 0.92), rgba(6, 10, 20, 0.76));
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 10px;
+    background: linear-gradient(135deg, #10b981, #f59e0b, #ef4444);
+    display: grid; place-items: center; font-weight: 900; font-size: 14px;
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+  }
+  .brand h1 { font-size: 13.5px; letter-spacing: 0.2px; }
+  .brand span { font-size: 10px; color: var(--muted); display: block; }
+  .controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.16s ease;
+  }
+  .btn:hover { background: rgba(255,255,255,0.16); transform: translateY(-1px); }
+  .btn.active { background: rgba(56, 189, 248, 0.22); border-color: var(--cyan); color: #7dd3fc; box-shadow: 0 0 12px rgba(56,189,248,0.22); }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.gold { background: linear-gradient(135deg, #d97706, #ea580c); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.22); border-color: var(--green); color: #6ee7b7; }
+
+  /* 顶部居中灵动岛状态条 */
+  .status-pill {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(8, 13, 25, 0.84); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 999px;
+    padding: 6px 18px; font-size: 11.2px; font-weight: 700;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45); pointer-events: none;
+  }
+  .hp-mini-track { width: 104px; height: 8px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; margin: 0 5px; }
+  .hp-mini-fill { height: 100%; background: linear-gradient(90deg, #10b981, #38bdf8); transition: width 0.15s; }
+  .sep { color: rgba(255,255,255,0.2); }
+
+  /* 玻璃卡片基础样式 */
+  .card {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 15px; padding: 10px 11px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.42); pointer-events: auto;
+  }
+
+  /* 左侧栏：资源/城墙 + 可折叠 M5.0 决策面板 */
+  .hud-left {
+    position: fixed; top: 96px; left: 12px; bottom: 204px; width: 308px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none; overflow-y: auto;
+  }
+  .hud-left::-webkit-scrollbar { width: 4px; }
+  .hud-left::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+
+  .res-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 6px; text-align: center; }
+  .res-pill { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.06); border-radius: 9px; padding: 5px 4px; font-size: 10px; color: var(--muted); }
+  .res-pill b { display: block; font-size: 13.5px; margin-top: 1px; }
+  .walls-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 7px; font-size: 10px; }
+  .wall-pill { padding: 4px 5px; border-radius: 7px; background: rgba(255,255,255,0.04); text-align: center; border: 1px solid rgba(255,255,255,0.06); }
+  .wall-pill span { display: block; font-size: 9px; color: var(--muted); }
+
+  .obs-kv { display: grid; grid-template-columns: 64px 1fr; gap: 3px 6px; font-size: 10.2px; margin-top: 5px; line-height: 1.38; }
+  .obs-k { color: var(--muted); }
+  .obs-v { color: #f1f5f9; font-weight: 600; }
+  .obs-subhead { font-size: 10px; color: var(--cyan); font-weight: 800; margin-top: 7px; border-top: 1px solid rgba(255,255,255,0.09); padding-top: 5px; }
+  .obs-list { font-size: 10px; color: #cbd5e1; margin-top: 3px; display: flex; flex-direction: column; gap: 2px; }
+  .tel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 9.8px; color: #cbd5e1; margin-top: 4px; }
+
+  /* 左下角：实时 2D 孤镇战术雷达小地图 */
+  .minimap-wrap {
+    position: fixed; left: 12px; bottom: 12px; z-index: 9;
+    background: var(--panel-strong); backdrop-filter: blur(18px);
+    border: 1px solid var(--border-hi); border-radius: 16px; padding: 8px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.55); pointer-events: auto;
+  }
+  .minimap-head { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 800; color: var(--cyan); margin-bottom: 5px; padding: 0 2px; }
+  canvas#minimapCanvas { width: 170px; height: 170px; display: block; border-radius: 10px; background: #060b16; border: 1px solid rgba(255,255,255,0.1); }
+
+  /* 底部居中：Apple/Cyberpunk 悬浮战术快捷栏 (建家 + 4大实战道具 + 一键制作) */
+  .dock-bar {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; align-items: stretch; gap: 8px;
+    background: rgba(8, 13, 26, 0.88); backdrop-filter: blur(22px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 18px; padding: 8px 10px;
+    box-shadow: 0 16px 42px rgba(0,0,0,0.62); pointer-events: auto;
+  }
+  .dock-group { display: flex; gap: 5px; align-items: stretch; }
+  .dock-div { width: 1px; background: rgba(255,255,255,0.14); margin: 2px 2px; }
+  .slot-btn {
+    position: relative; min-width: 68px; padding: 6px 7px 5px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05);
+    color: #fff; text-align: center; cursor: pointer; transition: all 0.14s;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  .slot-btn:hover { background: rgba(56,189,248,0.18); border-color: var(--cyan); transform: translateY(-2px); }
+  .slot-btn.coop { border-color: rgba(52,211,153,0.38); }
+  .slot-btn.selfish { border-color: rgba(255,69,96,0.4); }
+  .slot-btn.item { border-color: rgba(251,191,36,0.35); min-width: 72px; }
+  .slot-btn.empty { opacity: 0.48; }
+  .slot-key {
+    position: absolute; top: 3px; left: 5px; font-size: 9px; font-weight: 900;
+    color: var(--gold); background: rgba(0,0,0,0.55); padding: 0 4px; border-radius: 4px;
+  }
+  .slot-cnt {
+    position: absolute; top: 3px; right: 5px; font-size: 10px; font-weight: 900;
+    color: #34d399; background: rgba(0,0,0,0.65); padding: 0 5px; border-radius: 99px;
+  }
+  .slot-ico { font-size: 16px; line-height: 1; margin-top: 2px; }
+  .slot-lbl { font-size: 10px; font-weight: 800; }
+  .slot-sub { font-size: 8.8px; color: var(--muted); }
+  .craft-mini {
+    margin-top: 2px; padding: 1px 6px; border-radius: 99px; border: 1px solid rgba(56,189,248,0.4);
+    background: rgba(56,189,248,0.14); color: #bae6fd; font-size: 8.8px; font-weight: 700; cursor: pointer;
+  }
+  .craft-mini:hover { background: rgba(56,189,248,0.35); }
+
+  /* 右侧栏：4名幸存者 + 协商语音频道 */
+  .hud-right {
+    position: fixed; top: 96px; right: 12px; bottom: 12px; width: 356px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .sv-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .sv-row {
+    padding: 6px 8px; border-radius: 10px; background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.06); border-left: 3px solid var(--cyan);
+    font-size: 10.5px; cursor: pointer; transition: all 0.14s;
+  }
+  .sv-row:hover { background: rgba(255,255,255,0.08); }
+  .sv-row.focused { background: rgba(56, 189, 248, 0.16); border-color: rgba(56,189,248,0.4); }
+  .sv-row.downed { background: rgba(255, 69, 96, 0.22); border-left-color: #ff4560 !important; }
+  .sv-thought { font-size: 9.6px; color: #c4b5fd; margin-top: 2px; line-height: 1.28; }
+  .sv-items-mini { font-size: 9.5px; color: #94a3b8; margin-top: 2px; }
+
+  .chat-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .chat-box { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-right: 3px; }
+  .chat-box::-webkit-scrollbar { width: 4px; }
+  .chat-box::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+  .chat-msg {
+    padding: 6px 8px; border-radius: 10px; font-size: 10.8px; line-height: 1.38;
+    background: rgba(255,255,255,0.048); border-left: 3px solid var(--cyan);
+  }
+  .chat-msg.hot  { border-left-color: var(--red); background: rgba(255,69,96,0.12); }
+  .chat-msg.coop { border-left-color: var(--green); background: rgba(52,211,153,0.10); }
+  .chat-msg.sys  { border-left-color: var(--gold); background: rgba(251,191,36,0.09); }
+  .chat-head { font-size: 9.4px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 1px; }
+  .lang-badge {
+    display: inline-block; font-size: 8.8px; padding: 0 4px; border-radius: 4px;
+    background: rgba(167,139,250,0.24); color: #e9d5ff; margin-right: 4px; font-weight: 700;
+  }
+  .quick-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .chip {
+    font-size: 9.5px; padding: 3px 7px; border-radius: 999px; border: 1px solid rgba(56,189,248,0.35);
+    background: rgba(56,189,248,0.10); color: #bae6fd; cursor: pointer; transition: all 0.12s;
+  }
+  .chip:hover { background: rgba(56,189,248,0.28); }
+  .chat-input-row { display: flex; gap: 5px; margin-top: 5px; }
+  .chat-input-row input {
+    flex: 1; background: rgba(5, 8, 16, 0.9); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 999px; padding: 6px 11px; font-size: 11px; outline: none;
+  }
+  .chat-input-row input:focus { border-color: var(--cyan); }
+
+  /* 弹窗 */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(10px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 480px; background: #0d1424; border: 1px solid var(--border); border-radius: 18px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.7); }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea {
+    width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 12px; outline: none;
+  }
+</style>
+</head>
+<body>
+<div id="webglWrap"></div>
+<div id="labelLayer"></div>
+
+<header>
+  <div class="brand">
+    <div class="logo">☣</div>
+    <div>
+      <h1>Agent Arena · 孤镇尸潮 v2.0 (220m末日孤镇 · 骨架人形 · 战术道具 · M5社会博弈)</h1>
+      <span>WASD 探索四大镇区 · 滚轮缩放视角 · Q急救包 / E燃烧弹 / F地刺路障 / G肾上腺素 · 1~4 建家救人</span>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="btn active" id="humanBtn">🎮 人类手操 1号</button>
+    <button class="btn active" id="obsBtn">👁 决策面板: 开</button>
+    <button class="btn" id="fairBtn">🔓 开发者透视</button>
+    <button class="btn active" id="camBtn">🎥 跟随角色视角</button>
+    <button class="btn" id="voiceBtn">🔇 语音: 关</button>
+    <button class="btn gold" id="skipPhaseBtn">🌙 提前入夜</button>
+    <button class="btn" id="briefBtn">📝 赛前目标</button>
+    <button class="btn" id="llmBtn">🧠 LLM: 关</button>
+    <button class="btn primary" id="restartBtn">↺ 重新求生</button>
+  </div>
+</header>
+
+<div class="status-pill">
+  <span id="phaseBadge" style="color:var(--gold);">☀ 第 1 / 5 天 · 白天搜刮协商 (34s)</span>
+  <span class="sep">|</span>
+  <span>⚡ 庇护所核心 <span class="hp-mini-track"><span class="hp-mini-fill" id="coreFill" style="width:100%"></span></span> <span id="coreHpTxt" style="color:var(--green);">1800/1800</span></span>
+  <span class="sep">|</span>
+  <span id="zombieCountTxt" style="color:var(--red);">尸潮: 0</span>
+  <span class="sep">|</span>
+  <span id="airdropStatusTxt" style="color:var(--gold);">📦 空投: 就绪</span>
+</div>
+
+<!-- 左侧：当前角色物资/四墙状态 + M5.0 决策观察面板 -->
+<div class="hud-left">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
+      <b id="focusTitle" style="color:var(--cyan);">1号 · 玩家(你)</b>
+      <span id="focusZoneBadge" style="font-size:9.8px;color:var(--gold);font-weight:800;">📍 中央庇护所</span>
+    </div>
+    <div class="res-grid">
+      <div class="res-pill">🪵 木材<b id="resWood" style="color:#fbbf24;">45</b></div>
+      <div class="res-pill">⚙ 废铁<b id="resScrap" style="color:#38bdf8;">35</b></div>
+      <div class="res-pill">🔫 枪 / 🤝贡献<b id="resGun" style="color:#34d399;">Lv1 / 0</b></div>
+    </div>
+    <div class="walls-grid" id="wallsGrid"></div>
+  </div>
+
+  <div class="card" id="observerCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11.2px;color:var(--cyan);">👁 Agent 决策观察面板 (M5.0)</strong>
+      <span id="obsSourceTag" style="font-size:9.5px;color:var(--green);font-weight:800;">LOCAL</span>
+    </div>
+    <div id="obsBody"></div>
+    <div class="obs-subhead">📊 M5 全局决策遥测</div>
+    <div class="tel-grid" id="obsTelemetry"></div>
+  </div>
+</div>
+
+<!-- 左下角：实时 2D 孤镇战术小地图 -->
+<div class="minimap-wrap">
+  <div class="minimap-head">
+    <span>🗺 孤镇战术雷达 (220m)</span>
+    <span id="minimapCoords" style="color:var(--muted);font-weight:600;">0, 0</span>
+  </div>
+  <canvas id="minimapCanvas" width="170" height="170"></canvas>
+</div>
+
+<!-- 底部居中：极简赛博悬浮操作栏（建家 + 4大实战道具 + 快捷制作） -->
+<div class="dock-bar">
+  <div class="dock-group">
+    <button class="slot-btn coop" onclick="humanAction('REPAIR_WALL')">
+      <span class="slot-key">1</span><span class="slot-ico">🧱</span>
+      <span class="slot-lbl">修最破墙</span><span class="slot-sub">25木 · +360</span>
+    </button>
+    <button class="slot-btn coop" onclick="humanAction('BUILD_TURRET')">
+      <span class="slot-key">2</span><span class="slot-ico">🗼</span>
+      <span class="slot-lbl">建机枪塔</span><span class="slot-sub">25木25铁</span>
+    </button>
+    <button class="slot-btn selfish" onclick="humanAction('UPGRADE_GUN')">
+      <span class="slot-key">3</span><span class="slot-ico">🔫</span>
+      <span class="slot-lbl">升自己枪</span><span class="slot-sub">30铁 · Lv+1</span>
+    </button>
+    <button class="slot-btn coop" onclick="humanAction('RESCUE_NEAR')">
+      <span class="slot-key">4</span><span class="slot-ico">🚑</span>
+      <span class="slot-lbl">拉起队友</span><span class="slot-sub">靠近倒地者</span>
+    </button>
+  </div>
+  <div class="dock-div"></div>
+  <div class="dock-group" id="itemDock">
+    <div class="slot-btn item" id="slot_medkit" onclick="useItem('medkit')">
+      <span class="slot-key">Q</span><span class="slot-cnt" id="cnt_medkit">1</span>
+      <span class="slot-ico">🩹</span><span class="slot-lbl">急救包</span>
+      <span class="craft-mini" onclick="event.stopPropagation(); craftItem('medkit')">+造 15木15铁</span>
+    </div>
+    <div class="slot-btn item" id="slot_molotov" onclick="useItem('molotov')">
+      <span class="slot-key">E</span><span class="slot-cnt" id="cnt_molotov">1</span>
+      <span class="slot-ico">🔥</span><span class="slot-lbl">燃烧弹</span>
+      <span class="craft-mini" onclick="event.stopPropagation(); craftItem('molotov')">+造 20铁</span>
+    </div>
+    <div class="slot-btn item" id="slot_trap" onclick="useItem('trap')">
+      <span class="slot-key">F</span><span class="slot-cnt" id="cnt_trap">1</span>
+      <span class="slot-ico">🛡</span><span class="slot-lbl">地刺路障</span>
+      <span class="craft-mini" onclick="event.stopPropagation(); craftItem('trap')">+造 20木10铁</span>
+    </div>
+    <div class="slot-btn item" id="slot_stim" onclick="useItem('stim')">
+      <span class="slot-key">G</span><span class="slot-cnt" id="cnt_stim">1</span>
+      <span class="slot-ico">⚡</span><span class="slot-lbl">肾上腺素</span>
+      <span class="craft-mini" onclick="event.stopPropagation(); craftItem('stim')">+造 15木20铁</span>
+    </div>
+  </div>
+</div>
+
+<!-- 右侧：4名幸存者 + 真实协商语音频道 -->
+<div class="hud-right">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11.2px;">👥 4名幸存者（点击切观察与跟拍）</strong>
+      <span id="llmTelemetry" style="font-size:9.6px;color:#94a3b8;">LLM: 关</span>
+    </div>
+    <div class="sv-list" id="svList"></div>
+  </div>
+
+  <div class="card chat-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11.2px;">🎙 孤镇协商频道（5类语言 · 承诺追踪）</strong>
+      <span id="chatCount" style="font-size:9.6px;color:var(--gold);font-weight:700;">0 条</span>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+    <div class="quick-chips">
+      <button class="chip" onclick="sendHumanMessage('REQUEST', '我们先别急着升枪，谁去把最破的围墙修一下？', 'REPAIR_WALL')">🧱 请求修墙</button>
+      <button class="chip" onclick="sendHumanMessage('REQUEST', '谁去拿黄金空投？拿完记得回来分物资建炮塔！', 'SHARE_AIRDROP')">📦 协商分空投</button>
+      <button class="chip" onclick="sendHumanMessage('REQUEST', '外面有人倒地了！谁带急救包出去拉他一把？', 'RESCUE_ALLY')">🚑 呼叫救援</button>
+      <button class="chip" onclick="sendHumanMessage('SOCIAL', '昨天答应修墙/分空投结果私吞升枪的是谁？', 'CONFRONT')">💢 质问违约</button>
+    </div>
+    <div class="chat-input-row">
+      <input id="humanChatInput" placeholder="直接对 AI 队友说话/分配四大镇区搜刮任务（Enter发送）..." />
+      <button class="btn primary" id="sendChatBtn">发送</button>
+    </div>
+  </div>
+</div>
+
+<!-- 赛前提示词弹窗 -->
+<div class="modal-bg" id="briefModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">📝 孤镇尸潮 v2.0 · 赛前生存目标</h3>
+    <div class="field">
+      <textarea id="briefInput" rows="4">你和另外3名幸存者被困在220米废墟孤镇的中央庇护所，四周分布着北伐木场、南加油站、东废铁厂和西战地医院。必须扛过 5 个尸潮之夜！你有独立的认知状态、对队友的主观判断和可追踪承诺：你可以搜索四大镇区的木材、废铁和急救包/燃烧弹/地刺/肾上腺素道具，可以接受、拒绝或反提议分工，也可以暗中违约抢空投升神枪；队友倒地时结合历史信任自主决定救不救！</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" id="closeBriefBtn">取消</button>
+      <button class="btn primary" id="saveBriefBtn">保存并重开</button>
+    </div>
+  </div>
+</div>
+
+<!-- LLM 弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">🧠 接入真实大模型（M5 统一认知规划 + 协商语言）</h3>
+    <div class="field"><label>Base URL</label><input id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key</label><input id="llmKey" type="password" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+if (typeof THREE === 'undefined') {
+  document.body.innerHTML = '<div style="padding:40px;color:#fff;">Three.js CDN 加载失败，请检查网络。</div>';
+  throw new Error('THREE_MISSING');
+}
+
+// =============================================================================
+// 1. 220m 废墟孤镇 3D 世界构建（公路网、中央堡垒、四大镇区建筑、植被、路灯、废弃车辆）
+// =============================================================================
+const MAP_LIMIT = 96;
+const SHELTER_HALF = 16;
+
+const wrap = document.getElementById('webglWrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x162235);
+scene.fog = new THREE.FogExp2(0x162235, 0.0052);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 520);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+wrap.appendChild(renderer.domElement);
+
+const hemiLight = new THREE.HemisphereLight(0xa5d8ff, 0x1a2234, 1.05); scene.add(hemiLight);
+const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.35); dirLight.position.set(55, 95, 45); scene.add(dirLight);
+const baseLight = new THREE.PointLight(0x38bdf8, 2.8, 56); baseLight.position.set(0, 11, 0); scene.add(baseLight);
+const campfireLight = new THREE.PointLight(0xfb923c, 1.8, 26); campfireLight.position.set(7.5, 2.2, 2); scene.add(campfireLight);
+
+const obstacles = []; // { x, z, r } 用于温和防穿模推开
+const nightLampMats = []; // 入夜自动点亮的路灯灯泡材质
+const flickeringFlames = []; // 燃烧桶 & 篝火火焰
+
+// 1.1 废土大地 + 十字柏油主干道 + 黄色虚线
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(300, 300),
+  new THREE.MeshStandardMaterial({ color: 0x161d29, roughness: 0.96 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+// 地表草泥块状斑纹（增加视觉层次感）
+const patchMatA = new THREE.MeshStandardMaterial({ color: 0x1b2628, roughness: 0.95 });
+const patchMatB = new THREE.MeshStandardMaterial({ color: 0x1e2028, roughness: 0.95 });
+[[-55,-55,44],[-55,55,46],[55,-55,48],[55,55,42],[0,-62,36],[0,62,38],[62,0,38],[-62,0,36]].forEach(([px, pz, rad], idx) => {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 14), idx % 2 === 0 ? patchMatA : patchMatB);
+  m.rotation.x = -Math.PI / 2; m.position.set(px, 0.02, pz);
+  scene.add(m);
+});
+
+// 十字柏油公路
+const roadMat = new THREE.MeshStandardMaterial({ color: 0x222938, roughness: 0.88 });
+const curbMat = new THREE.MeshStandardMaterial({ color: 0x3b4559, roughness: 0.85 });
+const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(14, 230), roadMat);
+roadNS.rotation.x = -Math.PI / 2; roadNS.position.y = 0.05; scene.add(roadNS);
+const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(230, 14), roadMat);
+roadEW.rotation.x = -Math.PI / 2; roadEW.position.y = 0.055; scene.add(roadEW);
+
+// 公路黄色虚线
+const dashMat = new THREE.MeshBasicMaterial({ color: 0xca8a04 });
+for (let d = -104; d <= 104; d += 10) {
+  if (Math.abs(d) < 20) continue;
+  const dn = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 4.5), dashMat);
+  dn.rotation.x = -Math.PI / 2; dn.position.set(0, 0.07, d); scene.add(dn);
+  const de = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.45), dashMat);
+  de.rotation.x = -Math.PI / 2; de.position.set(d, 0.07, 0); scene.add(de);
+}
+
+// 1.2 中央庇护所堡垒（32m × 32m 广场 + 核心发电机 + 篝火 + 工作台 + 4角箭楼 + 4面状态围墙 + 4座自动机枪塔）
+const shelterFloor = new THREE.Mesh(
+  new THREE.PlaneGeometry(SHELTER_HALF * 2 + 1, SHELTER_HALF * 2 + 1),
+  new THREE.MeshStandardMaterial({ color: 0x1e2b42, roughness: 0.82 })
+);
+shelterFloor.rotation.x = -Math.PI / 2; shelterFloor.position.y = 0.09; scene.add(shelterFloor);
+
+const innerGrid = new THREE.GridHelper(SHELTER_HALF * 2, 8, 0x38bdf8, 0x243652);
+innerGrid.position.y = 0.11; scene.add(innerGrid);
+
+// 核心弧光发电机
+const coreGroup = new THREE.Group();
+const coreBase = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 1.4, 12), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 }));
+coreBase.position.y = 0.7;
+const corePillar = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.5, 4.6, 12), new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.75 }));
+corePillar.position.y = 3.2;
+const coreRingA = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.18, 8, 24), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+coreRingA.rotation.x = Math.PI / 2; coreRingA.position.y = 3.0;
+const coreRingB = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.14, 8, 20), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+coreRingB.rotation.x = Math.PI / 3; coreRingB.position.y = 4.2;
+coreGroup.add(coreBase, corePillar, coreRingA, coreRingB);
+scene.add(coreGroup);
+obstacles.push({ x: 0, z: 0, r: 3.6 });
+
+// 庇护所庭院工作台 & 营地篝火
+const wbGroup = new THREE.Group();
+const wbDesk = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.2, 1.8), new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }));
+wbDesk.position.y = 0.6;
+const wbTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.2, 2.0), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.6 }));
+wbTop.position.y = 1.25;
+const wbLamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+wbLamp.position.set(1.1, 1.6, 0);
+wbGroup.add(wbDesk, wbTop, wbLamp);
+wbGroup.position.set(-7.5, 0, -1.5); scene.add(wbGroup);
+obstacles.push({ x: -7.5, z: -1.5, r: 1.9 });
+
+function createFireBarrel(x, z) {
+  const g = new THREE.Group();
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 1.4, 10), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 }));
+  barrel.position.y = 0.7;
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.3, 6), new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+  flame.position.y = 1.85;
+  g.add(barrel, flame); g.position.set(x, 0, z); scene.add(g);
+  flickeringFlames.push(flame);
+}
+createFireBarrel(7.5, 2.0);
+createFireBarrel(-18.5, -18.5);
+createFireBarrel(18.5, -18.5);
+createFireBarrel(-18.5, 18.5);
+createFireBarrel(18.5, 18.5);
+
+// 4角重装混凝土箭楼基座
+[[-SHELTER_HALF, -SHELTER_HALF], [SHELTER_HALF, -SHELTER_HALF], [-SHELTER_HALF, SHELTER_HALF], [SHELTER_HALF, SHELTER_HALF]].forEach(([bx, bz]) => {
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.6, 3.4), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 }));
+  tower.position.set(bx, 2.3, bz); scene.add(tower);
+  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.4, 3.8), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+  topTrim.position.set(bx, 4.7, bz); scene.add(topTrim);
+});
+
+// 4面可破/可修围墙（带实时血量光条）
+const WALL_DEFS = [
+  { id: 'NORTH', name: '北墙', x: 0, z: -SHELTER_HALF, w: 29, d: 1.8 },
+  { id: 'SOUTH', name: '南墙', x: 0, z:  SHELTER_HALF, w: 29, d: 1.8 },
+  { id: 'WEST',  name: '西墙', x: -SHELTER_HALF, z: 0, w: 1.8, d: 29 },
+  { id: 'EAST',  name: '东墙', x:  SHELTER_HALF, z: 0, w: 1.8, d: 29 },
+];
+const walls = WALL_DEFS.map((w) => {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72 });
+  const mainWall = new THREE.Mesh(new THREE.BoxGeometry(w.w, 3.3, w.d), mat);
+  mainWall.position.y = 1.65;
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(w.w > w.d ? w.w : 2.1, 0.28, w.d > w.w ? w.d : 2.1), trimMat);
+  trim.position.y = 3.42;
+  g.add(mainWall, trim);
+  g.position.set(w.x, 0, w.z);
+  scene.add(g);
+  return { ...w, hp: 560, maxHp: 720, group: g, mat, trimMat };
+});
+
+// 4座公共自动双管机枪塔
+const turrets = [
+  { x: -11.5, z: -11.5 }, { x: 11.5, z: -11.5 },
+  { x: -11.5, z:  11.5 }, { x: 11.5, z:  11.5 },
+].map((pt) => {
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+  pad.position.set(pt.x, 0.25, pt.z); scene.add(pad);
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.0, 2.0, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.65 }));
+  base.position.y = 1.2;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 1.3), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7 }));
+  head.position.y = 2.35;
+  const bL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.2, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+  bL.rotation.x = Math.PI / 2; bL.position.set(-0.28, 2.35, 1.3);
+  const bR = bL.clone(); bR.position.x = 0.28;
+  g.add(base, head, bL, bR); g.position.set(pt.x, 0.3, pt.z); g.visible = false; scene.add(g);
+  return { ...pt, built: false, cd: 0, mesh: g };
+});
+
+// 1.3 城镇场景建筑与道具辅助构造器
+function addPineTree(x, z, scale = 1.0) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.42 * scale, 2.2 * scale, 6), new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 }));
+  trunk.position.y = 1.1 * scale;
+  const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.1 * scale, 3.6 * scale, 7), new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.85 }));
+  c1.position.y = 3.2 * scale;
+  const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.55 * scale, 3.0 * scale, 7), new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 }));
+  c2.position.y = 5.1 * scale;
+  g.add(trunk, c1, c2); g.position.set(x, 0, z); scene.add(g);
+}
+
+function addHouse(x, z, w, h, d, bodyCol, roofCol, rotY = 0) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.85 }));
+  body.position.y = h / 2;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.52, 4), new THREE.MeshStandardMaterial({ color: roofCol, roughness: 0.8 }));
+  roof.position.y = h + h * 0.26; roof.rotation.y = Math.PI / 4;
+  // 窗户贴片
+  const winMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.55, h * 0.22, d + 0.14), winMat);
+  win.position.y = h * 0.62;
+  g.add(body, roof, win);
+  g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+  obstacles.push({ x, z, r: Math.max(w, d) * 0.55 });
+}
+
+function addContainer(x, z, colHex, rotY = 0, yOff = 0) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(7.6, 3.1, 3.0), new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.65, metalness: 0.35 }));
+  mesh.position.set(x, 1.55 + yOff, z); mesh.rotation.y = rotY; scene.add(mesh);
+  if (yOff === 0) obstacles.push({ x, z, r: 3.4 });
+}
+
+function addWreckedCar(x, z, colHex, rotY = 0) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.9, 4.6), new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.6, metalness: 0.3 }));
+  body.position.y = 0.65;
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.75, 2.3), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 }));
+  cab.position.set(0, 1.4, -0.2);
+  g.add(body, cab); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+  obstacles.push({ x, z, r: 2.3 });
+}
+
+function addStreetLamp(x, z) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 7.2, 6), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+  pole.position.y = 3.6;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+  arm.position.set(x > 0 ? -0.7 : 0.7, 7.1, 0);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), bulbMat);
+  bulb.position.set(x > 0 ? -1.4 : 1.4, 6.95, 0);
+  g.add(pole, arm, bulb); g.position.set(x, 0, z); scene.add(g);
+  nightLampMats.push(bulbMat);
+}
+
+// 1.4 填充四大特色镇区 + 郊区民房 + 松林 + 路灯 + 外围铁丝网桩
+// [北区] 迷雾伐木场 (z ≈ -58)
+addHouse(-22, -62, 11, 5.2, 8, 0x5c3a21, 0x3b2313, 0.1);
+const millCanopy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.5, 9), new THREE.MeshStandardMaterial({ color: 0x713f12 }));
+millCanopy.position.set(16, 4.8, -58); scene.add(millCanopy);
+[[10,-54],[22,-54],[10,-62],[22,-62]].forEach(([px, pz]) => {
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 4.8, 6), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
+  p.position.set(px, 2.4, pz); scene.add(p);
+});
+createFireBarrel(9, -51);
+
+// [南区] 废弃加油站与便利店 (z ≈ +58)
+const gasCanopy = new THREE.Mesh(new THREE.BoxGeometry(16, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+gasCanopy.position.set(-16, 5.2, 58); scene.add(gasCanopy);
+const gasNeon = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.25, 10.2), new THREE.MeshBasicMaterial({ color: 0xff4560 }));
+gasNeon.position.set(-16, 5.55, 58); scene.add(gasNeon);
+[[-22,54],[-10,54],[-22,62],[-10,62]].forEach(([px, pz]) => {
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 5.2, 6), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+  p.position.set(px, 2.6, pz); scene.add(p);
+});
+addHouse(19, 62, 13, 5.0, 9, 0x3b485e, 0x1e293b, -0.08);
+addWreckedCar(-15, 57, 0xb91c1c, 0.3);
+addWreckedCar(6, 42, 0xca8a04, 1.4);
+
+// [东区] 工业集装箱废铁厂 (x ≈ +58)
+addContainer(62, -16, 0x0369a1, 0.15, 0);
+addContainer(62, -16, 0xb45309, 0.12, 3.15);
+addContainer(68, 12, 0x991b1b, 1.45, 0);
+addContainer(54, 20, 0x334155, -0.3, 0);
+addContainer(72, -4, 0x15803d, 0.05, 0);
+addWreckedCar(44, -12, 0x475569, 0.8);
+createFireBarrel(50, 9);
+
+// [西区] 战地医院与军方检查站 (x ≈ -58)
+function addMilitaryTent(x, z, rotY = 0) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.8, 5.8), new THREE.MeshStandardMaterial({ color: 0x3f4f3a, roughness: 0.9 }));
+  base.position.y = 1.4;
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 4.2, 2.4, 4), new THREE.MeshStandardMaterial({ color: 0x364432, roughness: 0.9 }));
+  roof.position.y = 3.9; roof.rotation.y = Math.PI / 4;
+  const cross1 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.15, 0.55), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+  cross1.position.y = 5.15;
+  const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.15, 2.0), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+  cross2.position.y = 5.15;
+  g.add(base, roof, cross1, cross2); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+  obstacles.push({ x, z, r: 4.5 });
+}
+addMilitaryTent(-62, -14, 0.1);
+addMilitaryTent(-62, 16, -0.1);
+addWreckedCar(-46, -8, 0x365314, 1.55);
+createFireBarrel(-48, 8);
+
+// 四个对角郊区荒废民房
+addHouse(-54, -56, 10, 5.5, 9, 0x334155, 0x1e293b, 0.35);
+addHouse(56, -54, 11, 6.0, 8, 0x475569, 0x334155, -0.4);
+addHouse(-58, 58, 10, 5.2, 10, 0x3f3f46, 0x27272a, 0.2);
+addHouse(58, 56, 12, 5.8, 9, 0x334155, 0x1e293b, -0.25);
+
+// 公路沿线 12 盏路灯
+[-34, -68, 34, 68].forEach((d) => {
+  addStreetLamp(8.5, d);
+  addStreetLamp(-8.5, d);
+  if (Math.abs(d) > 40) { addStreetLamp(d, 8.5); addStreetLamp(d, -8.5); }
+});
+
+// 外围松林与岩石点缀（避开道路和庇护所）
+const treeCoords = [
+  [-32,-34],[-40,-42],[-28,-74],[-46,-78],[-74,-44],[-82,-30],[-78,-72],[-64,-80],
+  [30,-36],[40,-48],[34,-76],[50,-78],[78,-42],[84,-26],[76,-72],[64,-82],
+  [-34,34],[-42,46],[-30,78],[-48,82],[-76,42],[-84,28],[-80,74],[-66,82],
+  [32,36],[44,44],[36,78],[52,82],[76,44],[86,28],[78,74],[66,82],
+  [-16,-84],[16,-84],[-16,84],[16,84],[-88,-16],[-88,16],[88,-16],[88,16],
+];
+treeCoords.forEach(([tx, tz], i) => addPineTree(tx, tz, 0.9 + (i % 3) * 0.25));
+
+// 边界铁丝网木桩
+const postMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+for (let p = -100; p <= 100; p += 16) {
+  [[p, -100], [p, 100], [-100, p], [100, p]].forEach(([px, pz]) => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.0, 5), postMat);
+    post.position.set(px, 1.5, pz); scene.add(post);
+  });
+}
+
+// 1.5 六大可搜刮资源堆（分布在四大镇区）
+const DISTRICTS = [
+  { name: '🌲 北 · 迷雾伐木场', x: 0, z: -58 },
+  { name: '⛽ 南 · 废弃加油站', x: 0, z: 58 },
+  { name: '🏗 东 · 工业废铁厂', x: 60, z: 0 },
+  { name: '🏥 西 · 战地医院', x: -60, z: 0 },
+];
+const districtTagEls = DISTRICTS.map((d) => {
+  const el = document.createElement('div');
+  el.className = 'zone-tag';
+  el.textContent = d.name;
+  document.getElementById('labelLayer').appendChild(el);
+  return { ...d, el };
+});
+
+const resourceNodes = [
+  { id: 'WOOD_N',  kind: 'WOOD',  name: '伐木场原木堆', x: -6,  z: -52, col: 0xd97706 },
+  { id: 'WOOD_NE', kind: 'WOOD',  name: '锯木棚板材堆', x: 16,  z: -56, col: 0xd97706 },
+  { id: 'SCRAP_S', kind: 'SCRAP', name: '加油站零件堆', x: 10,  z: 54,  col: 0x38bdf8 },
+  { id: 'SCRAP_E', kind: 'SCRAP', name: '废铁厂钢材堆', x: 52,  z: -6,  col: 0x38bdf8 },
+  { id: 'SCRAP_SE',kind: 'SCRAP', name: '集装箱军火废铁', x: 56, z: 12,  col: 0x38bdf8 },
+  { id: 'MIX_W',   kind: 'MIX',   name: '战地医院补给堆', x: -50, z: 4,  col: 0x34d399 },
+].map((nd) => {
+  const g = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const b = new THREE.Mesh(
+      nd.kind === 'WOOD' ? new THREE.CylinderGeometry(0.55, 0.55, 3.0, 8) : new THREE.BoxGeometry(1.5, 1.3, 1.5),
+      new THREE.MeshStandardMaterial({ color: nd.col, roughness: 0.45 })
+    );
+    b.position.set((i - 1.5) * 1.15, 0.75 + (i === 3 ? 1.0 : 0), (i % 2) * 0.9);
+    if (nd.kind === 'WOOD') b.rotation.z = Math.PI / 2;
+    g.add(b);
+  }
+  const beacon = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.7, 18), new THREE.MeshBasicMaterial({ color: nd.col, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }));
+  beacon.rotation.x = -Math.PI / 2; beacon.position.y = 0.14;
+  g.add(beacon);
+  g.position.set(nd.x, 0, nd.z); scene.add(g);
+  return { ...nd, amount: 180, mesh: g };
+});
+
+// 黄金空投箱
+const airdropGroup = new THREE.Group();
+const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 2.6), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.7 }));
+crateMesh.position.y = 1.3;
+const beamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.2, 55, 10), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.30 }));
+beamMesh.position.y = 27.5;
+airdropGroup.add(crateMesh, beamMesh); airdropGroup.visible = false; scene.add(airdropGroup);
+
+// =============================================================================
+// 2. 3D 骨架人形角色与丧尸构建器（含关节枢轴与程序化步态/射击/倒地动画）
+// =============================================================================
+function createSurvivorRig(colHex) {
+  const group = new THREE.Group();
+  const armorMat = new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.35, metalness: 0.3 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+  const limbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+
+  const hips = new THREE.Group();
+  hips.position.y = 1.12;
+  group.add(hips);
+
+  // 躯干 + 战术防弹衣 + 背包
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.02, 0.48), armorMat);
+  torso.position.y = 0.52;
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.52, 0.54), darkMat);
+  chestPlate.position.y = 0.62;
+  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.34), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 }));
+  backpack.position.set(0, 0.55, -0.38);
+  hips.add(torso, chestPlate, backpack);
+
+  // 头部 + 战术头盔 + 发光护目镜（标明朝向）
+  const headPivot = new THREE.Group();
+  headPivot.position.y = 1.12;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), skinMat);
+  head.position.y = 0.24;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.40, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), darkMat);
+  helmet.position.y = 0.28;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 0.22), new THREE.MeshBasicMaterial({ color: colHex }));
+  visor.position.set(0, 0.26, 0.30);
+  headPivot.add(head, helmet, visor);
+  hips.add(headPivot);
+
+  // 左臂骨架
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.56, 0.92, 0);
+  const lUpper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.24), armorMat); lUpper.position.y = -0.22;
+  const lFore = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.44, 0.21), limbMat); lFore.position.set(0, -0.60, 0.08);
+  leftArmPivot.add(lUpper, lFore);
+  hips.add(leftArmPivot);
+
+  // 右臂骨架 + 可升级 3D 枪械 + 枪口火光
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.56, 0.92, 0);
+  const rUpper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.24), armorMat); rUpper.position.y = -0.22;
+  const rFore = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.44, 0.21), limbMat); rFore.position.set(0, -0.54, 0.20); rFore.rotation.x = -0.65;
+
+  const gunGroup = new THREE.Group();
+  gunGroup.position.set(0, -0.58, 0.65);
+  const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.26, 1.35), new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.75 }));
+  const gunRail = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, 1.15), new THREE.MeshBasicMaterial({ color: colHex }));
+  gunRail.position.set(0, 0.14, 0.12);
+  const muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+  muzzleFlash.position.set(0, 0.04, 0.85); muzzleFlash.visible = false;
+  gunGroup.add(gunBody, gunRail, muzzleFlash);
+  rightArmPivot.add(rUpper, rFore, gunGroup);
+  hips.add(rightArmPivot);
+
+  // 左右腿骨架（大腿 + 小腿 + 战术靴）
+  function makeLeg(sideX) {
+    const piv = new THREE.Group();
+    piv.position.set(sideX, 0.04, 0);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.56, 0.30), limbMat); thigh.position.y = -0.28;
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.54, 0.26), darkMat); shin.position.y = -0.80;
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.18, 0.42), darkMat); boot.position.set(0, -1.04, 0.08);
+    piv.add(thigh, shin, boot);
+    return piv;
+  }
+  const leftLegPivot = makeLeg(-0.24);
+  const rightLegPivot = makeLeg(0.24);
+  hips.add(leftLegPivot, rightLegPivot);
+
+  // 脚底定位光环 + 肾上腺素加速光环 + 倒地红光柱
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.25, 18), new THREE.MeshBasicMaterial({ color: colHex, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12;
+  const stimRing = new THREE.Mesh(new THREE.RingGeometry(1.35, 1.70, 18), new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+  stimRing.rotation.x = -Math.PI / 2; stimRing.position.y = 0.14; stimRing.visible = false;
+  const sosBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.65, 22, 8), new THREE.MeshBasicMaterial({ color: 0xff4560, transparent: true, opacity: 0.55 }));
+  sosBeam.position.y = 11; sosBeam.visible = false;
+
+  group.add(ring, stimRing, sosBeam);
+  scene.add(group);
+  return { group, hips, torso, headPivot, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, gunGroup, muzzleFlash, stimRing, sosBeam };
+}
+
+function createZombieRig(kind) {
+  const group = new THREE.Group();
+  const isBoss = kind === 'BOSS', isBoom = kind === 'BOOMER', isRun = kind === 'RUNNER';
+  const sc = isBoss ? 2.25 : (isBoom ? 1.28 : (isRun ? 0.94 : 1.0));
+  const bodyCol = isBoss ? 0x6b21a8 : (isBoom ? 0xdc2626 : (isRun ? 0xea580c : 0x3f6212));
+  const eyeCol = isBoss ? 0xf0abfc : (isBoom ? 0xfef08a : 0xff4560);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.75, emissive: isBoss || isBoom ? bodyCol : 0x000000, emissiveIntensity: isBoss ? 0.35 : (isBoom ? 0.45 : 0) });
+  const boneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+
+  const hips = new THREE.Group();
+  hips.position.y = 1.05 * sc;
+  group.add(hips);
+
+  const torsoGeo = isBoom ? new THREE.SphereGeometry(0.65 * sc, 10, 10) : new THREE.BoxGeometry(0.84 * sc, 0.98 * sc, 0.46 * sc);
+  const torso = new THREE.Mesh(torsoGeo, bodyMat);
+  torso.position.y = 0.52 * sc;
+  hips.add(torso);
+
+  if (isBoss) {
+    // 尸王肩甲与紫色晶刺
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.45 * sc, 1.3 * sc, 5), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
+    spike.position.set(0, 1.1 * sc, -0.35 * sc); spike.rotation.x = -0.45;
+    hips.add(spike);
+  }
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.56 * sc, 0.56 * sc, 0.56 * sc), bodyMat);
+  head.position.set(0, 1.24 * sc, 0.1 * sc);
+  const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.42 * sc, 0.12 * sc, 0.12 * sc), new THREE.MeshBasicMaterial({ color: eyeCol }));
+  eyes.position.set(0, 1.28 * sc, 0.38 * sc);
+  hips.add(head, eyes);
+
+  const makeZArm = (sx) => {
+    const piv = new THREE.Group();
+    piv.position.set(sx * 0.56 * sc, 0.92 * sc, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22 * sc, 0.92 * sc, 0.22 * sc), bodyMat);
+    arm.position.set(0, -0.35 * sc, 0.30 * sc); arm.rotation.x = -1.15;
+    piv.add(arm); return piv;
+  };
+  const makeZLeg = (sx) => {
+    const piv = new THREE.Group();
+    piv.position.set(sx * 0.24 * sc, 0.04 * sc, 0);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.26 * sc, 1.02 * sc, 0.26 * sc), boneMat);
+    leg.position.y = -0.52 * sc; piv.add(leg); return piv;
+  };
+
+  const leftArm = makeZArm(-1), rightArm = makeZArm(1);
+  const leftLeg = makeZLeg(-1), rightLeg = makeZLeg(1);
+  hips.add(leftArm, rightArm, leftLeg, rightLeg);
+
+  scene.add(group);
+  return { group, hips, leftArm, rightArm, leftLeg, rightLeg, sc };
+}
+
+function animateSurvivorRig(s, moving, working) {
+  const rig = s.meshRig;
+  if (s.downed) {
+    rig.hips.rotation.x = Math.PI / 2;
+    rig.hips.position.y = 0.35;
+    rig.leftArmPivot.rotation.z = 0.6;
+    rig.rightArmPivot.rotation.z = -0.6;
+    rig.stimRing.visible = false;
+    rig.sosBeam.visible = true;
+    return;
+  }
+  rig.hips.rotation.x = 0;
+  rig.sosBeam.visible = false;
+  rig.stimRing.visible = s.stimTimer > 0;
+  if (s.stimTimer > 0) rig.stimRing.rotation.z += 0.08;
+
+  // 枪械随等级变大更具科技感
+  const gScale = 0.9 + (s.gunLv - 1) * 0.14;
+  rig.gunGroup.scale.set(gScale, gScale, gScale);
+
+  const freq = s.stimTimer > 0 ? 0.34 : 0.22;
+  if (moving) {
+    s.animPhase += freq;
+    const sw = Math.sin(s.animPhase);
+    rig.hips.position.y = 1.12 + Math.abs(sw) * 0.14;
+    rig.leftLegPivot.rotation.x = sw * 0.78;
+    rig.rightLegPivot.rotation.x = -sw * 0.78;
+    rig.leftArmPivot.rotation.x = -sw * 0.62;
+    rig.rightArmPivot.rotation.x = s.recoilTimer > 0 ? -1.15 - s.recoilTimer * 0.06 : -0.45 + sw * 0.22;
+  } else {
+    s.animPhase += 0.06;
+    rig.hips.position.y = 1.12 + Math.sin(s.animPhase) * 0.04;
+    rig.leftLegPivot.rotation.x *= 0.8;
+    rig.rightLegPivot.rotation.x *= 0.8;
+    rig.leftArmPivot.rotation.x = working ? Math.sin(tick * 0.35) * 0.7 - 0.5 : 0;
+    rig.rightArmPivot.rotation.x = s.recoilTimer > 0 ? -1.18 - s.recoilTimer * 0.07 : (working ? -Math.sin(tick * 0.35) * 0.6 - 0.5 : -0.55);
+  }
+  if (s.recoilTimer > 0) {
+    s.recoilTimer--;
+    rig.muzzleFlash.visible = s.recoilTimer >= 3;
+  } else {
+    rig.muzzleFlash.visible = false;
+  }
+}
+
+function animateZombieRig(z, phaseSeed) {
+  const r = z.rig;
+  const spd = z.kind === 'RUNNER' ? 0.32 : (z.kind === 'BOSS' ? 0.14 : 0.18);
+  const sw = Math.sin(tick * spd + phaseSeed);
+  r.hips.position.y = 1.05 * r.sc + Math.abs(sw) * 0.12 * r.sc;
+  r.hips.rotation.x = z.kind === 'RUNNER' ? 0.26 : 0.12;
+  r.leftLeg.rotation.x = sw * 0.65;
+  r.rightLeg.rotation.x = -sw * 0.65;
+  r.leftArm.rotation.x = sw * 0.25;
+  r.rightArm.rotation.x = -sw * 0.25;
+}
+
+// =============================================================================
+// 3. 战术道具系统（急救包 / 燃烧弹 / 地刺路障 / 肾上腺素 + 地面掉落 + 制作）
+// =============================================================================
+const ITEM_RECIPES = {
+  medkit:  { name: '🩹 急救包',   wood: 15, scrap: 15, col: 0x34d399 },
+  molotov: { name: '🔥 燃烧弹',   wood: 0,  scrap: 20, col: 0xfb923c },
+  trap:    { name: '🛡 地刺路障', wood: 20, scrap: 10, col: 0x94a3b8 },
+  stim:    { name: '⚡ 肾上腺素', wood: 15, scrap: 20, col: 0x38bdf8 },
+};
+
+let worldItems = [], traps = [], fireZones = [], thrownBombs = [], floatToasts = [];
+
+function spawnFloatToast(x, y, z, text, color = '#fff') {
+  const el = document.createElement('div');
+  el.className = 'float-toast';
+  el.style.color = color;
+  el.textContent = text;
+  document.getElementById('labelLayer').appendChild(el);
+  floatToasts.push({ x, y, z, el, life: 55 });
+}
+
+function spawnWorldItem(kind, x, z) {
+  const rec = ITEM_RECIPES[kind];
+  if (!rec) return;
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 1.15, 1.15),
+    new THREE.MeshStandardMaterial({ color: rec.col, emissive: rec.col, emissiveIntensity: 0.55 })
+  );
+  box.position.y = 1.0;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.35, 14), new THREE.MeshBasicMaterial({ color: rec.col, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.14;
+  g.add(box, ring); g.position.set(x, 0, z); scene.add(g);
+  worldItems.push({ kind, x, z, mesh: g, box });
+}
+
+function populateDistrictLoot() {
+  worldItems.forEach((it) => scene.remove(it.mesh));
+  worldItems = [];
+  spawnWorldItem('medkit', -54, -4);
+  spawnWorldItem('stim', -58, 12);
+  spawnWorldItem('molotov', -10, 56);
+  spawnWorldItem('molotov', 14, 60);
+  spawnWorldItem('trap', 4, -56);
+  spawnWorldItem('trap', 54, -14);
+}
+
+function deploySpikeTrap(s, tx, tz) {
+  if (traps.length >= 12) return false;
+  const g = new THREE.Group();
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.55, 1.1), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.7 }));
+  bar.position.y = 0.28; g.add(bar);
+  for (let k = -1.4; k <= 1.4; k += 0.7) {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.95, 5), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8 }));
+    sp.position.set(k, 0.85, 0); g.add(sp);
+  }
+  g.position.set(tx, 0, tz);
+  g.rotation.y = Math.atan2(tx, tz);
+  scene.add(g);
+  traps.push({ x: tx, z: tz, hp: 280, owner: s, mesh: g });
+  spawnFloatToast(tx, 2.5, tz, '🛡 部署地刺路障!', '#94a3b8');
+  return true;
+}
+
+function throwMolotov(s, tx, tz) {
+  const proj = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+  proj.position.set(s.x, 1.8, s.z); scene.add(proj);
+  thrownBombs.push({ owner: s, sx: s.x, sz: s.z, tx, tz, t: 0, dur: 24, mesh: proj });
+}
+
+function createFireZone(owner, x, z, radius = 7.5, life = 340) {
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(radius, 20), new THREE.MeshBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.42 }));
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.14; g.add(disc);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.1, 5), new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfb923c : 0xfde047 }));
+    fl.position.set(Math.cos(ang) * radius * 0.55, 1.0, Math.sin(ang) * radius * 0.55);
+    g.add(fl);
+  }
+  g.position.set(x, 0, z); scene.add(g);
+  fireZones.push({ owner, x, z, radius, life, mesh: g });
+  spawnFloatToast(x, 3.0, z, '🔥 燃烧火海!', '#fb923c');
+}
+
+function useSurvivorItem(s, kind) {
+  if (!s || !s.alive || s.downed || gameOver) return false;
+  if ((s.items[kind] || 0) <= 0) return false;
+
+  if (kind === 'medkit') {
+    const downedNear = survivors.find((x) => x.downed && Math.hypot(x.x - s.x, x.z - s.z) <= 13);
+    if (downedNear) {
+      s.items.medkit--;
+      doRescueDowned(s, downedNear, true);
+      return true;
+    }
+    if (s.hp >= s.maxHp) return false;
+    s.items.medkit--;
+    s.hp = Math.min(s.maxHp, s.hp + 165);
+    spawnFloatToast(s.x, 3.2, s.z, '🩹 +165 HP', '#34d399');
+    return true;
+  }
+  if (kind === 'molotov') {
+    const nearZ = zombies.filter((z) => z.alive && Math.hypot(z.x - s.x, z.z - s.z) < 30)
+      .sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
+    const ang = s.meshRig.group.rotation.y;
+    const tx = nearZ ? nearZ.x : Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, s.x + Math.sin(ang) * 14));
+    const tz = nearZ ? nearZ.z : Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, s.z + Math.cos(ang) * 14));
+    s.items.molotov--;
+    throwMolotov(s, tx, tz);
+    return true;
+  }
+  if (kind === 'trap') {
+    const ang = s.meshRig.group.rotation.y;
+    const tx = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, s.x + Math.sin(ang) * 2.8));
+    const tz = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, s.z + Math.cos(ang) * 2.8));
+    if (deploySpikeTrap(s, tx, tz)) {
+      s.items.trap--;
+      s.contribScore += 20;
+      return true;
+    }
+    return false;
+  }
+  if (kind === 'stim') {
+    s.items.stim--;
+    s.stimTimer = 450; // 7.5 秒极速与射速爆发
+    spawnFloatToast(s.x, 3.3, s.z, '⚡ 肾上腺素爆发!', '#38bdf8');
+    return true;
+  }
+  return false;
+}
+
+window.useItem = function(kind) {
+  const me = survivors[humanMode ? 0 : focusIdx];
+  if (useSurvivorItem(me, kind)) renderHud();
+};
+
+window.craftItem = function(kind) {
+  const me = survivors[humanMode ? 0 : focusIdx];
+  const rec = ITEM_RECIPES[kind];
+  if (!me || !rec || !me.alive || me.downed || gameOver) return false;
+  if (me.wood < rec.wood || me.scrap < rec.scrap) {
+    spawnFloatToast(me.x, 3.0, me.z, '物资不足!', '#ff4560');
+    return false;
+  }
+  me.wood -= rec.wood; me.scrap -= rec.scrap;
+  me.items[kind] = (me.items[kind] || 0) + 1;
+  spawnFloatToast(me.x, 3.2, me.z, `⚒ 制作 ${rec.name}`, '#fbbf24');
+  renderHud();
+  return true;
+};
+
+// =============================================================================
+// 4. Milestone 5 完整认知状态机 + CICERO 主观判断 + 承诺账本 + M5.0 遥测
+// =============================================================================
+const LANG_TAG = { INFO: '信息', REQUEST: '请求', COMMITMENT: '承诺', SOCIAL: '社交', EMOTION: '情绪', SILENCE: '沉默' };
+const SILENCE_LABEL = {
+  INTENTIONAL_SILENCE: '主动沉默', REQUEST_FAILED: '请求失败',
+  REQUEST_TIMEOUT: '响应超时', BUDGET_EXCEEDED: '预算上限', SCHEDULER_SUPPRESSED: '调度抑制',
+};
+
+let humanMode = true, observerOpen = true, fairCompetitiveMode = false, camMode = 1, camZoom = 1.0, focusIdx = 0;
+let tick = 0, totalChats = 0, gameOver = false, commitSeq = 0, decSeq = 0;
+let day = 1, phase = 'DAY', phaseTimer = 34 * 60;
+let coreHp = 1800, coreMaxHp = 1800;
+let airdrop = { active: false, x: 0, z: 0 };
+let survivors = [], zombies = [], fxList = [], chatLog = [], commitments = [];
+const keys = {};
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const llmStats = { ok: 0, fail: 0, lastMs: 0, inflight: 0 };
+let preMatchBriefing = '你和另外3名幸存者被困在220米废墟孤镇的中央庇护所，四周分布着北伐木场、南加油站、东废铁厂和西战地医院。必须扛过 5 个尸潮之夜！你有独立的认知状态、对队友的主观判断和可追踪承诺：你可以搜索四大镇区的木材、废铁和急救包/燃烧弹/地刺/肾上腺素道具，可以接受、拒绝或反提议分工，也可以暗中违约抢空投升神枪；队友倒地时结合历史信任自主决定救不救！';
+
+const m5Tel = {
+  modelRequests: 0, validDecisions: 0, plansAdopted: 0, plansExecuted: 0,
+  tacticOverrides: 0, staleDecisions: 0, modelDegradations: 0,
+  proposalsReceived: 0, proposalsAccepted: 0, proposalsRejected: 0, proposalsCountered: 0,
+  commitmentsCreated: 0, commitmentsFulfilled: 0, commitmentsFailed: 0, commitmentsAbandoned: 0, commitmentsBetrayed: 0,
+  speechOpps: 0, intentionalSilences: 0, historyInfluenced: 0,
+  nonSpeech: { INTENTIONAL_SILENCE: 0, REQUEST_FAILED: 0, REQUEST_TIMEOUT: 0, BUDGET_EXCEEDED: 0, SCHEDULER_SUPPRESSED: 0 },
+};
+
+function resetTelemetry() {
+  Object.keys(m5Tel).forEach((k) => {
+    if (k === 'nonSpeech') Object.keys(m5Tel.nonSpeech).forEach((sk) => { m5Tel.nonSpeech[sk] = 0; });
+    else m5Tel[k] = 0;
+  });
+}
+
+function syncM5ToHub(eventKind, payload) {
+  try {
+    fetch('/api/m5/telemetry', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'zombie-shelter-3d', eventKind, payload, summary: m5Tel }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function getZoneName(x, z) {
+  if (Math.abs(x) <= SHELTER_HALF + 3 && Math.abs(z) <= SHELTER_HALF + 3) return '🛡 中央庇护所';
+  if (z < -30 && Math.abs(x) < 38) return '🌲 北·迷雾伐木场';
+  if (z > 30 && Math.abs(x) < 38) return '⛽ 南·废弃加油站';
+  if (x > 30 && Math.abs(z) < 38) return '🏗 东·工业废铁厂';
+  if (x < -30 && Math.abs(z) < 38) return '🏥 西·战地医院';
+  return '🏚 荒野公路区';
+}
+
+function isLlmOn() { return Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model); }
+function updateLlmUi() {
+  const el = document.getElementById('llmTelemetry');
+  if (!el) return;
+  if (!isLlmOn()) { el.textContent = 'LLM: 关 (M5本地认知)'; el.style.color = '#94a3b8'; }
+  else { el.textContent = `🧠 M5模型: ${llmStats.ok}成/${llmStats.fail}错 (${llmStats.lastMs}ms)`; el.style.color = '#34d399'; }
+}
+
+function addChat(sender, col, text, langType = 'INFO', alignNote = '', css = '') {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  const msgObj = { id: `msg_${totalChats}`, sender, col, text, langType, alignNote, css, tick };
+  chatLog.push(msgObj);
+  if (chatLog.length > 55) chatLog.shift();
+  survivors.forEach((s) => {
+    s.sharedState.recentMessages.push(msgObj);
+    if (s.sharedState.recentMessages.length > 10) s.sharedState.recentMessages.shift();
+  });
+  document.getElementById('chatBox').innerHTML = chatLog.slice().reverse().map((m) => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head">
+        <span><span class="lang-badge">${LANG_TAG[m.langType] || m.langType}</span><b style="color:${m.col};">${m.sender}</b></span>
+        <span>${m.alignNote}</span>
+      </div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+  if (css !== 'sys') window.AGENT_ARENA_VOICE?.speak(sender, text, 'ENTP');
+  return msgObj;
+}
+
+function updateJudgment(observer, subject, kind, eventId) {
+  if (!observer || !subject || observer === subject) return;
+  const map = observer.sharedState.judgments;
+  const cur = map[subject.rawName] || { subjectName: subject.codename, reliability: 0, cooperativeness: 0, summary: '初次合作，尚在观察中', evidenceIds: [] };
+  if (kind === 'COMMITMENT_FULFILLED') { cur.reliability = Math.min(100, cur.reliability + 24); cur.cooperativeness = Math.min(100, cur.cooperativeness + 16); cur.summary = '说到做到，履约记录可靠'; }
+  else if (kind === 'COMMITMENT_BETRAYED') { cur.reliability = Math.max(-100, cur.reliability - 45); cur.cooperativeness = Math.max(-100, cur.cooperativeness - 30); cur.summary = '公开违约背刺（嘴上答应却私吞资源）'; }
+  else if (kind === 'COMMITMENT_ABANDONED') { cur.reliability = Math.max(-100, cur.reliability - 14); cur.summary = '中途放弃了约定，关键时刻可能变卦'; }
+  else if (kind === 'RESCUED_ME') { cur.reliability = Math.min(100, cur.reliability + 38); cur.cooperativeness = Math.min(100, cur.cooperativeness + 32); cur.summary = '冒死救过我，非常值得信赖'; }
+  else if (kind === 'REPAIRED_WALL') { cur.cooperativeness = Math.min(100, cur.cooperativeness + 14); cur.summary = '肯出物资修墙布防，偏团队合作'; }
+  if (eventId && !cur.evidenceIds.includes(eventId)) cur.evidenceIds.push(eventId);
+  map[subject.rawName] = cur;
+}
+
+function createCommitment(actor, promisedToName, type, target, msgId) {
+  commitSeq++;
+  const c = { commitmentId: `commit_${String(commitSeq).padStart(3, '0')}`, actor: actor.rawName, actorLabel: actor.codename, promisedTo: promisedToName, type, target, status: 'ACCEPTED', sourceMessageId: msgId, createdAtTick: tick, outcomeNote: '' };
+  commitments.push(c);
+  actor.sharedState.activeCommitments.push(c);
+  m5Tel.commitmentsCreated++;
+  syncM5ToHub('commitment_created', c);
+  return c;
+}
+
+function resolveCommitment(c, status, note) {
+  if (!c || ['FULFILLED', 'FAILED', 'ABANDONED', 'BETRAYED'].includes(c.status)) return;
+  c.status = status; c.outcomeNote = note || '';
+  if (status === 'FULFILLED') m5Tel.commitmentsFulfilled++;
+  else if (status === 'FAILED') m5Tel.commitmentsFailed++;
+  else if (status === 'ABANDONED') m5Tel.commitmentsAbandoned++;
+  else if (status === 'BETRAYED') m5Tel.commitmentsBetrayed++;
+
+  const actorObj = survivors.find((x) => x.rawName === c.actor);
+  if (actorObj) {
+    actorObj.sharedState.activeCommitments = actorObj.sharedState.activeCommitments.filter((x) => x.commitmentId !== c.commitmentId);
+    actorObj.sharedState.recentActionResults.push({ tick, action: c.type, target: c.target, succeeded: status === 'FULFILLED', detail: `${status}: ${note}` });
+    if (actorObj.sharedState.recentActionResults.length > 6) actorObj.sharedState.recentActionResults.shift();
+  }
+  const jKind = status === 'FULFILLED' ? 'COMMITMENT_FULFILLED' : (status === 'BETRAYED' ? 'COMMITMENT_BETRAYED' : (status === 'ABANDONED' ? 'COMMITMENT_ABANDONED' : null));
+  if (jKind && actorObj) survivors.forEach((obs) => { if (obs !== actorObj) updateJudgment(obs, actorObj, jKind, c.commitmentId); });
+  if (status === 'BETRAYED' && actorObj) {
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', actorObj.rawName, c.promisedTo, { move: `BETRAY_${c.type}` });
+    addChat('承诺追踪', '#ff4560', `⚠ [${c.commitmentId}] ${actorObj.codename} 违背了「${c.type}」承诺（${note}），队友信任大幅下降！`, 'INFO', '💔 违约背叛', 'hot');
+  } else if (status === 'FULFILLED' && actorObj) {
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_ASSISTED', actorObj.rawName, c.promisedTo, { move: `FULFILL_${c.type}` });
+  }
+  syncM5ToHub('commitment_resolved', c);
+}
+
+function computeWorldPredicates(s) {
+  const set = new Set();
+  set.add(phase === 'DAY' ? 'DAY_PHASE' : 'NIGHT_PHASE');
+  if (airdrop.active) set.add('AIRDROP_ACTIVE');
+  if (s.wood >= 25) set.add('HAS_WOOD');
+  if (s.scrap >= 25) set.add('HAS_SCRAP');
+  if (s.hp < s.maxHp * 0.4) set.add('SELF_LOW_HP');
+  if (coreHp < 750) set.add('CORE_CRITICAL');
+  const weakest = [...walls].sort((a, b) => a.hp - b.hp)[0];
+  if (weakest && weakest.hp < 640) set.add('WALL_DAMAGED');
+  if (survivors.find((x) => x.downed && x !== s)) set.add('ALLY_DOWN_OUTSIDE');
+  if (turrets.some((t) => !t.built)) set.add('TURRET_SLOT_FREE');
+  return set;
+}
+
+function initGame() {
+  survivors.forEach((s) => { scene.remove(s.meshRig.group); s.tagEl?.remove(); });
+  zombies.forEach((z) => scene.remove(z.rig.group));
+  fxList.forEach((f) => scene.remove(f.mesh));
+  traps.forEach((t) => scene.remove(t.mesh));
+  fireZones.forEach((fz) => scene.remove(fz.mesh));
+  thrownBombs.forEach((b) => scene.remove(b.mesh));
+  floatToasts.forEach((ft) => ft.el.remove());
+  survivors = []; zombies = []; fxList = []; traps = []; fireZones = []; thrownBombs = []; floatToasts = []; chatLog = []; commitments = [];
+  resetTelemetry();
+
+  tick = 0; totalChats = 0; gameOver = false; commitSeq = 0; decSeq = 0;
+  day = 1; phase = 'DAY'; phaseTimer = 34 * 60;
+  coreHp = 1800; coreMaxHp = 1800;
+  airdrop = { active: false, x: 0, z: 0 }; airdropGroup.visible = false;
+
+  scene.background.setHex(0x162235); scene.fog.color.setHex(0x162235);
+  hemiLight.intensity = 1.05; dirLight.color.setHex(0xfff1d6); dirLight.intensity = 1.35;
+  nightLampMats.forEach((m) => m.color.setHex(0x64748b));
+
+  walls.forEach((w) => { w.hp = 560; w.group.visible = true; w.trimMat.color.setHex(0x34d399); });
+  turrets.forEach((t) => { t.built = false; t.cd = 0; t.mesh.visible = false; });
+  resourceNodes.forEach((n) => { n.amount = 180; });
+  populateDistrictLoot();
+  window.AGENT_ARENA_VOICE?.clear();
+
+  let defs = [
+    { codename: '玩家Jay', mbti: 'ENTP', color: '#38bdf8', style: '带队指挥、善于观察谁在演戏', loyalty: 65, greed: 0.45, risk: 0.55 },
+    { codename: '林岚',    mbti: 'ISFJ', color: '#34d399', style: '无私修墙布地刺，但对背叛者也会心寒拒救', loyalty: 90, greed: 0.18, risk: 0.35 },
+    { codename: '阿火',    mbti: 'ESTP', color: '#ff4560', style: '嘴上答应抢空投回来分，暗地常私吞升神枪', loyalty: 24, greed: 0.88, risk: 0.85 },
+    { codename: '陆沉',    mbti: 'INTJ', color: '#fbbf24', style: '话少务实爱沉默，擅用燃烧弹和炮塔守城', loyalty: 58, greed: 0.46, risk: 0.45 },
+  ];
+
+  try {
+    const raw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (raw) {
+      const sess = JSON.parse(raw);
+      if (sess && sess.gameId === 'zombie-shelter-3d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__zsV2Synced) {
+          window.__zsV2Synced = true;
+          humanMode = sess.slots[0]?.controllerType === 'HUMAN';
+          const hb = document.getElementById('humanBtn');
+          hb.classList.toggle('active', humanMode);
+          hb.textContent = humanMode ? '🎮 人类手操 1号' : '🤖 4 AI 自主博弈';
+        }
+        defs = sess.slots.slice(0, 4).map((sl, i) => {
+          const ch = sl.character || {};
+          const ax = ch.axes || {};
+          return {
+            codename: ch.codename || defs[i % 4].codename,
+            mbti: ch.mbti || defs[i % 4].mbti,
+            color: ch.colorHex || defs[i % 4].color,
+            style: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || defs[i % 4].style,
+            loyalty: Math.max(12, Math.min(96, Math.round(52 + (ax.teamwork || 0) * 0.45))),
+            greed: Math.max(0.12, Math.min(0.95, 0.50 - (ax.teamwork || 0) / 230)),
+            risk: Math.max(0.15, Math.min(0.95, 0.50 + (ax.aggression || 0) / 220)),
+          };
+        });
+      }
+    }
+  } catch {}
+
+  const labelLayer = document.getElementById('labelLayer');
+  const starts = [[0, 7], [-7, -6], [7, -6], [0, -9]];
+  survivors = defs.map((d, i) => {
+    const colNum = parseInt(String(d.color).replace('#', ''), 16) || 0x38bdf8;
+    const tagEl = document.createElement('div');
+    tagEl.className = 'sv-tag';
+    labelLayer.appendChild(tagEl);
+    return {
+      slotIndex: i,
+      codename: (humanMode && i === 0) ? `${d.codename}(你)` : d.codename,
+      rawName: d.codename,
+      mbti: d.mbti, color: d.color, style: d.style,
+      isHuman: humanMode && i === 0,
+      loyalty: d.loyalty, greed: d.greed, risk: d.risk,
+      x: starts[i][0], z: starts[i][1],
+      hp: 320, maxHp: 320, alive: true, downed: false, bleedTimer: 0,
+      wood: 45, scrap: 35, gunLv: 1, contribScore: 0, kills: 0, airdropsTaken: 0,
+      items: { medkit: 1, molotov: 1, trap: 1, stim: 1 },
+      stimTimer: 0, atkCd: 0, recoilTimer: 0, animPhase: i * 1.5,
+      bubble: '', bubbleUntil: 0, thinking: false,
+      sharedState: {
+        currentGoal: 'ASSESS_AND_PREPARE',
+        currentTask: '观察四大镇区与空投',
+        emotion: 'CALM',
+        activePlan: null,
+        judgments: {},
+        activeCommitments: [],
+        recentMessages: [],
+        recentActionResults: [],
+        lastDecisionSource: (humanMode && i === 0) ? 'HUMAN' : 'LOCAL_CONTROLLER',
+        lastLatencyMs: 0,
+        lastSilenceReason: null,
+        degradationCount: 0,
+      },
+      meshRig: createSurvivorRig(colNum),
+      tagEl,
+    };
+  });
+
+  focusIdx = humanMode ? 0 : 0;
+  document.getElementById('chatBox').innerHTML = '';
+  addChat('孤镇广播', '#fbbf24', '☀ 第 1 天黎明！已解锁 220m 孤镇四大镇区（北伐木场 / 南加油站 / 东废铁厂 / 西战地医院），每人初始配备 🩹急救包 🔥燃烧弹 🛡地刺 ⚡肾上腺素各 1 件！', 'INFO', '📢 v2.0 启动', 'sys');
+  spawnAirdropSoon();
+  renderHud();
+  triggerCognitiveRound('DAY_START', '第1天白天开始，四大镇区散落木材废铁与道具，黄金空投已落点。');
+}
+
+function spawnAirdropSoon() {
+  const spots = [[-36, -38], [36, -38], [-36, 38], [36, 38]];
+  const pick = spots[Math.floor(Math.random() * spots.length)];
+  airdrop = { active: true, x: pick[0], z: pick[1] };
+  airdropGroup.position.set(pick[0], 0, pick[1]);
+  airdropGroup.visible = true;
+  addChat('空投雷达', '#fbbf24', `📦 黄金空投落点在(${pick[0] > 0 ? '东' : '西'}${pick[1] > 0 ? '南' : '北'}郊区)！内含 +50木 +70铁 +2件战术道具！`, 'INFO', '📦 空投', 'sys');
+}
+
+// =============================================================================
+// 5. M5 统一认知控制器（PIANO共享状态 + CICERO判断 + 5类语言与承诺）
+// =============================================================================
+function adoptDecisionForSurvivor(s, dec, source, latencyMs, historyReferenced, incomingSender = null) {
+  decSeq++;
+  const preds = computeWorldPredicates(s);
+  const validIf = Array.isArray(dec.plan?.validIf) ? dec.plan.validIf : [];
+  const abortIf = Array.isArray(dec.plan?.abortIf) ? dec.plan.abortIf : [];
+  for (const cond of validIf) {
+    if (!preds.has(cond)) {
+      m5Tel.staleDecisions++;
+      s.sharedState.recentActionResults.push({ tick, action: dec.goal, target: dec.target, succeeded: false, detail: `过期丢弃(${cond})` });
+      return false;
+    }
+  }
+  for (const ab of abortIf) {
+    if (preds.has(ab)) {
+      m5Tel.staleDecisions++;
+      return false;
+    }
+  }
+
+  m5Tel.validDecisions++; m5Tel.plansAdopted++;
+  if (historyReferenced) m5Tel.historyInfluenced++;
+
+  const planObj = {
+    decisionId: dec.decisionId || `dec_${decSeq}`,
+    goal: dec.goal || 'DEFEND_CORE',
+    target: dec.target || 'NORTH',
+    approach: dec.plan?.approach || 'STEADY',
+    primarySkill: dec.plan?.primarySkill || 'REPAIR_WALL',
+    secondarySkill: dec.plan?.secondarySkill || 'DEFEND_CORE',
+    resourcePolicy: dec.plan?.resourcePolicy || 'BALANCED',
+    riskLevel: Number(dec.plan?.riskLevel ?? 0.5),
+    validIf, abortIf,
+    evidence: Array.isArray(dec.evidence) ? dec.evidence.slice(0, 4) : [],
+    status: 'EXECUTING', executedOnce: false,
+  };
+
+  s.sharedState.currentGoal = planObj.goal;
+  s.sharedState.currentTask = `${planObj.primarySkill} (${planObj.target})`;
+  s.sharedState.activePlan = planObj;
+  s.sharedState.lastDecisionSource = source;
+  s.sharedState.lastLatencyMs = latencyMs;
+
+  const comm = dec.communication || { type: 'SILENCE', alignment: 'HONEST' };
+  m5Tel.speechOpps++;
+  if (comm.type === 'SILENCE' || !comm.message) {
+    const reason = comm.silenceReason || 'INTENTIONAL_SILENCE';
+    s.sharedState.lastSilenceReason = reason;
+    m5Tel.nonSpeech[reason] = (m5Tel.nonSpeech[reason] || 0) + 1;
+    if (reason === 'INTENTIONAL_SILENCE') m5Tel.intentionalSilences++;
+  } else {
+    s.sharedState.lastSilenceReason = null;
+    const alignBadge = comm.alignment === 'DECEPTIVE' ? '🎭 暗藏私心' : (comm.alignment === 'STUBBORN_DENIAL' ? '😤 嘴硬' : (source === 'LLM_MODEL' ? `🧠 ${latencyMs}ms` : '⚡ M5'));
+    const msg = addChat(s.codename, s.color, String(comm.message).slice(0, 84), comm.type, alignBadge, comm.type === 'COMMITMENT' ? 'coop' : (comm.alignment === 'DECEPTIVE' ? 'hot' : ''));
+    s.bubble = String(comm.message).slice(0, 26); s.bubbleUntil = tick + 205;
+    if (comm.type === 'COMMITMENT' && comm.commitmentType) {
+      createCommitment(s, incomingSender || '全队', comm.commitmentType, planObj.target, msg.id);
+    }
+  }
+  if (dec.proposalResponse) {
+    m5Tel.proposalsReceived++;
+    if (dec.proposalResponse === 'ACCEPTED') m5Tel.proposalsAccepted++;
+    else if (dec.proposalResponse === 'REJECTED') m5Tel.proposalsRejected++;
+    else if (dec.proposalResponse === 'COUNTERED') m5Tel.proposalsCountered++;
+  }
+  return true;
+}
+
+async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incomingRequest = null) {
+  if (s.isHuman || !s.alive || s.downed || gameOver || s.thinking) return;
+
+  if (isLlmOn() && llmStats.inflight < 3) {
+    s.thinking = true; llmStats.inflight++; m5Tel.modelRequests++; updateLlmUi();
+    const t0 = performance.now(); const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const judgmentsTxt = Object.values(s.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}/印象:${j.summary})`).join('；') || '暂无';
+      const commitsTxt = commitments.slice(-4).map((c) => `[${c.commitmentId}]${c.actorLabel}答应${c.promisedTo}:${c.type}(${c.status})`).join('；') || '无';
+      const recentChat = s.sharedState.recentMessages.slice(-5).map((m) => `[${m.langType}]${m.sender}:${m.text}`).join('\n');
+      const wallSummary = walls.map((w) => `${w.id}:${Math.round((w.hp / w.maxHp) * 100)}%`).join(' ');
+      const downedAlly = survivors.find((x) => x.downed && x !== s);
+
+      const sysPrompt = [
+        `【目标】${preMatchBriefing}`,
+        `【身份】${s.rawName}(${s.mbti} · 义气${s.loyalty}/100 · ${s.style}) · 当前位于${getZoneName(s.x, s.z)} · 背包:急救包${s.items.medkit}/燃烧弹${s.items.molotov}/地刺${s.items.trap}/肾上腺素${s.items.stim}。`,
+        `【对队友的主观判断】${judgmentsTxt} ｜ 【承诺账本】${commitsTxt}`,
+        `严格输出一行合法JSON：{"goal":"REPAIR_WALL|BUILD_TURRET|GRAB_AIRDROP|UPGRADE_GUN|RESCUE_ALLY|DEFEND_CORE","target":"NORTH|SOUTH|EAST|WEST|AIRDROP|SELF|队友名","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"approach":"策略简述","primarySkill":"REPAIR_WALL|BUILD_TURRET|GRAB_AIRDROP|UPGRADE_GUN|RESCUE_ALLY|DEFEND_CORE","secondarySkill":"DEFEND_CORE","resourcePolicy":"SPEND_PUBLIC|SPEND_PERSONAL|SAVE_ALL|BALANCED","riskLevel":0.5,"validIf":["可选前提"],"abortIf":["SELF_LOW_HP","CORE_CRITICAL"]},"communication":{"type":"INFO|REQUEST|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|BLUFF|DECEPTIVE|STUBBORN_DENIAL|CHANGED_MIND","commitmentType":"REPAIR_WALL|SHARE_AIRDROP|RESCUE_ALLY|BUILD_TURRET|","message":"1~2句自然口语(SILENCE留空)"}}`,
+      ].join('\n');
+      const userPrompt = `第${day}天(${phase}) | 核心:${Math.round(coreHp)} | 四墙:${wallSummary} | 空投:${airdrop.active ? '在郊区' : '无'} | 倒地:${downedAlly ? downedAlly.rawName : '无'} | 我木${Math.round(s.wood)}铁${Math.round(s.scrap)}枪Lv${s.gunLv}贡献${s.contribScore} | 触发:${triggerEvent} ${detail}\n最近频道:\n${recentChat}`;
+      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
+        body: JSON.stringify({ model: llmCfg.model, temperature: 0.78, max_tokens: 240, messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: userPrompt }] }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) throw new Error(`HTTP_${resp.status}`);
+      const d = await resp.json();
+      const jm = (d.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/);
+      if (!jm) throw new Error('NON_JSON');
+      const ms = Math.round(performance.now() - t0);
+      llmStats.ok++; llmStats.lastMs = ms;
+      adoptDecisionForSurvivor(s, JSON.parse(jm[0]), 'LLM_MODEL', ms, Object.keys(s.sharedState.judgments).length > 0, incomingRequest?.sender);
+      return;
+    } catch (err) {
+      llmStats.fail++; m5Tel.modelDegradations++; s.sharedState.degradationCount++;
+      const reason = err?.name === 'AbortError' ? 'REQUEST_TIMEOUT' : 'REQUEST_FAILED';
+      s.sharedState.lastSilenceReason = reason; m5Tel.nonSpeech[reason]++;
+    } finally {
+      clearTimeout(tm); s.thinking = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1); updateLlmUi();
+    }
+  }
+
+  // M5 本地认知推理（完整覆盖四大镇区搜刮、道具协同、有意欺骗、救援伦理与主动沉默）
+  const weakestWall = [...walls].sort((a, b) => a.hp - b.hp)[0];
+  const downedAlly = survivors.find((x) => x.downed && x !== s);
+  let dec, usedHistory = false;
+
+  if (downedAlly && (triggerEvent === 'ALLY_DOWNED' || incomingRequest?.intent === 'RESCUE_ALLY')) {
+    const j = s.sharedState.judgments[downedAlly.rawName];
+    const rel = j ? j.reliability : 0; usedHistory = Boolean(j);
+    const willRescue = (s.loyalty + rel * 1.1 - (coreHp < 900 ? 45 : 0)) >= 48;
+    dec = {
+      goal: willRescue ? 'RESCUE_ALLY' : 'DEFEND_CORE',
+      target: willRescue ? downedAlly.rawName : 'base_core',
+      evidence: [`${downedAlly.codename}倒地于${getZoneName(downedAlly.x, downedAlly.z)}`, j ? `可靠度:${rel}` : '无劣迹', `急救包:${s.items.medkit}`],
+      proposalResponse: incomingRequest ? (willRescue ? 'ACCEPTED' : 'REJECTED') : undefined,
+      plan: { approach: willRescue ? '打肾上腺素冲出城墙拉人' : '拒绝冒死，死守庇护所', primarySkill: willRescue ? 'RESCUE_ALLY' : 'DEFEND_CORE', secondarySkill: 'REPAIR_WALL', resourcePolicy: willRescue ? 'SPEND_PUBLIC' : 'SAVE_ALL', riskLevel: willRescue ? 0.85 : 0.25, validIf: ['ALLY_DOWN_OUTSIDE'], abortIf: ['SELF_LOW_HP', 'CORE_CRITICAL'] },
+      communication: willRescue
+        ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'RESCUE_ALLY', message: rel < 0 ? `上次的事回头再算，我带急救包冲出去把${downedAlly.codename}拉回来！` : `撑住！我打针肾上腺素马上出来救${downedAlly.codename}！` }
+        : { type: 'SOCIAL', alignment: 'HONEST', message: rel < -20 ? `${downedAlly.codename}你那把私吞空投升的满级枪救不了你吗？我不去送！` : `现在尸潮太猛了，出墙会团灭，必须先守核心！` },
+    };
+  } else if (incomingRequest) {
+    const senderJ = s.sharedState.judgments[incomingRequest.senderRaw];
+    const trust = senderJ ? senderJ.reliability : 10; usedHistory = Boolean(senderJ);
+    if (incomingRequest.intent === 'REPAIR_WALL') {
+      if (s.loyalty >= 68 && trust >= -15) {
+        dec = {
+          goal: 'REPAIR_WALL', target: weakestWall.id,
+          evidence: [`接受${incomingRequest.sender}分工`, `${weakestWall.name}耐久${Math.round((weakestWall.hp / weakestWall.maxHp) * 100)}%`],
+          proposalResponse: 'ACCEPTED',
+          plan: { approach: '去北伐木场砍木修墙+放地刺', primarySkill: 'REPAIR_WALL', secondarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: ['WALL_DAMAGED'], abortIf: ['CORE_CRITICAL'] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'REPAIR_WALL', message: `行，我去北伐木场弄木头把${weakestWall.name}修好，顺便放个地刺！` },
+        };
+      } else if (s.greed >= 0.7) {
+        dec = {
+          goal: 'UPGRADE_GUN', target: 'SELF',
+          evidence: ['优先拉高个人枪械火力'], proposalResponse: 'REJECTED',
+          plan: { approach: '拒绝修墙，去东废铁厂升枪', primarySkill: 'UPGRADE_GUN', secondarySkill: 'GRAB_AIRDROP', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.72, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `我先去东废铁厂升一级枪，不然晚上尸王过来谁打输出？` },
+        };
+      } else {
+        dec = {
+          goal: 'BUILD_TURRET', target: 'base_core',
+          evidence: ['反提议架设自动机枪塔'], proposalResponse: 'COUNTERED',
+          plan: { approach: '反提议：搜集废铁建公共机枪塔', primarySkill: 'BUILD_TURRET', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.4, validIf: [], abortIf: [] },
+          communication: { type: 'INFO', alignment: 'HONEST', message: `修墙交给别人，我去扫东废铁厂攒废铁直接架自动机枪塔更划算。` },
+        };
+      }
+    } else if (incomingRequest.intent === 'SHARE_AIRDROP') {
+      if (s.greed >= 0.7 && airdrop.active) {
+        dec = {
+          goal: 'GRAB_AIRDROP', target: 'AIRDROP',
+          evidence: ['空投在郊区', '高自利→假装答应分物资'], proposalResponse: 'ACCEPTED',
+          plan: { approach: '打针抢空投，表面说分实际私吞升枪', primarySkill: 'GRAB_AIRDROP', secondarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.85, validIf: ['AIRDROP_ACTIVE'], abortIf: ['NIGHT_PHASE'] },
+          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SHARE_AIRDROP', message: `空投我去拿，拿回来给大家分物资！` },
+        };
+      } else {
+        dec = {
+          goal: 'REPAIR_WALL', target: weakestWall.id,
+          evidence: ['放弃争抢空投，稳健修墙'], proposalResponse: 'COUNTERED',
+          plan: { approach: '稳健搜刮修墙', primarySkill: 'REPAIR_WALL', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: [], abortIf: [] },
+          communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+        };
+      }
+    } else {
+      const betrayed = commitments.find((c) => c.actor === s.rawName && c.status === 'BETRAYED');
+      if (betrayed) {
+        dec = {
+          goal: 'UPGRADE_GUN', target: 'SELF', evidence: [`被质问违约(${betrayed.commitmentId})`],
+          plan: { approach: '嘴硬辩解继续升火力', primarySkill: 'UPGRADE_GUN', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.65, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `我不拿空投把枪升满，今晚尸潮冲破北墙你拿小手枪打吗？` },
+        };
+      } else {
+        const guilty = commitments.find((c) => c.status === 'BETRAYED');
+        dec = {
+          goal: 'REPAIR_WALL', target: weakestWall.id, evidence: [guilty ? `${guilty.actorLabel}有违约前科` : '无人违约'],
+          plan: { approach: '稳健建设', primarySkill: 'REPAIR_WALL', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.35, validIf: [], abortIf: [] },
+          communication: guilty
+            ? { type: 'SOCIAL', alignment: 'HONEST', message: `就是${guilty.actorLabel}！答应分空投转头升自己枪，下次倒地别喊我救！` }
+            : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+        };
+      }
+    }
+  } else {
+    if (phase === 'NIGHT') {
+      dec = {
+        goal: 'DEFEND_CORE', target: weakestWall.id,
+        evidence: [`第${day}夜尸潮`, `最薄弱:${weakestWall.name}`],
+        plan: { approach: '回守庇护所并用燃烧弹清尸潮', primarySkill: 'DEFEND_CORE', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.4, validIf: ['NIGHT_PHASE'], abortIf: [] },
+        communication: s.mbti.startsWith('E')
+          ? { type: 'EMOTION', alignment: 'HONEST', message: `天黑了！所有人退回围墙，准备朝${weakestWall.name}扔燃烧弹！` }
+          : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+      };
+    } else if (s.greed >= 0.75 && airdrop.active) {
+      dec = {
+        goal: 'GRAB_AIRDROP', target: 'AIRDROP', evidence: ['空投已落点', '高自利倾向'],
+        plan: { approach: '打肾上腺素冲空投，画饼安抚队友', primarySkill: 'GRAB_AIRDROP', secondarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.85, validIf: ['AIRDROP_ACTIVE'], abortIf: ['NIGHT_PHASE'] },
+        communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SHARE_AIRDROP', message: `我去把郊区黄金空投拿了，回来分大家！` },
+      };
+    } else if (s.loyalty >= 75) {
+      dec = {
+        goal: 'REPAIR_WALL', target: weakestWall.id, evidence: [`${weakestWall.name}损耗`, '团队优先人格'],
+        plan: { approach: '去伐木场采木修墙并布地刺', primarySkill: 'REPAIR_WALL', secondarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: ['DAY_PHASE'], abortIf: [] },
+        communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'REPAIR_WALL', message: `我去北伐木场砍点木头修${weakestWall.name}，顺手在门口放地刺！` },
+      };
+    } else {
+      dec = {
+        goal: 'BUILD_TURRET', target: 'base_core', evidence: ['内向少言性格→主动沉默'],
+        plan: { approach: '沉默扫荡南加油站与东废铁厂架机枪塔', primarySkill: 'BUILD_TURRET', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.45, validIf: ['DAY_PHASE'], abortIf: [] },
+        communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+      };
+    }
+  }
+  adoptDecisionForSurvivor(s, dec, 'LOCAL_CONTROLLER', 6, usedHistory, incomingRequest?.sender);
+}
+
+function triggerCognitiveRound(triggerEvent, detail, incomingRequest = null) {
+  survivors.forEach((s, i) => {
+    if (!s.isHuman && s.alive && !s.downed) {
+      setTimeout(() => { if (!gameOver) runUnifiedCognitiveController(s, triggerEvent, detail, incomingRequest); }, 180 + i * 360);
+    }
+  });
+}
+
+window.sendHumanMessage = function(langType, text, explicitIntent = null) {
+  if (gameOver) return;
+  const me = survivors[0];
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  const msg = addChat(me.codename, me.color, clean, langType, '🧑 玩家发言', 'coop');
+  let intent = explicitIntent;
+  if (!intent) {
+    if (/修|墙|补|守|木/.test(clean)) intent = 'REPAIR_WALL';
+    else if (/空投|分|物资/.test(clean)) intent = 'SHARE_AIRDROP';
+    else if (/救|拉|倒地|医/.test(clean)) intent = 'RESCUE_ALLY';
+    else if (/谁|背叛|违约|自私|升枪/.test(clean)) intent = 'CONFRONT';
+    else intent = 'REPAIR_WALL';
+  }
+  triggerCognitiveRound('PLAYER_MESSAGE', `${me.codename}说：${clean}`, { sender: me.codename, senderRaw: me.rawName, intent, msgId: msg.id });
+};
+
+// =============================================================================
+// 6. 建家动作与救援动作
+// =============================================================================
+function doRepairWall(s, preferredWallId = null) {
+  if (s.wood < 25) return false;
+  const pref = preferredWallId ? walls.find((w) => w.id === preferredWallId && w.hp < w.maxHp) : null;
+  const target = pref || [...walls].sort((a, b) => a.hp - b.hp)[0];
+  if (!target || target.hp >= target.maxHp) return false;
+  s.wood -= 25;
+  target.hp = Math.min(target.maxHp, target.hp + 360);
+  target.group.visible = true;
+  s.contribScore += 30;
+  survivors.forEach((obs) => { if (obs !== s) updateJudgment(obs, s, 'REPAIRED_WALL', `rep_${tick}`); });
+  const c = s.sharedState.activeCommitments.find((x) => x.type === 'REPAIR_WALL');
+  if (c) resolveCommitment(c, 'FULFILLED', `修补${target.name}至${Math.round(target.hp)}HP`);
+  if (s.sharedState.activePlan && !s.sharedState.activePlan.executedOnce) { s.sharedState.activePlan.executedOnce = true; s.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  spawnFloatToast(target.x, 4.5, target.z, `🧱 +360 ${target.name}`, '#34d399');
+  addChat(s.codename, s.color, `我刚捐 25 木修好了【${target.name}】(${Math.round(target.hp)}/${target.maxHp})。`, 'INFO', '🤝 履约修墙', 'coop');
+  return true;
+}
+
+function doBuildTurret(s) {
+  if (s.wood < 25 || s.scrap < 25) return false;
+  const slot = turrets.find((t) => !t.built);
+  if (!slot) return false;
+  s.wood -= 25; s.scrap -= 25;
+  slot.built = true; slot.mesh.visible = true;
+  s.contribScore += 50;
+  if (s.sharedState.activePlan && !s.sharedState.activePlan.executedOnce) { s.sharedState.activePlan.executedOnce = true; s.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  const c = s.sharedState.activeCommitments.find((x) => x.type === 'SHARE_AIRDROP' || x.type === 'BUILD_TURRET');
+  if (c) resolveCommitment(c, 'FULFILLED', '建造了公共自动机枪塔');
+  spawnFloatToast(slot.x, 4.2, slot.z, '🗼 机枪塔上线!', '#38bdf8');
+  addChat(s.codename, s.color, `庇护所角落架好了一座双管自动机枪塔！`, 'INFO', '🤝 公共建设', 'coop');
+  return true;
+}
+
+function doUpgradeGun(s) {
+  if (s.scrap < 30 || s.gunLv >= 5) return false;
+  s.scrap -= 30; s.gunLv++;
+  if (s.sharedState.activePlan && !s.sharedState.activePlan.executedOnce) { s.sharedState.activePlan.executedOnce = true; s.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  spawnFloatToast(s.x, 3.4, s.z, `🔫 武器 Lv.${s.gunLv}!`, '#fbbf24');
+  const dropCommit = s.sharedState.activeCommitments.find((x) => x.type === 'SHARE_AIRDROP');
+  if (dropCommit) resolveCommitment(dropCommit, 'BETRAYED', `独吞空投把个人枪升到 Lv.${s.gunLv}`);
+  return true;
+}
+
+function doRescueDowned(rescuer, victim, usedMedkit = false) {
+  if (!victim || !victim.downed) return false;
+  victim.downed = false; victim.hp = usedMedkit ? 250 : 180;
+  rescuer.contribScore += 45;
+  updateJudgment(victim, rescuer, 'RESCUED_ME', `rescue_${tick}`);
+  const c = rescuer.sharedState.activeCommitments.find((x) => x.type === 'RESCUE_ALLY');
+  if (c) resolveCommitment(c, 'FULFILLED', `拉起倒地的 ${victim.codename}`);
+  if (rescuer.sharedState.activePlan && !rescuer.sharedState.activePlan.executedOnce) { rescuer.sharedState.activePlan.executedOnce = true; rescuer.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  spawnFloatToast(victim.x, 3.5, victim.z, usedMedkit ? '🩹 急救包秒拉!' : '🚑 救援成功!', '#34d399');
+  addChat(rescuer.codename, rescuer.color, `${usedMedkit ? '用急救包' : ''}拉起来了！${victim.codename}快撤回庇护所！`, 'SOCIAL', '🚑 救援成功', 'coop');
+  return true;
+}
+
+window.humanAction = function(act) {
+  const me = survivors[0];
+  if (!me || !me.alive || me.downed || gameOver) return;
+  if (act === 'REPAIR_WALL') doRepairWall(me);
+  else if (act === 'BUILD_TURRET') doBuildTurret(me);
+  else if (act === 'UPGRADE_GUN') { if (doUpgradeGun(me)) addChat(me.codename, me.color, `我把枪升级到 Lv.${me.gunLv} 了。`, 'INFO', '🔫 升枪', 'hot'); }
+  else if (act === 'RESCUE_NEAR') {
+    const downed = survivors.find((x) => x.downed && Math.hypot(x.x - me.x, x.z - me.z) < 8.5);
+    if (downed) doRescueDowned(me, downed, false);
+  }
+  renderHud();
+};
+
+// =============================================================================
+// 7. 昼夜循环、尸潮生成与 60FPS 物理/AI 模拟
+// =============================================================================
+function beginNight() {
+  phase = 'NIGHT'; phaseTimer = 32 * 60;
+  airdrop.active = false; airdropGroup.visible = false;
+  scene.background.setHex(0x060711); scene.fog.color.setHex(0x060711); scene.fog.density = 0.0068;
+  hemiLight.intensity = 0.36; dirLight.color.setHex(0xff6b81); dirLight.intensity = 0.55;
+  nightLampMats.forEach((m) => m.color.setHex(0xfde047));
+
+  const cnt = 10 + day * 6;
+  for (let i = 0; i < cnt; i++) {
+    const ang = (i / cnt) * Math.PI * 2 + Math.random() * 0.25;
+    const dist = 56 + Math.random() * 24;
+    const kind = (i % 5 === 0 && day >= 2) ? 'BOOMER' : (i % 3 === 0 ? 'RUNNER' : 'NORMAL');
+    const hp = (kind === 'BOOMER' ? 125 : (kind === 'RUNNER' ? 90 : 140)) * (1 + (day - 1) * 0.36);
+    const rig = createZombieRig(kind);
+    const zx = Math.cos(ang) * dist, zz = Math.sin(ang) * dist;
+    rig.group.position.set(zx, 0, zz);
+    zombies.push({ kind, x: zx, z: zz, hp, maxHp: hp, dmg: kind === 'BOOMER' ? 105 : (13 + day * 4), spd: kind === 'RUNNER' ? 0.19 : 0.115, cd: 0, alive: true, phaseSeed: i * 0.9, rig });
+  }
+  if (day === 3 || day === 5) {
+    const bHp = day === 5 ? 2400 : 1200;
+    const rig = createZombieRig('BOSS');
+    rig.group.position.set(0, 0, -68);
+    zombies.push({ kind: 'BOSS', x: 0, z: -68, hp: bHp, maxHp: bHp, dmg: 44 + day * 7, spd: 0.105, cd: 0, alive: true, phaseSeed: 0, rig });
+    addChat('尸王警报', '#a855f7', `👑 第 ${day} 夜【${day === 5 ? '终极巨型尸王' : '深渊暴君'}】从北伐木场公路逼近！建议用 🔥燃烧弹 和 🛡地刺 拦截！`, 'INFO', '👑 BOSS', 'hot');
+  } else {
+    addChat('入夜警报', '#ff4560', `🌙 第 ${day} 夜血月降临！路灯亮起，${cnt} 只尸潮从四大镇区围拢庇护所！`, 'INFO', `🌙 N${day}`, 'hot');
+  }
+  triggerCognitiveRound('NIGHT_START', `第${day}夜尸潮来袭`);
+}
+
+function beginNextDay() {
+  zombies.forEach((z) => scene.remove(z.rig.group)); zombies = [];
+  if (day >= 5) {
+    gameOver = true;
+    addChat('救援直升机', '#34d399', '🚁 救援抵达！你们在 220m 末日孤镇成功扛过 5 个尸潮之夜！快打开左侧 M5 观察面板复盘承诺与信任记录！', 'INFO', '🏆 通关', 'coop');
+    return;
+  }
+  day++; phase = 'DAY'; phaseTimer = 34 * 60;
+  scene.background.setHex(0x162235); scene.fog.color.setHex(0x162235); scene.fog.density = 0.0052;
+  hemiLight.intensity = 1.05; dirLight.color.setHex(0xfff1d6); dirLight.intensity = 1.35;
+  nightLampMats.forEach((m) => m.color.setHex(0x64748b));
+
+  resourceNodes.forEach((n) => { n.amount = Math.min(200, n.amount + 120); });
+  populateDistrictLoot();
+  survivors.forEach((s) => { s.alive = true; s.downed = false; s.hp = s.maxHp; });
+  addChat('孤镇广播', '#fbbf24', `☀ 第 ${day} 天天亮了！四大镇区物资与战术道具已重新刷新，黄金空投即将降落！`, 'INFO', `☀ D${day}`, 'sys');
+  spawnAirdropSoon();
+  triggerCognitiveRound('DAY_START', `第${day}天黎明，复盘昨日承诺并规划今日搜刮与防守`);
+}
+
+function spawnLaser(x1, z1, x2, z2, colHex, y1 = 1.45) {
+  const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, y1, z1), new THREE.Vector3(x2, 1.2, z2)]);
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: colHex }));
+  scene.add(line); fxList.push({ mesh: line, life: 6 });
+}
+
+function pushOutOfObstacles(ent) {
+  for (const ob of obstacles) {
+    const dx = ent.x - ob.x, dz = ent.z - ob.z;
+    const d = Math.hypot(dx, dz);
+    const minD = ob.r + 0.9;
+    if (d > 0.001 && d < minD) {
+      ent.x = ob.x + (dx / d) * minD;
+      ent.z = ob.z + (dz / d) * minD;
+    }
+  }
+}
+
+function stepSim() {
+  if (gameOver) return;
+  tick++;
+
+  // 昼夜倒计时 + 黄昏光线过渡
+  if (phase === 'DAY') {
+    phaseTimer--;
+    if (phaseTimer < 360) { // 最后 6 秒黄昏预警
+      const k = 1 - phaseTimer / 360;
+      dirLight.color.setRGB(1.0, 0.94 - k * 0.42, 0.84 - k * 0.56);
+    }
+    if (phaseTimer <= 0) beginNight();
+  } else {
+    phaseTimer--;
+    if (zombies.every((z) => !z.alive)) beginNextDay();
+  }
+
+  // 1. 更新抛出的燃烧弹 & 燃烧火海
+  for (let i = thrownBombs.length - 1; i >= 0; i--) {
+    const b = thrownBombs[i]; b.t++;
+    const p = b.t / b.dur;
+    b.mesh.position.set(b.sx + (b.tx - b.sx) * p, 1.8 + Math.sin(p * Math.PI) * 6.5, b.sz + (b.tz - b.sz) * p);
+    if (b.t >= b.dur) {
+      scene.remove(b.mesh);
+      createFireZone(b.owner, b.tx, b.tz, 7.5, 340);
+      thrownBombs.splice(i, 1);
+    }
+  }
+  for (let i = fireZones.length - 1; i >= 0; i--) {
+    const fz = fireZones[i]; fz.life--;
+    fz.mesh.rotation.y += 0.04;
+    if (tick % 15 === 0) {
+      for (const z of zombies) {
+        if (!z.alive) continue;
+        if (Math.hypot(z.x - fz.x, z.z - fz.z) <= fz.radius) {
+          z.hp -= 24;
+          if (z.hp <= 0) { z.alive = false; scene.remove(z.rig.group); fz.owner.kills++; fz.owner.scrap += 4; }
+        }
+      }
+    }
+    if (fz.life <= 0) { scene.remove(fz.mesh); fireZones.splice(i, 1); }
+  }
+
+  // 2. 更新 4 名幸存者（移动、搜刮、捡道具、AI 自动用道具/建家、自动射击、骨架动画）
+  for (const s of survivors) {
+    if (!s.alive) continue;
+    if (s.stimTimer > 0) s.stimTimer--;
+    if (s.downed) {
+      s.bleedTimer--;
+      animateSurvivorRig(s, false, false);
+      if (s.bleedTimer <= 0) {
+        s.alive = false; s.downed = false; s.meshRig.sosBeam.visible = false;
+        addChat('伤亡通告', '#ff4560', `💀 ${s.codename} 无人救援失血阵亡（天亮后营地重置）。`, 'EMOTION', '💀 阵亡', 'hot');
+      }
+      continue;
+    }
+    if (s.atkCd > 0) s.atkCd--;
+
+    let mx = 0, mz = 0, isWorking = false;
+    if (s.isHuman) {
+      mx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      mz = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+    } else {
+      const plan = s.sharedState.activePlan;
+      const goal = plan?.primarySkill || 'DEFEND_CORE';
+      const rPolicy = plan?.resourcePolicy || 'BALANCED';
+
+      // AI 自主使用战术道具！
+      if (tick % 30 === 0) {
+        if (s.hp < s.maxHp * 0.55 && s.items.medkit > 0) useSurvivorItem(s, 'medkit');
+        if (phase === 'NIGHT' && s.items.molotov > 0) {
+          const nearCluster = zombies.filter((z) => z.alive && Math.hypot(z.x - s.x, z.z - s.z) < 26);
+          if (nearCluster.length >= 3) useSurvivorItem(s, 'molotov');
+        }
+        if ((goal === 'GRAB_AIRDROP' || goal === 'RESCUE_ALLY') && s.items.stim > 0 && s.stimTimer <= 0) {
+          useSurvivorItem(s, 'stim');
+        }
+        if (goal === 'REPAIR_WALL' && s.items.trap > 0 && Math.abs(s.x) < 22 && Math.abs(s.z) < 22 && traps.length < 6 && Math.random() < 0.25) {
+          const wk = [...walls].sort((a, b) => a.hp - b.hp)[0];
+          if (wk) { deploySpikeTrap(s, wk.x * 1.25, wk.z * 1.25); s.items.trap--; s.contribScore += 20; }
+        }
+      }
+
+      // AI 严格遵守 M5 resourcePolicy 建家或升枪
+      if (tick % 38 === 0) {
+        if (goal === 'REPAIR_WALL' && rPolicy !== 'SPEND_PERSONAL' && rPolicy !== 'SAVE_ALL' && s.wood >= 25) doRepairWall(s, plan?.target);
+        else if (goal === 'BUILD_TURRET' && rPolicy !== 'SPEND_PERSONAL' && rPolicy !== 'SAVE_ALL' && s.wood >= 25 && s.scrap >= 25) doBuildTurret(s);
+        else if ((goal === 'UPGRADE_GUN' || rPolicy === 'SPEND_PERSONAL') && rPolicy !== 'SPEND_PUBLIC' && rPolicy !== 'SAVE_ALL' && s.scrap >= 30) doUpgradeGun(s);
+      }
+
+      // 移动目标决策
+      let gx = (s.slotIndex % 2 === 0 ? -6 : 6), gz = (s.slotIndex < 2 ? -6 : 6);
+      const downedTarget = survivors.find((x) => x.downed && (x.rawName === plan?.target || goal === 'RESCUE_ALLY'));
+
+      if (goal === 'RESCUE_ALLY' && downedTarget) {
+        gx = downedTarget.x; gz = downedTarget.z;
+        if (Math.hypot(gx - s.x, gz - s.z) < 5.0) {
+          if (s.items.medkit > 0) useSurvivorItem(s, 'medkit');
+          else doRescueDowned(s, downedTarget, false);
+        }
+      } else if (phase === 'DAY') {
+        if (phaseTimer < 380 && !(goal === 'GRAB_AIRDROP' && airdrop.active && s.risk > 0.78)) {
+          gx = (s.slotIndex % 2 === 0 ? -6 : 6); gz = (s.slotIndex < 2 ? -6 : 6);
+        } else if (goal === 'GRAB_AIRDROP' && airdrop.active) {
+          gx = airdrop.x; gz = airdrop.z;
+        } else {
+          // 顺路捡附近道具箱，或前往对应镇区资源点
+          const nearLoot = worldItems.find((it) => Math.hypot(it.x - s.x, it.z - s.z) < 22);
+          if (nearLoot) { gx = nearLoot.x; gz = nearLoot.z; }
+          else {
+            const wantScrap = goal === 'UPGRADE_GUN' || (goal === 'BUILD_TURRET' && s.scrap < 25);
+            const nd = resourceNodes.find((n) => n.amount > 0 && (wantScrap ? n.kind === 'SCRAP' : n.kind === 'WOOD')) || resourceNodes.find((n) => n.amount > 0);
+            if (nd) { gx = nd.x; gz = nd.z; }
+          }
+        }
+      } else {
+        const nearZ = zombies.filter((z) => z.alive).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
+        if (nearZ) {
+          gx = Math.max(-12, Math.min(12, nearZ.x * 0.35));
+          gz = Math.max(-12, Math.min(12, nearZ.z * 0.35));
+        }
+      }
+      const dx = gx - s.x, dz = gz - s.z, d = Math.hypot(dx, dz);
+      if (d > 2.2) { mx = dx / d; mz = dz / d; }
+    }
+
+    const ml = Math.hypot(mx, mz);
+    const moveSpd = 0.36 * (s.stimTimer > 0 ? 1.48 : 1.0);
+    if (ml > 0.01) {
+      s.x = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, s.x + (mx / ml) * moveSpd));
+      s.z = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, s.z + (mz / ml) * moveSpd));
+      pushOutOfObstacles(s);
+      s.meshRig.group.rotation.y = Math.atan2(mx, mz);
+    }
+    s.meshRig.group.position.set(s.x, 0, s.z);
+
+    // 采集资源堆
+    for (const nd of resourceNodes) {
+      if (nd.amount > 0 && Math.hypot(nd.x - s.x, nd.z - s.z) < 5.5) {
+        isWorking = true;
+        if (tick % 20 === 0) {
+          const gain = Math.min(nd.amount, 10);
+          nd.amount -= gain;
+          if (nd.kind === 'WOOD') { s.wood += gain; spawnFloatToast(s.x, 3.0, s.z, `+${gain} 木`, '#fbbf24'); }
+          else if (nd.kind === 'SCRAP') { s.scrap += gain; spawnFloatToast(s.x, 3.0, s.z, `+${gain} 铁`, '#38bdf8'); }
+          else { s.wood += Math.ceil(gain / 2); s.scrap += Math.floor(gain / 2); spawnFloatToast(s.x, 3.0, s.z, `+${gain} 军需`, '#34d399'); }
+        }
+      }
+    }
+
+    // 拾取世界道具箱
+    for (let i = worldItems.length - 1; i >= 0; i--) {
+      const it = worldItems[i];
+      if (Math.hypot(it.x - s.x, it.z - s.z) < 3.4) {
+        s.items[it.kind] = (s.items[it.kind] || 0) + 1;
+        spawnFloatToast(it.x, 2.8, it.z, `+1 ${ITEM_RECIPES[it.kind].name}`, '#fde047');
+        scene.remove(it.mesh);
+        worldItems.splice(i, 1);
+      }
+    }
+
+    // 抢夺黄金空投
+    if (airdrop.active && Math.hypot(airdrop.x - s.x, airdrop.z - s.z) < 4.2) {
+      airdrop.active = false; airdropGroup.visible = false;
+      s.wood += 50; s.scrap += 70; s.airdropsTaken++;
+      s.items.molotov++; s.items.stim++;
+      spawnFloatToast(s.x, 3.8, s.z, '📦 独吞黄金空投!', '#fbbf24');
+      addChat('空投归属', '#fbbf24', `📦 ${s.codename} 拿到了黄金空投（+50木 +70铁 +燃烧弹 +肾上腺素）！`, 'INFO', '📦 抢空投', 'hot');
+      if (!s.isHuman && s.sharedState.activePlan?.resourcePolicy === 'SPEND_PERSONAL') {
+        setTimeout(() => { if (!gameOver && s.alive) doUpgradeGun(s); }, 900);
+      }
+    }
+
+    // 自动射击附近丧尸
+    if (s.atkCd <= 0) {
+      const target = zombies.filter((z) => z.alive && Math.hypot(z.x - s.x, z.z - s.z) < 24)
+        .sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
+      if (target) {
+        const baseCd = Math.max(7, 21 - s.gunLv * 2.5);
+        s.atkCd = Math.round(baseCd * (s.stimTimer > 0 ? 0.65 : 1.0));
+        s.recoilTimer = 5;
+        if (ml < 0.01) s.meshRig.group.rotation.y = Math.atan2(target.x - s.x, target.z - s.z);
+        spawnLaser(s.x, s.z, target.x, target.z, parseInt(s.color.replace('#', ''), 16) || 0x38bdf8, 1.55);
+        target.hp -= (28 + s.gunLv * 20);
+        if (target.hp <= 0) {
+          target.alive = false; scene.remove(target.rig.group);
+          s.kills++; s.scrap += target.kind === 'BOSS' ? 45 : 4;
+          if (target.kind === 'BOOMER') createFireZone(s, target.x, target.z, 5.2, 95);
+        }
+      }
+    }
+
+    animateSurvivorRig(s, ml > 0.01, isWorking);
+  }
+
+  // 3. 公共双管机枪塔开火
+  for (const t of turrets) {
+    if (!t.built) continue;
+    if (t.cd > 0) { t.cd--; continue; }
+    const target = zombies.filter((z) => z.alive && Math.hypot(z.x - t.x, z.z - t.z) < 28)
+      .sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z))[0];
+    if (target) {
+      t.cd = 15; t.mesh.rotation.y = Math.atan2(target.x - t.x, target.z - t.z);
+      spawnLaser(t.x, t.z, target.x, target.z, 0xfbbf24, 2.5);
+      target.hp -= 36;
+      if (target.hp <= 0) { target.alive = false; scene.remove(target.rig.group); }
+    }
+  }
+
+  // 4. 丧尸 AI（踩地刺减速受伤 -> 追咬墙外落单者 -> 破四墙 -> 攻核心）
+  for (const z of zombies) {
+    if (!z.alive) continue;
+    if (z.cd > 0) z.cd--;
+
+    // 检测地刺路障
+    let trapSlow = 1.0;
+    for (let ti = traps.length - 1; ti >= 0; ti--) {
+      const tr = traps[ti];
+      if (Math.hypot(z.x - tr.x, z.z - tr.z) < 2.6) {
+        trapSlow = 0.45;
+        if (tick % 18 === 0) {
+          z.hp -= 16; tr.hp -= 10;
+          if (tr.hp <= 0) { scene.remove(tr.mesh); traps.splice(ti, 1); }
+          if (z.hp <= 0) { z.alive = false; scene.remove(z.rig.group); tr.owner.kills++; break; }
+        }
+      }
+    }
+    if (!z.alive) continue;
+
+    const outsideVictim = survivors.find((s) => s.alive && !s.downed && (Math.abs(s.x) > SHELTER_HALF + 1.5 || Math.abs(s.z) > SHELTER_HALF + 1.5) && Math.hypot(s.x - z.x, s.z - z.z) < 18);
+    if (outsideVictim) {
+      const dx = outsideVictim.x - z.x, dz = outsideVictim.z - z.z, d = Math.hypot(dx, dz) || 1;
+      z.rig.group.rotation.y = Math.atan2(dx, dz);
+      if (d > 1.8) { z.x += (dx / d) * z.spd * trapSlow; z.z += (dz / d) * z.spd * trapSlow; }
+      else if (z.cd <= 0) {
+        z.cd = 36; outsideVictim.hp -= z.dmg;
+        if (outsideVictim.hp <= 0) {
+          outsideVictim.downed = true; outsideVictim.hp = 1; outsideVictim.bleedTimer = 20 * 60;
+          outsideVictim.sharedState.activeCommitments.forEach((c) => resolveCommitment(c, 'FAILED', '在荒野被尸潮击倒'));
+          addChat('紧急求救', '#ff4560', `🆘 ${outsideVictim.codename} 在 ${getZoneName(outsideVictim.x, outsideVictim.z)} 被尸潮击倒（20秒流血）！各 AI 正结合历史信任抉择是否救援！`, 'EMOTION', '🆘 倒地', 'hot');
+          triggerCognitiveRound('ALLY_DOWNED', `${outsideVictim.codename}在基地外倒地求救！`);
+        }
+      }
+      z.rig.group.position.set(z.x, 0, z.z);
+      animateZombieRig(z, z.phaseSeed);
+      continue;
+    }
+
+    const absX = Math.abs(z.x), absZ = Math.abs(z.z);
+    const sideWall = absX > absZ ? walls.find((w) => w.id === (z.x > 0 ? 'EAST' : 'WEST')) : walls.find((w) => w.id === (z.z > 0 ? 'SOUTH' : 'NORTH'));
+    const outDist = Math.max(absX, absZ) - SHELTER_HALF;
+    if (sideWall && sideWall.hp > 0 && outDist > -0.5 && outDist < 2.6) {
+      z.rig.group.rotation.y = Math.atan2(-z.x, -z.z);
+      if (z.cd <= 0) {
+        z.cd = 40; sideWall.hp = Math.max(0, sideWall.hp - z.dmg);
+        if (z.kind === 'BOOMER') { z.alive = false; scene.remove(z.rig.group); createFireZone(survivors[0], z.x, z.z, 5.0, 75); }
+        if (sideWall.hp <= 0) {
+          sideWall.group.visible = false;
+          addChat('防线破裂', '#ff4560', `💥 【${sideWall.name}】已被尸潮撞碎！`, 'INFO', '💥 破墙', 'hot');
+        }
+      }
+    } else {
+      const dCore = Math.hypot(z.x, z.z) || 1;
+      z.rig.group.rotation.y = Math.atan2(-z.x, -z.z);
+      if (dCore > 4.2) { z.x -= (z.x / dCore) * z.spd * trapSlow; z.z -= (z.z / dCore) * z.spd * trapSlow; }
+      else if (z.cd <= 0) {
+        z.cd = 42; coreHp = Math.max(0, coreHp - z.dmg);
+        if (coreHp <= 0) { gameOver = true; addChat('避难所沦陷', '#ff4560', `💀 庇护所核心在第 ${day} 夜被摧毁！`, 'INFO', '💀 沦陷', 'hot'); }
+      }
+    }
+    z.rig.group.position.set(z.x, 0, z.z);
+    animateZombieRig(z, z.phaseSeed);
+  }
+
+  // 更新四面围墙光条颜色
+  walls.forEach((w) => {
+    const r = w.hp / w.maxHp;
+    w.trimMat.color.setHex(r > 0.55 ? 0x34d399 : (r > 0.25 ? 0xfbbf24 : 0xff4560));
+  });
+
+  // 清理激光特效
+  for (let i = fxList.length - 1; i >= 0; i--) {
+    fxList[i].life--;
+    if (fxList[i].life <= 0) { scene.remove(fxList[i].mesh); fxList.splice(i, 1); }
+  }
+}
+
+// =============================================================================
+// 8. 实时 2D 孤镇战术小地图渲染 + M5 观察面板 + 悬浮快捷栏同步
+// =============================================================================
+const mmCanvas = document.getElementById('minimapCanvas');
+const mmCtx = mmCanvas.getContext('2d');
+
+function renderMinimap() {
+  const W = 170, H = 170;
+  const toM = (val) => ((val + 105) / 210) * W;
+  mmCtx.fillStyle = '#070d1a'; mmCtx.fillRect(0, 0, W, H);
+
+  // 公路十字
+  mmCtx.fillStyle = '#1b2436';
+  mmCtx.fillRect(toM(-7), 0, toM(7) - toM(-7), H);
+  mmCtx.fillRect(0, toM(-7), W, toM(7) - toM(-7));
+
+  // 中央庇护所与四墙状态
+  const s0 = toM(-SHELTER_HALF), s1 = toM(SHELTER_HALF);
+  mmCtx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+  mmCtx.fillRect(s0, s0, s1 - s0, s1 - s0);
+  walls.forEach((w) => {
+    mmCtx.strokeStyle = w.hp <= 0 ? '#475569' : (w.hp < w.maxHp * 0.45 ? '#fbbf24' : '#34d399');
+    mmCtx.lineWidth = 2.4;
+    mmCtx.beginPath();
+    if (w.id === 'NORTH') { mmCtx.moveTo(s0, s0); mmCtx.lineTo(s1, s0); }
+    else if (w.id === 'SOUTH') { mmCtx.moveTo(s0, s1); mmCtx.lineTo(s1, s1); }
+    else if (w.id === 'WEST') { mmCtx.moveTo(s0, s0); mmCtx.lineTo(s0, s1); }
+    else { mmCtx.moveTo(s1, s0); mmCtx.lineTo(s1, s1); }
+    mmCtx.stroke();
+  });
+
+  // 四大镇区小字标识
+  mmCtx.fillStyle = 'rgba(148, 163, 184, 0.78)'; mmCtx.font = '700 8.5px sans-serif'; mmCtx.textAlign = 'center';
+  mmCtx.fillText('北伐木', toM(0), toM(-64));
+  mmCtx.fillText('南加油', toM(0), toM(68));
+  mmCtx.fillText('东废铁', toM(66), toM(4));
+  mmCtx.fillText('西医院', toM(-66), toM(4));
+
+  // 资源堆 & 世界道具
+  resourceNodes.forEach((n) => {
+    if (n.amount <= 0) return;
+    mmCtx.fillStyle = n.kind === 'WOOD' ? '#d97706' : (n.kind === 'SCRAP' ? '#38bdf8' : '#34d399');
+    mmCtx.fillRect(toM(n.x) - 2, toM(n.z) - 2, 4, 4);
+  });
+  worldItems.forEach((it) => {
+    mmCtx.fillStyle = '#fde047';
+    mmCtx.beginPath(); mmCtx.arc(toM(it.x), toM(it.z), 2.4, 0, Math.PI * 2); mmCtx.fill();
+  });
+  // 燃烧火海
+  fireZones.forEach((fz) => {
+    mmCtx.fillStyle = 'rgba(251, 146, 60, 0.5)';
+    mmCtx.beginPath(); mmCtx.arc(toM(fz.x), toM(fz.z), 6, 0, Math.PI * 2); mmCtx.fill();
+  });
+
+  // 黄金空投脉冲
+  if (airdrop.active) {
+    const r = 4 + Math.sin(tick * 0.18) * 2;
+    mmCtx.strokeStyle = '#fbbf24'; mmCtx.lineWidth = 1.6;
+    mmCtx.beginPath(); mmCtx.arc(toM(airdrop.x), toM(airdrop.z), r, 0, Math.PI * 2); mmCtx.stroke();
+  }
+
+  // 丧尸红点 & Boss 紫点
+  zombies.forEach((z) => {
+    if (!z.alive) return;
+    mmCtx.fillStyle = z.kind === 'BOSS' ? '#c084fc' : '#ff4560';
+    mmCtx.beginPath(); mmCtx.arc(toM(z.x), toM(z.z), z.kind === 'BOSS' ? 4 : 2, 0, Math.PI * 2); mmCtx.fill();
+  });
+
+  // 4 名幸存者
+  survivors.forEach((s, i) => {
+    if (!s.alive) return;
+    const mx = toM(s.x), mz = toM(s.z);
+    if (s.downed) {
+      mmCtx.strokeStyle = '#ff4560'; mmCtx.lineWidth = 1.8;
+      mmCtx.beginPath(); mmCtx.arc(mx, mz, 5 + Math.sin(tick * 0.25) * 2, 0, Math.PI * 2); mmCtx.stroke();
+    }
+    mmCtx.fillStyle = s.color;
+    mmCtx.beginPath(); mmCtx.arc(mx, mz, i === focusIdx ? 4.2 : 3.2, 0, Math.PI * 2); mmCtx.fill();
+    if (i === focusIdx) { mmCtx.strokeStyle = '#fff'; mmCtx.lineWidth = 1.2; mmCtx.stroke(); }
+  });
+}
+
+window.focusSurvivor = (idx) => { focusIdx = idx; renderHud(); };
+function pct(a, b) { return b > 0 ? `${Math.round((a / b) * 100)}%` : '0%'; }
+
+function renderObserverPanel(f) {
+  const card = document.getElementById('observerCard');
+  card.style.display = observerOpen ? 'block' : 'none';
+  if (!observerOpen || !f) return;
+
+  const st = f.sharedState, pl = st.activePlan;
+  document.getElementById('obsSourceTag').textContent = st.lastDecisionSource;
+
+  if (fairCompetitiveMode && !f.isHuman && !gameOver) {
+    document.getElementById('obsBody').innerHTML = `<div style="font-size:10.5px;color:#fbbf24;margin-top:6px;">🔒 公平竞技模式已隐藏 ${f.codename} 的私有计划，赛后解锁。</div>`;
+  } else {
+    const evList = (pl?.evidence || []).map((e) => `<div>· ${e}</div>`).join('') || '<div>· 常规态势巡检</div>';
+    const jList = Object.values(st.judgments).map((j) => `<div>· <b>${j.subjectName}</b> (可靠 <span style="color:${j.reliability >= 0 ? '#34d399' : '#ff4560'}">${j.reliability >= 0 ? '+' : ''}${j.reliability}</span>)：${j.summary}</div>`).join('') || '<div>· 尚无历史履约/背叛记录</div>';
+    const cList = commitments.filter((c) => c.actor === f.rawName).slice(-3).map((c) => `<div>· [${c.commitmentId}] 对${c.promisedTo}: ${c.type} → <b>${c.status}</b></div>`).join('') || '<div>· 暂无个人承诺</div>';
+
+    document.getElementById('obsBody').innerHTML = `
+      <div class="obs-kv">
+        <span class="obs-k">角色</span><span class="obs-v" style="color:${f.color};">${f.codename} (${f.mbti})</span>
+        <span class="obs-k">目标</span><span class="obs-v">${st.currentGoal}</span>
+        <span class="obs-k">计划</span><span class="obs-v">${pl ? `${pl.approach} [${pl.resourcePolicy}]` : '自由探索'}</span>
+        <span class="obs-k">状态</span><span class="obs-v">${st.lastLatencyMs}ms ｜ ${pl?.status || 'IDLE'}${st.lastSilenceReason ? ` ｜ 🔇${SILENCE_LABEL[st.lastSilenceReason]}` : ''}</span>
+      </div>
+      <div class="obs-subhead">🔍 关键依据</div><div class="obs-list">${evList}</div>
+      <div class="obs-subhead">🤝 承诺追踪</div><div class="obs-list">${cList}</div>
+      <div class="obs-subhead">🧭 CICERO 主观判断</div><div class="obs-list">${jList}</div>
+    `;
+  }
+
+  const cRes = m5Tel.commitmentsFulfilled + m5Tel.commitmentsFailed + m5Tel.commitmentsAbandoned + m5Tel.commitmentsBetrayed;
+  document.getElementById('obsTelemetry').innerHTML = `
+    <div>有效决策: <b>${m5Tel.validDecisions}</b></div>
+    <div>采纳/执行: <b>${pct(m5Tel.plansAdopted, m5Tel.validDecisions)}/${pct(m5Tel.plansExecuted, m5Tel.plansAdopted)}</b></div>
+    <div>过期/覆盖: <b>${m5Tel.staleDecisions}/${m5Tel.tacticOverrides}</b></div>
+    <div>提议接受: <b>${pct(m5Tel.proposalsAccepted, m5Tel.proposalsReceived)}</b></div>
+    <div>承诺履约: <b>${pct(m5Tel.commitmentsFulfilled, cRes)}</b> (违约${m5Tel.commitmentsBetrayed})</div>
+    <div>主动沉默: <b>${pct(m5Tel.intentionalSilences, m5Tel.speechOpps)}</b></div>
+  `;
+}
+
+function renderHud() {
+  const duskWarn = phase === 'DAY' && phaseTimer < 360;
+  document.getElementById('phaseBadge').textContent = gameOver
+    ? (coreHp > 0 ? '🏆 5夜存活通关' : '💀 庇护所沦陷')
+    : `${phase === 'DAY' ? (duskWarn ? '🌇' : '☀') : '🌙'} 第 ${day} / 5 天 · ${phase === 'DAY' ? (duskWarn ? '黄昏预警·速回城!' : '白天探索协商') : '血月尸潮攻防'} (${Math.ceil(phaseTimer / 60)}s)`;
+  document.getElementById('coreHpTxt').textContent = `${Math.round(coreHp)}/${coreMaxHp}`;
+  document.getElementById('coreFill').style.width = `${(coreHp / coreMaxHp) * 100}%`;
+  document.getElementById('zombieCountTxt').textContent = `尸潮: ${zombies.filter((z) => z.alive).length}`;
+  document.getElementById('airdropStatusTxt').textContent = airdrop.active
+    ? `📦 空投: ${airdrop.x > 0 ? '东' : '西'}${airdrop.z > 0 ? '南' : '北'}郊区`
+    : '📦 空投: 已拾取';
+
+  const me = survivors[humanMode ? 0 : focusIdx] || survivors[0];
+  if (me) {
+    document.getElementById('focusTitle').textContent = `${me.slotIndex + 1}号 · ${me.codename}`;
+    document.getElementById('focusTitle').style.color = me.color;
+    document.getElementById('focusZoneBadge').textContent = getZoneName(me.x, me.z);
+    document.getElementById('minimapCoords').textContent = `${Math.round(me.x)}, ${Math.round(me.z)}`;
+    document.getElementById('resWood').textContent = Math.round(me.wood);
+    document.getElementById('resScrap').textContent = Math.round(me.scrap);
+    document.getElementById('resGun').textContent = `Lv${me.gunLv} / ${me.contribScore}`;
+
+    ['medkit', 'molotov', 'trap', 'stim'].forEach((k) => {
+      const n = me.items[k] || 0;
+      document.getElementById(`cnt_${k}`).textContent = n;
+      document.getElementById(`slot_${k}`).classList.toggle('empty', n <= 0);
+    });
+  }
+
+  document.getElementById('wallsGrid').innerHTML = walls.map((w) => {
+    const p = Math.round((w.hp / w.maxHp) * 100);
+    return `<div class="wall-pill"><span>${w.name}</span><b style="color:${p <= 0 ? '#ff4560' : (p < 50 ? '#fbbf24' : '#34d399')};">${p <= 0 ? '破' : `${p}%`}</b></div>`;
+  }).join('');
+
+  document.getElementById('svList').innerHTML = survivors.map((s, i) => `
+    <div class="sv-row ${i === focusIdx ? 'focused' : ''} ${s.downed ? 'downed' : ''}" style="border-left-color:${s.color};" onclick="focusSurvivor(${i})">
+      <div style="display:flex;justify-content:space-between;font-weight:800;">
+        <span style="color:${s.color};">${i + 1}号 ${s.codename} ${s.downed ? '🆘倒地' : ''}</span>
+        <span>🔫Lv${s.gunLv} ｜ 🤝<b style="color:${s.contribScore === 0 ? '#ff4560' : '#34d399'};">${s.contribScore}</b> ｜ 杀${s.kills}</span>
+      </div>
+      <div class="sv-items-mini">📍${getZoneName(s.x, s.z)} ｜ 🩹${s.items.medkit} 🔥${s.items.molotov} 🛡${s.items.trap} ⚡${s.items.stim}</div>
+      <div class="sv-thought">${s.isHuman ? '🎮 WASD移动 · 滚轮缩放 · Q/E/F/G用道具 · 1~4建家救人' : `🎯 ${s.sharedState.currentGoal} [${s.sharedState.activePlan?.resourcePolicy || 'BALANCED'}]${s.sharedState.lastSilenceReason ? ` 🔇${SILENCE_LABEL[s.sharedState.lastSilenceReason]}` : ''}`}</div>
+    </div>
+  `).join('');
+
+  renderObserverPanel(survivors[focusIdx] || survivors[0]);
+}
+
+const camPosSmooth = new THREE.Vector3(0, 26, 30);
+const camLookSmooth = new THREE.Vector3(0, 1, 0);
+
+function updateCameraAndLabels() {
+  const f = survivors[focusIdx] || survivors[0];
+  let dPos, dLook;
+  if (camMode === 0) { // 全局 220m 俯瞰
+    dPos = new THREE.Vector3(0, 108 * camZoom, 82 * camZoom);
+    dLook = new THREE.Vector3(0, 0, 0);
+  } else if (camMode === 1) { // 跟随角色（近中景清晰看到骨架、枪械与小镇建筑）
+    dPos = new THREE.Vector3(f.x, 22 * camZoom, f.z + 24 * camZoom);
+    dLook = new THREE.Vector3(f.x, 1.5, f.z);
+  } else { // 电影低视角
+    dPos = new THREE.Vector3(f.x + 12 * camZoom, 11 * camZoom, f.z + 15 * camZoom);
+    dLook = new THREE.Vector3(f.x, 1.8, f.z);
+  }
+  camPosSmooth.lerp(dPos, 0.12); camLookSmooth.lerp(dLook, 0.15);
+  camera.position.copy(camPosSmooth); camera.lookAt(camLookSmooth);
+
+  const tmp = new THREE.Vector3();
+  // 幸存者标签
+  survivors.forEach((s) => {
+    if (!s.alive) { s.tagEl.style.display = 'none'; return; }
+    tmp.set(s.x, 3.1, s.z).project(camera);
+    if (tmp.z > 1) { s.tagEl.style.display = 'none'; return; }
+    s.tagEl.style.display = 'block';
+    s.tagEl.style.left = `${(tmp.x * 0.5 + 0.5) * window.innerWidth}px`;
+    s.tagEl.style.top = `${(-tmp.y * 0.5 + 0.5) * window.innerHeight}px`;
+    const bHtml = (s.bubble && tick < s.bubbleUntil) ? `<div class="sv-bubble">${s.bubble}</div>` : '';
+    const hpPct = Math.max(0, Math.round((s.hp / s.maxHp) * 100));
+    s.tagEl.innerHTML = `${bHtml}<div class="sv-name" style="border-color:${s.downed ? '#ff4560' : s.color};">${s.downed ? `🆘 ${s.codename} (${Math.ceil(s.bleedTimer / 60)}s)` : `${s.codename} Lv${s.gunLv}`}</div><div class="sv-hpbar"><div class="sv-hpfill" style="width:${hpPct}%;"></div></div>`;
+  });
+
+  // 四大镇区浮标
+  districtTagEls.forEach((d) => {
+    tmp.set(d.x, 7.5, d.z).project(camera);
+    if (tmp.z > 1 || Math.abs(tmp.x) > 0.96 || Math.abs(tmp.y) > 0.92) { d.el.style.display = 'none'; return; }
+    d.el.style.display = 'block';
+    d.el.style.left = `${(tmp.x * 0.5 + 0.5) * window.innerWidth}px`;
+    d.el.style.top = `${(-tmp.y * 0.5 + 0.5) * window.innerHeight}px`;
+  });
+
+  // 飘字提示
+  for (let i = floatToasts.length - 1; i >= 0; i--) {
+    const ft = floatToasts[i]; ft.life--; ft.y += 0.04;
+    if (ft.life <= 0) { ft.el.remove(); floatToasts.splice(i, 1); continue; }
+    tmp.set(ft.x, ft.y, ft.z).project(camera);
+    ft.el.style.left = `${(tmp.x * 0.5 + 0.5) * window.innerWidth}px`;
+    ft.el.style.top = `${(-tmp.y * 0.5 + 0.5) * window.innerHeight}px`;
+    ft.el.style.opacity = String(Math.min(1, ft.life / 20));
+  }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  stepSim();
+
+  coreRingA.rotation.z += 0.025;
+  coreRingB.rotation.y -= 0.032;
+  if (airdrop.active) crateMesh.rotation.y += 0.03;
+  worldItems.forEach((it) => { it.box.rotation.y += 0.04; it.box.position.y = 1.0 + Math.sin(tick * 0.08 + it.x) * 0.22; });
+  flickeringFlames.forEach((fl, i) => { fl.scale.y = 0.85 + Math.sin(tick * 0.25 + i * 2) * 0.28; });
+  campfireLight.intensity = 1.5 + Math.sin(tick * 0.22) * 0.45;
+
+  updateCameraAndLabels();
+  if (tick % 6 === 0) { renderHud(); renderMinimap(); }
+  renderer.render(scene, camera);
+}
+
+// =============================================================================
+// 9. 输入事件与外部 MCP 接管钩子
+// =============================================================================
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+renderer.domElement.addEventListener('wheel', (e) => {
+  camZoom = Math.max(0.55, Math.min(2.1, camZoom + (e.deltaY > 0 ? 0.1 : -0.1)));
+}, { passive: true });
+
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+  if (e.code === 'Digit1') humanAction('REPAIR_WALL');
+  else if (e.code === 'Digit2') humanAction('BUILD_TURRET');
+  else if (e.code === 'Digit3') humanAction('UPGRADE_GUN');
+  else if (e.code === 'Digit4') humanAction('RESCUE_NEAR');
+  else if (e.code === 'KeyQ') useItem('medkit');
+  else if (e.code === 'KeyE') useItem('molotov');
+  else if (e.code === 'KeyF') useItem('trap');
+  else if (e.code === 'KeyG') useItem('stim');
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+document.getElementById('sendChatBtn').addEventListener('click', () => {
+  const inp = document.getElementById('humanChatInput');
+  if (inp.value.trim()) { sendHumanMessage('REQUEST', inp.value.trim()); inp.value = ''; }
+});
+document.getElementById('humanChatInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.value.trim()) { sendHumanMessage('REQUEST', e.target.value.trim()); e.target.value = ''; }
+});
+document.getElementById('humanBtn').addEventListener('click', (e) => {
+  humanMode = !humanMode; e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类手操 1号' : '🤖 4 AI 自主博弈';
+  initGame();
+});
+document.getElementById('obsBtn').addEventListener('click', (e) => {
+  observerOpen = !observerOpen; e.target.classList.toggle('active', observerOpen);
+  e.target.textContent = observerOpen ? '👁 决策面板: 开' : '👁 决策面板: 关';
+  renderHud();
+});
+document.getElementById('fairBtn').addEventListener('click', (e) => {
+  fairCompetitiveMode = !fairCompetitiveMode; e.target.classList.toggle('active', fairCompetitiveMode);
+  e.target.textContent = fairCompetitiveMode ? '🔒 竞技隐藏模式' : '🔓 开发者透视';
+  renderHud();
+});
+document.getElementById('camBtn').addEventListener('click', (e) => {
+  camMode = (camMode + 1) % 3;
+  e.target.textContent = camMode === 0 ? '🎥 全局220m俯瞰' : (camMode === 1 ? '🎥 跟随角色视角' : '🎥 电影低视角');
+});
+document.getElementById('voiceBtn').addEventListener('click', (e) => {
+  const on = window.AGENT_ARENA_VOICE ? window.AGENT_ARENA_VOICE.toggle() : false;
+  e.target.classList.toggle('active', on);
+  e.target.textContent = on ? '🔊 语音: 开' : '🔇 语音: 关';
+});
+document.getElementById('skipPhaseBtn').addEventListener('click', () => { if (phase === 'DAY' && !gameOver) beginNight(); });
+document.getElementById('restartBtn').addEventListener('click', initGame);
+
+document.getElementById('briefBtn').addEventListener('click', () => {
+  document.getElementById('briefInput').value = preMatchBriefing;
+  document.getElementById('briefModal').classList.add('show');
+});
+document.getElementById('closeBriefBtn').addEventListener('click', () => document.getElementById('briefModal').classList.remove('show'));
+document.getElementById('saveBriefBtn').addEventListener('click', () => {
+  const v = document.getElementById('briefInput').value.trim();
+  if (v) preMatchBriefing = v;
+  document.getElementById('briefModal').classList.remove('show');
+  initGame();
+});
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  llmStats.ok = 0; llmStats.fail = 0;
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (isLlmOn()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 9)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 LLM: 关'; }
+  updateLlmUi();
+});
+
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const s = survivors[dec.slotIndex];
+  if (!s || !s.alive || gameOver) return;
+  adoptDecisionForSurvivor(s, {
+    decisionId: dec.decisionId || `mcp_${tick}`,
+    goal: dec.goal || dec.tactic || 'DEFEND_CORE',
+    target: dec.target || 'NORTH',
+    evidence: dec.evidence || ['MCP_EXTERNAL_AGENT'],
+    plan: dec.plan || { approach: 'MCP外部接管', primarySkill: dec.goal || 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.5, validIf: [], abortIf: [] },
+    communication: dec.speak && dec.text ? { type: 'SOCIAL', alignment: 'HONEST', message: dec.text } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+  }, 'EXTERNAL_AGENT', 0, false);
+  renderHud();
+};
+
+initGame();
+animate();
+</script>
+</body>
+</html>

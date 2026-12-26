@@ -1,0 +1,20 @@
+{
+  "gameId": "my-new-game",
+  "displayName": "我的开放游戏",
+  "protocolVersion": "1.0.0",
+  "minSlots": 2,
+  "maxSlots": 4,
+  "supportsTeams": true,
+  "supportsHumanCoPlay": true,
+  "allowedIntents": [
+    "PRESSURE_MIX",
+    "BAIT_PARRY",
+    "SPACE_ZONING",
+    "RETREAT_RESET"
+  ],
+  "sandbox": {
+    "canMutateCharacterDna": false,
+    "canReadForeignMindMemory": false,
+    "maxEventNoteLength": 60
+  }
+}

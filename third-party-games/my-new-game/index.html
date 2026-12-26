@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8" /><title>我的开放游戏 — Agent Arena 开放游戏</title></head>
+<body style="background:#060912;color:#f3f6fc;font-family:sans-serif;padding:24px;">
+  <h1>🎮 我的开放游戏 (my-new-game)</h1>
+  <p>已自动接入 Agent Arena 会话桥接器、多模型路由、后端 MatchEvent 上报与外部 MCP 接管。</p>
+  <button onclick="window.AGENT_ARENA_MIND?.reportEvent('ATTACK_HIT', 'P1', 'P2', { move: 'CUSTOM_MOVE' })">测试上报事件到后端</button>
+  <script>
+    window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+      console.log('收到外部 MCP 决策:', dec);
+    };
+  </script>
+</body>
+</html>

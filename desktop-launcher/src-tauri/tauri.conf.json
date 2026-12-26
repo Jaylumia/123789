@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Agent Arena Launcher",
+  "version": "1.0.0",
+  "identifier": "com.agentarena.launcher",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:8788/platform-lobby.html"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Agent Arena · 桌面开放 AI 游戏启动器",
+        "url": "index.html",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1100,
+        "minHeight": 720,
+        "resizable": true,
+        "center": true
+      },
+      {
+        "label": "overlay",
+        "title": "Agent Arena · In-Game Overlay",
+        "url": "http://127.0.0.1:8788/desktop-overlay.html",
+        "width": 410,
+        "height": 620,
+        "alwaysOnTop": true,
+        "transparent": true,
+        "decorations": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/icon.ico",
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png"
+    ],
+    "resources": {
+      "../../platform-hub-server.mjs": "resources/platform-hub-server.mjs",
+      "../../platform-lobby.html": "resources/platform-lobby.html",
+      "../../platform-session-bridge.js": "resources/platform-session-bridge.js",
+      "../../platform-voice-engine.js": "resources/platform-voice-engine.js",
+      "../../desktop-overlay.html": "resources/desktop-overlay.html",
+      "../../ai-werewolf-arena.html": "resources/ai-werewolf-arena.html",
+      "../../drift-kart-3d-v5-physics.html": "resources/drift-kart-3d-v5-physics.html",
+      "../../wuxia-sky-platform-3d-v3-grand.html": "resources/wuxia-sky-platform-3d-v3-grand.html",
+      "../../fighter-arcade-v4-physics-llm.html": "resources/fighter-arcade-v4-physics-llm.html",
+      "../../third-party-heist-arena.html": "resources/third-party-heist-arena.html",
+      "../../external-games/cyber-dice-duel": "resources/external-games/cyber-dice-duel"
+    }
+  }
+}

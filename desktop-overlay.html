@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena · 游戏内悬浮层 (In-Game Overlay)</title>
+<style>
+  :root { --bg: rgba(7, 11, 22, 0.86); --border: rgba(56, 189, 248, 0.35); --text: #f3f6fc; --muted: #94a3b8; --gold: #fbbf24; --cyan: #38bdf8; --green: #34d399; --red: #ff4560; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+    background: transparent; color: var(--text); height: 100vh; padding: 10px;
+  }
+  .overlay-shell {
+    height: 100%; display: flex; flex-direction: column; gap: 10px;
+    background: var(--bg); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 12px;
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65);
+  }
+  .top-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.1);
+    -webkit-app-region: drag;
+  }
+  .btn {
+    padding: 4px 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 11px; font-weight: 700;
+    cursor: pointer; -webkit-app-region: no-drag;
+  }
+  .btn.active { background: rgba(52, 211, 153, 0.25); border-color: var(--green); color: #6ee7b7; }
+  .director-box {
+    padding: 8px 10px; border-radius: 10px; background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.4); font-size: 11.5px; color: #fde68a; line-height: 1.45;
+  }
+  .section-lbl { font-size: 11px; color: var(--cyan); font-weight: 800; display: flex; justify-content: space-between; }
+  .scroll-box {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;
+  }
+  .item {
+    padding: 7px 9px; border-radius: 9px; background: rgba(255,255,255,0.045);
+    border-left: 3px solid var(--cyan); font-size: 11.5px; line-height: 1.4;
+  }
+  .item.hot { border-left-color: var(--red); background: rgba(255, 69, 96, 0.12); }
+  .item.ally { border-left-color: var(--green); background: rgba(52, 211, 153, 0.10); }
+</style>
+</head>
+<body>
+<div class="overlay-shell">
+  <div class="top-bar">
+    <div>
+      <b style="font-size:13px;color:var(--cyan);">🪟 Agent Arena Overlay</b>
+      <span id="connBadge" style="font-size:10px;color:var(--gold);margin-left:6px;">连接守护进程...</span>
+    </div>
+    <div style="display:flex;gap:5px;">
+      <button class="btn" id="voiceToggleBtn">🔇 语音</button>
+      <button class="btn" id="refreshBtn">🔄</button>
+    </div>
+  </div>
+
+  <div class="director-box">
+    <b>🎬 AI 导演焦点：</b><span id="dirText">正在监听外部游戏进程事件流...</span>
+  </div>
+
+  <div class="section-lbl"><span>🧠 实时 AI 思考与决策流（外部进程同步）</span><span id="procCount">0 进程</span></div>
+  <div class="scroll-box" id="decisionFeed"></div>
+
+  <div class="section-lbl"><span>🕸 动态有向关系变化</span><span id="evCount">0 事件</span></div>
+  <div class="scroll-box" id="relFeed" style="max-height:170px;"></div>
+</div>
+
+<script src="/platform-voice-engine.js"></script>
+<script>
+const decItems = [];
+
+function pushDecision(d) {
+  decItems.unshift(d);
+  if (decItems.length > 30) decItems.pop();
+  document.getElementById('decisionFeed').innerHTML = decItems.map(x => `
+    <div class="item ${x.degraded ? 'hot' : ''}">
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);">
+        <span><b>${x.codename || x.seatId}</b> · ${x.gameId || 'external'} [${x.phase || 'TURN'}]</span>
+        <span>${x.degraded ? '⚠degraded' : `${x.latencyMs || 0}ms`}</span>
+      </div>
+      <div style="color:#c4b5fd;margin-top:2px;">💭 ${x.thought || '...'}</div>
+      <div style="color:#7dd3fc;font-size:11px;margin-top:2px;">⚡ 动作：<code>${JSON.stringify(x.action || {})}</code></div>
+      ${x.speak && x.utterance ? `<div style="color:#fff;font-weight:700;margin-top:2px;">🎙「${x.utterance}」</div>` : ''}
+    </div>
+  `).join('');
+  if (d.speak && d.utterance) window.AGENT_ARENA_VOICE?.speak(d.codename || d.seatId, d.utterance, d.mbti || 'ENTP');
+}
+
+async function refreshSnapshot() {
+  try {
+    const [rIns, rDir, rProc] = await Promise.all([
+      fetch('/api/inspector/summary'),
+      fetch('/api/director/highlights'),
+      fetch('/api/launcher/processes'),
+    ]);
+    if (rDir.ok) {
+      const dd = await rDir.json();
+      if (dd.highlights?.[0]) document.getElementById('dirText').textContent = dd.highlights[0].headline;
+    }
+    if (rProc.ok) {
+      const dp = await rProc.json();
+      const running = (dp.processes || []).filter(p => p.status === 'RUNNING').length;
+      document.getElementById('procCount').textContent = `${running} 运行中`;
+    }
+    if (rIns.ok) {
+      const di = await rIns.json();
+      document.getElementById('evCount').textContent = `${(di.recentEvents || []).length} 事件`;
+      const relLines = [];
+      Object.values(di.minds || {}).forEach(m => {
+        Object.entries(m.relationships || {}).forEach(([tgt, rel]) => {
+          relLines.push({ from: m.codename, to: tgt, ...rel });
+        });
+      });
+      document.getElementById('relFeed').innerHTML = relLines.length
+        ? relLines.slice(0, 12).map(r => `
+            <div class="item ${r.resentment > 20 ? 'hot' : 'ally'}">
+              <b>${r.from}</b> → <b>${r.to}</b> ｜ 怨恨 <b style="color:#ff4560;">${r.resentment}</b> ｜ 信任 <b style="color:#34d399;">${r.trust}</b> (证据 ${r.evidenceCount})
+            </div>
+          `).join('')
+        : '<div style="font-size:11px;color:var(--muted);">暂无有向关系变化。</div>';
+    }
+  } catch {}
+}
+
+try {
+  const es = new EventSource('/api/stream/events');
+  es.addEventListener('connected', () => {
+    const b = document.getElementById('connBadge');
+    b.textContent = '🟢 守护进程实时同步'; b.style.color = '#34d399';
+  });
+  es.addEventListener('sdk_decision', (ev) => {
+    try { pushDecision(JSON.parse(ev.data)); } catch {}
+  });
+  es.addEventListener('match_event', () => refreshSnapshot());
+} catch {}
+
+document.getElementById('voiceToggleBtn').addEventListener('click', (e) => {
+  const on = window.AGENT_ARENA_VOICE?.toggle();
+  e.target.classList.toggle('active', Boolean(on));
+  e.target.textContent = on ? '🔊 语音' : '🔇 语音';
+});
+document.getElementById('refreshBtn').addEventListener('click', refreshSnapshot);
+refreshSnapshot();
+setInterval(refreshSnapshot, 4000);
+</script>
+</body>
+</html>

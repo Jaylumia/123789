@@ -1,0 +1,67 @@
+{
+  "gameId": "cyber-dice-duel",
+  "displayName": "🎲 赛博吹牛骰子 (Python独立进程SDK样板)",
+  "version": "1.0.0",
+  "protocolVersion": "2.0.0",
+  "engine": "python",
+  "description": "4人暗骰心理博弈（独立外部进程，动态注入Action Schema，零改动接入平台角色、多模型池与跨局关系）",
+  "executable": {
+    "command": "python",
+    "args": [
+      "game.py"
+    ]
+  },
+  "clockMode": "TURN_BASED",
+  "visibilityMode": "PER_SEAT_SECRET",
+  "topology": {
+    "modes": [
+      "SOLO_FFA"
+    ],
+    "minSeats": 2,
+    "maxSeats": 4,
+    "allowHuman": false
+  },
+  "actionSchemas": {
+    "BID_OR_CHALLENGE": {
+      "type": "object",
+      "properties": {
+        "move": {
+          "type": "string",
+          "enum": [
+            "RAISE_BID",
+            "CHALLENGE_LIAR",
+            "BLUFF_TAUNT"
+          ],
+          "description": "叫更高点数、当场开盒质疑上一家吹牛、或虚张声势加码挑衅"
+        },
+        "claimCount": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20,
+          "description": "你宣称全场至少有多少颗该点数骰子"
+        },
+        "claimFace": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "你宣称的骰子点数 (1..6)"
+        }
+      },
+      "required": [
+        "move",
+        "claimCount",
+        "claimFace"
+      ],
+      "defaultFallback": {
+        "move": "CHALLENGE_LIAR",
+        "claimCount": 2,
+        "claimFace": 2
+      }
+    }
+  },
+  "sandbox": {
+    "canMutateCharacterDna": false,
+    "canReadForeignMindMemory": false,
+    "maxEventNoteLength": 80
+  }
+}

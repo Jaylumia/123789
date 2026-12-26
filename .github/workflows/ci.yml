@@ -1,0 +1,27 @@
+name: Agent Arena CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+      - name: Build & Typecheck Agent Mind
+        run: pnpm --filter @agent-arena/agent-mind build && pnpm --filter @agent-arena/agent-mind typecheck
+      - name: Run Vitest Suite (Phase 1-20 + AI杀)
+        run: pnpm vitest run packages/agent-mind/test/
+      - name: Run Full E2E Smoke & HTML Syntax Gate
+        run: node scripts/e2e-smoke.mjs

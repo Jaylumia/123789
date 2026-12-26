@@ -1,0 +1,55 @@
+{
+  "gameId": "cyber-rps",
+  "displayName": "赛博猜拳卡带",
+  "version": "1.0.0",
+  "protocolVersion": "2.0.0",
+  "engine": "web",
+  "description": "赛博猜拳卡带 — 基于 Agent Arena 开放协议 v2.0 (web / REALTIME_ASYNC) 构建",
+  "executable": {
+    "entryUrl": "index.html"
+  },
+  "clockMode": "REALTIME_ASYNC",
+  "visibilityMode": "PER_SEAT_SECRET",
+  "topology": {
+    "modes": [
+      "SOLO_FFA",
+      "FIXED_TEAMS"
+    ],
+    "minSeats": 2,
+    "maxSeats": 4,
+    "allowHuman": true
+  },
+  "actionSchemas": {
+    "MAIN_PHASE": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "ATTACK",
+            "DEFEND",
+            "COOPERATE",
+            "BLUFF"
+          ]
+        },
+        "intensity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "defaultFallback": {
+        "action": "DEFEND",
+        "intensity": 1
+      }
+    }
+  },
+  "sandbox": {
+    "canMutateCharacterDna": false,
+    "canReadForeignMindMemory": false,
+    "maxEventNoteLength": 80
+  }
+}
