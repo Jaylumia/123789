@@ -229,10 +229,21 @@
 
       <div class="glass">
         <div class="section-title">
-          <span>2. 房间槽位调度（每个槽位可绑定不同模型 / 人类 / 外部 MCP）</span>
-          <div style="display:flex;gap:6px;">
-            <button class="btn" id="autoAssignModelsBtn">🎲 轮流分配模型池</button>
-            <button class="btn" id="addHumanSlotBtn">🎮 设1号位为人类</button>
+          <span>2. 房间槽位调度（平台级双模型：快脑管实时 / 慢脑管推理）</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn gold" id="resetSlotsToGlobalBtn" title="只把已开大模型的槽位恢复为跟随顶部全局快/慢脑（绝不改动你设好的本地托管或人类槽位）">↺ 大模型全跟全局</button>
+            <button class="btn" id="allAiDualBtn" title="把全部槽位设为大模型并跟随全局快/慢脑">🤖 全员大模型</button>
+            <button class="btn" id="humanPlusLlmBtn" title="设1号位为人类手操，其余槽位设为大模型">🎮 1号人类其余大模型</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;padding:10px;border-radius:12px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.2);">
+          <div>
+            <label style="color:#38bdf8;font-weight:700;">⚡ 全局默认快脑（赛车/格斗/塔防/尸潮实时反应 · 推荐 Flash / 本地 Ollama）</label>
+            <select id="globalFastSelect"></select>
+          </div>
+          <div>
+            <label style="color:#a78bfa;font-weight:700;">🧠 全局默认慢脑（AI杀推理 / 深度策略 / 赛后复盘 · 推荐 GPT / DeepSeek）</label>
+            <select id="globalSlowSelect"></select>
           </div>
         </div>
         <div class="slots-grid" id="slotsGrid"></div>
@@ -291,13 +302,22 @@
         <div class="section-title"><span>➕ 添加独立 Agent 模型预设</span></div>
         <p class="muted" style="margin-bottom:10px;">可添加多个不同厂商或中转站的模型（DeepSeek / GPT / Claude / 本地 Ollama），在同房调度中自由分配给不同角色。</p>
         <div style="display:flex;flex-direction:column;gap:9px;">
-          <div><label>预设名称（方便区分）</label><input id="mName" placeholder="例如：GPT-6.2 中转 / DeepSeek-V3" /></div>
-          <div><label>Base URL（OpenAI 兼容，含 /v1）</label><input id="mUrl" placeholder="https://api.deepseek.com/v1" /></div>
-          <div><label>API Key（仅存本机浏览器 localStorage）</label><input id="mKey" type="password" placeholder="sk-..." /></div>
-          <div><label>Model ID</label><input id="mModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+          <div><label>预设名称（方便区分）</label><input id="mName" placeholder="例如：DeepSeek Flash 快脑 / GPT 慢脑 / 本地 Ollama" /></div>
+          <div><label>Base URL（OpenAI 兼容，含 /v1）</label><input id="mUrl" placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1" /></div>
+          <div><label>API Key（本地 Ollama/vLLM 可填 ollama 或留空）</label><input id="mKey" type="password" placeholder="sk-...（本地端侧推理可填 ollama）" /></div>
+          <div><label>Model ID</label><input id="mModel" placeholder="deepseek-flash / gpt-6.2-sol / qwen2.5:7b" /></div>
+          <div>
+            <label>双模型定位（快脑 / 慢脑）</label>
+            <select id="mTier">
+              <option value="fast">⚡ 快脑 (Fast Brain) — 实时竞速 / 格斗 / 塔防 / 端侧 Ollama</option>
+              <option value="slow">🧠 慢脑 (Slow Brain) — AI杀推理 / 深度博弈 / 赛后复盘</option>
+              <option value="auto">🔄 通用 (Auto) — 快慢皆可</option>
+            </select>
+          </div>
         </div>
         <div id="mTestStatus" class="muted" style="margin-top:8px;min-height:18px;word-break:break-all;"></div>
-        <div style="display:flex;gap:8px;margin-top:10px;">
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          <button class="btn" id="fillOllamaBtn">🏠 填入本地 Ollama 快脑</button>
           <button class="btn" id="testNewModelBtn">🔌 测试连通性</button>
           <button class="btn primary" id="saveModelBtn" style="flex:1;">💾 保存到模型池</button>
         </div>
@@ -497,15 +517,16 @@ POST http://127.0.0.1:8788/api/mcp/room/decision
 const STORAGE_KEYS = {
   ROSTER: 'AGENT_ARENA_ROSTER_V1',
   PRESETS: 'AGENT_ARENA_MODEL_PRESETS_V1',
+  DUAL_DEFAULTS: 'AGENT_ARENA_DUAL_MODEL_DEFAULTS_V1',
   SESSION: 'AGENT_ARENA_ROOM_SESSION',
 };
 
 const GAMES = [
-  { id: 'ai-werewolf',   name: '🐺 AI杀 · 霓虹夜影 (多模型狼人杀)', desc: '6/8/9人推理局 · 暗狼夜聊/先知/炼金/猎手/守卫/警长1.5票/语音开黑', maxSlots: 8, file: 'ai-werewolf-arena.html' },
-  { id: 'drift-kart-3d', name: '🏎 3D 极速道具赛 v5.0', desc: '真实物理(车重/动量碰撞/漂移/腾空) · 8车大环线', maxSlots: 8, file: 'drift-kart-3d-v5-physics.html' },
-  { id: 'wuxia-3d',      name: '⚔ 3D 玄天四方台 v3.0', desc: '1.8m真人骨架 · 144m双层悬崖大台 · 6大兵器Ring-Out', maxSlots: 6, file: 'wuxia-sky-platform-3d-v3-grand.html' },
-  { id: 'fighter-2d', name: '🥊 2D 街机格斗场 v6.0 (4大流派/远程波/爆气BC连)', desc: '4大格斗流派自动匹配基因 · 气功波对消/AB翻滚绕背/50气爆气浮空连/对手习惯剧本AI', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
-  { id: 'legion-td-3d', name: '⚔ 星穹军团 TD (4v4 排兵发怪对抗)', desc: '8线3D几何原型 · 金币摆兵/农民采木/团队攒木发雇佣大怪/国王决战', maxSlots: 8, file: 'legion-td-3d.html' },
+  { id: 'ai-werewolf',   name: '🐺 AI杀 · 霓虹夜影 M5 (CICERO怀疑矩阵/归票反水)', desc: '6/8/9人纯脑推理 · 暗狼夜聊/警长1.5票 · 归票承诺与反水追踪 + M5.0决策面板与公平防剧透', maxSlots: 9, file: 'ai-werewolf-arena.html' },
+  { id: 'drift-kart-3d', name: '🏎 3D 极速道具赛 M5 (条件道具/掩护挡道/承诺博弈)', desc: '6维基因转赛车性能 · M5驾驶剧本(挡道卡位/吸尾流/别车挤宿敌/让箱) + 条件道具触发器 + 决策观察面板', maxSlots: 8, file: 'drift-kart-3d-v5-physics.html' },
+  { id: 'wuxia-3d',      name: '⚔ 3D 玄天四方台 M5 (悬崖轰飞/临时结盟背刺)', desc: '6维属性实战 · 144m双层悬崖台/6大兵器 · 临时停火盟约与背刺推崖裁决 + M5.0决策面板', maxSlots: 6, file: 'wuxia-sky-platform-3d-v3-grand.html' },
+  { id: 'fighter-2d', name: '🥊 2D 街机格斗场 v8.0 · KOF骨骼版 (PixiJS骨骼/独立判定框/影跳多段超杀)', desc: 'PixiJS+Spine/DragonBones 2D骨骼动画 · 独立Hitbox/Hurtbox · 奔跑影跳/站蹲防/防御崩溃/打康/受身/多段超杀 · 活人快脑语音与复盘导出', maxSlots: 2, file: 'fighter-arcade-v4-physics-llm.html' },
+  { id: 'legion-td-3d', name: '⚔ 星穹军团 TD M5 (4v4 攒木齐发承诺/漏怪追责)', desc: '8线3D对抗 · 队内攒木齐发大怪/救国王/停贪农民协商承诺 · 违约偷发小怪追踪 + M5面板', maxSlots: 8, file: 'legion-td-3d.html' },
   { id: 'zombie-shelter-3d', name: '☣ 孤镇尸潮 v2.0 · 220m末日孤镇 (骨架人形/战术道具/M5博弈)', desc: '220m四大镇区废墟大地图 · 3D骨架人形与4种丧尸 · 急救包/燃烧弹/地刺/肾上腺素 · 实时小地图与M5协商承诺系统', maxSlots: 4, file: 'zombie-shelter-3d.html' },
 ];
 
@@ -522,6 +543,14 @@ const DEFAULT_ROSTER = [
 
 let roster = JSON.parse(localStorage.getItem(STORAGE_KEYS.ROSTER) || 'null') || JSON.parse(JSON.stringify(DEFAULT_ROSTER));
 let modelPresets = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRESETS) || '[]');
+let dualDefaults = JSON.parse(localStorage.getItem(STORAGE_KEYS.DUAL_DEFAULTS) || '{"fastPresetId":"","slowPresetId":""}');
+function guessModelTier(modelName, baseUrl = '') {
+  const s = `${modelName || ''} ${baseUrl || ''}`.toLowerCase();
+  if (/127\.0\.0\.1|localhost|ollama|flash|mini|turbo|nano|haiku|4b|7b|8b|small/.test(s)) return 'fast';
+  return 'slow';
+}
+modelPresets.forEach((p) => { if (!p.tier) p.tier = guessModelTier(p.model, p.baseUrl); });
+function saveDualDefaults() { localStorage.setItem(STORAGE_KEYS.DUAL_DEFAULTS, JSON.stringify(dualDefaults)); }
 let selectedGameId = 'drift-kart-3d';
 let matchMode = 'ffa';
 let enableRelationships = true;
@@ -559,15 +588,26 @@ async function checkServer() {
 // =============================================================================
 // 3. TAB 1: 房间调度 UI 渲染与同房多模型圆桌试跑
 // =============================================================================
+function getDefaultTierPresetId(tier) {
+  const saved = tier === 'fast' ? dualDefaults.fastPresetId : dualDefaults.slowPresetId;
+  if (saved && modelPresets.some((p) => p.id === saved)) return saved;
+  const matched = modelPresets.find((p) => p.tier === tier);
+  return matched?.id || modelPresets[0]?.id || '';
+}
+
 function rebuildSlots() {
   const game = GAMES.find(g => g.id === selectedGameId) || GAMES[0];
   const prev = roomSlots;
+  const defFast = getDefaultTierPresetId('fast');
   roomSlots = Array.from({ length: game.maxSlots }, (_, i) => {
     const old = prev[i];
     const ch = (old && roster.find(r => r.id === old.characterId)) ? old.characterId : roster[i % roster.length].id;
     const ctrl = old ? old.controllerType : (modelPresets.length > 0 ? 'LLM_API' : 'LOCAL_BOT');
-    const presetId = old?.presetId || (modelPresets[i % Math.max(1, modelPresets.length)]?.id || '');
-    return { slotIndex: i, characterId: ch, controllerType: ctrl, presetId };
+    const presetId = old?.presetId || defFast || (modelPresets[i % Math.max(1, modelPresets.length)]?.id || '');
+    const fastPresetId = old?.fastPresetId ?? '';
+    const slowPresetId = old?.slowPresetId ?? '';
+    const customOpen = Boolean(old?.customOpen || fastPresetId || slowPresetId);
+    return { slotIndex: i, characterId: ch, controllerType: ctrl, presetId, fastPresetId, slowPresetId, customOpen };
   });
   renderSlots();
 }
@@ -596,15 +636,37 @@ window.selectGame = function(gid) {
   rebuildSlots();
 };
 
+function buildPresetBindingObj(preset) {
+  if (!preset) return null;
+  return {
+    presetName: preset.presetName,
+    baseUrl: preset.baseUrl,
+    apiKey: preset.apiKey || 'local-edge-key',
+    model: preset.model,
+    tier: preset.tier || 'auto',
+  };
+}
+
 function renderSlots() {
   const grid = document.getElementById('slotsGrid');
+  const tierIcon = (t) => t === 'fast' ? '⚡' : (t === 'slow' ? '🧠' : '🔄');
+  const gFast = modelPresets.find((p) => p.id === getDefaultTierPresetId('fast'));
+  const gSlow = modelPresets.find((p) => p.id === getDefaultTierPresetId('slow'));
+
   grid.innerHTML = roomSlots.map((slot, idx) => {
     const ch = roster.find(r => r.id === slot.characterId) || roster[0];
-    const teamTag = matchMode === 'team' ? (idx % 2 === 0 ? '<span class="badge ok">蓝队 ALPHA</span>' : '<span class="badge miss">红队 BETA</span>') : `<span class="badge mbti">混战 #${idx + 1}</span>`;
+    const isKart = selectedGameId === 'drift-kart-3d';
+    const teamTag = matchMode === 'team'
+      ? (isKart
+        ? (idx < 4 ? '<span class="badge mbti">🔵 蓝队</span>' : '<span class="badge ok">🟢 绿队</span>')
+        : (idx % 2 === 0 ? '<span class="badge mbti">🔵 蓝队 ALPHA</span>' : '<span class="badge ok">🟢 绿队 BETA</span>'))
+      : `<span class="badge mbti">混战 #${idx + 1}</span>`;
     const charOpts = roster.map(r => `<option value="${r.id}" ${r.id === ch.id ? 'selected' : ''}>${r.codename} (${r.mbti})</option>`).join('');
-    const presetOpts = modelPresets.length
-      ? modelPresets.map(p => `<option value="${p.id}" ${p.id === slot.presetId ? 'selected' : ''}>🧠 ${p.presetName} (${p.model})</option>`).join('')
-      : '<option value="">（请先去「模型池」添加API）</option>';
+    const fastOpts = `<option value="">⚡ 跟随全局快脑 (${gFast ? gFast.model : '未设'})</option>` +
+      modelPresets.map(p => `<option value="${p.id}" ${p.id === slot.fastPresetId ? 'selected' : ''}>${tierIcon(p.tier)} ${p.presetName} (${p.model})</option>`).join('');
+    const slowOpts = `<option value="">🧠 跟随全局慢脑 (${gSlow ? gSlow.model : '未设'})</option>` +
+      modelPresets.map(p => `<option value="${p.id}" ${p.id === slot.slowPresetId ? 'selected' : ''}>${tierIcon(p.tier)} ${p.presetName} (${p.model})</option>`).join('');
+
     return `
       <div class="slot-card" style="border-top-color:${ch.colorHex};">
         <div class="slot-head">
@@ -619,13 +681,34 @@ function renderSlots() {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
           <select onchange="updateSlotChar(${idx}, this.value)">${charOpts}</select>
           <select onchange="updateSlotCtrl(${idx}, this.value)">
-            <option value="LLM_API" ${slot.controllerType === 'LLM_API' ? 'selected' : ''}>🧠 独立 LLM 模型</option>
+            <option value="LLM_API" ${slot.controllerType === 'LLM_API' ? 'selected' : ''}>🧠 双模型 LLM</option>
             <option value="HUMAN" ${slot.controllerType === 'HUMAN' ? 'selected' : ''}>🎮 人类玩家</option>
             <option value="MCP_EXTERNAL" ${slot.controllerType === 'MCP_EXTERNAL' ? 'selected' : ''}>🔌 外部 MCP 接入</option>
             <option value="LOCAL_BOT" ${slot.controllerType === 'LOCAL_BOT' ? 'selected' : ''}>🤖 本地托管</option>
           </select>
         </div>
-        ${slot.controllerType === 'LLM_API' ? `<select onchange="updateSlotPreset(${idx}, this.value)">${presetOpts}</select>` : ''}
+        ${slot.controllerType === 'LLM_API' ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 7px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.18);">
+            <div style="font-size:10px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              ${(slot.fastPresetId || slot.slowPresetId) ? '<span style="color:#fbbf24;font-weight:700;">自选</span>' : '<span style="color:#34d399;font-weight:700;">跟随全局</span>'}
+              · ⚡<b style="color:#7dd3fc;">${(modelPresets.find(p => p.id === slot.fastPresetId) || gFast)?.model || '未选'}</b>
+              / 🧠<b style="color:#c4b5fd;">${(modelPresets.find(p => p.id === slot.slowPresetId) || gSlow)?.model || '未选'}</b>
+            </div>
+            <button class="btn" style="padding:2px 7px;font-size:10px;flex-shrink:0;" onclick="toggleSlotCustomModel(${idx})">${slot.customOpen ? '收起' : '⚙ 自选'}</button>
+          </div>
+          ${slot.customOpen ? `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div>
+                <div style="font-size:10px;color:#38bdf8;margin-bottom:2px;">⚡ 快脑（实时反应）</div>
+                <select title="快脑：用于赛车/格斗/动作等实时反应" onchange="updateSlotFastPreset(${idx}, this.value)">${fastOpts}</select>
+              </div>
+              <div>
+                <div style="font-size:10px;color:#a78bfa;margin-bottom:2px;">🧠 慢脑（深度推理）</div>
+                <select title="慢脑：用于AI杀推理与深度策略" onchange="updateSlotSlowPreset(${idx}, this.value)">${slowOpts}</select>
+              </div>
+            </div>
+          ` : ''}
+        ` : ''}
         ${slot.controllerType === 'MCP_EXTERNAL' ? `<div style="font-size:10.5px;color:#7dd3fc;">🔌 等待外部 Agent 调用 /api/mcp/room/join 认领</div>` : ''}
       </div>
     `;
@@ -633,23 +716,41 @@ function renderSlots() {
 }
 
 window.updateSlotChar = (i, v) => { roomSlots[i].characterId = v; renderSlots(); };
-window.updateSlotCtrl = (i, v) => { roomSlots[i].controllerType = v; renderSlots(); };
-window.updateSlotPreset = (i, v) => { roomSlots[i].presetId = v; };
+window.updateSlotCtrl = (i, v) => { roomSlots[i].controllerType = v; renderSlots(); syncRoomSessionQuietly(); };
+window.toggleSlotCustomModel = (i) => { roomSlots[i].customOpen = !roomSlots[i].customOpen; renderSlots(); };
+window.updateSlotPreset = (i, v) => { roomSlots[i].presetId = v; roomSlots[i].fastPresetId = v; };
+function syncRoomSessionQuietly() {
+  const sess = buildCurrentRoomSession();
+  localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(sess));
+  if (serverOnline) {
+    fetch('/api/mcp/room/state', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sess),
+    }).catch(() => {});
+  }
+}
+window.updateSlotFastPreset = (i, v) => { roomSlots[i].fastPresetId = v; if (v) roomSlots[i].presetId = v; renderSlots(); syncRoomSessionQuietly(); };
+window.updateSlotSlowPreset = (i, v) => { roomSlots[i].slowPresetId = v; renderSlots(); syncRoomSessionQuietly(); };
 
 function buildCurrentRoomSession() {
+  const gFastPreset = modelPresets.find(p => p.id === getDefaultTierPresetId('fast')) || null;
+  const gSlowPreset = modelPresets.find(p => p.id === getDefaultTierPresetId('slow')) || null;
+  const isRealtimeGame = selectedGameId !== 'ai-werewolf';
+
   const slotsPayload = roomSlots.map((s, idx) => {
     const ch = roster.find(r => r.id === s.characterId) || roster[0];
-    const preset = modelPresets.find(p => p.id === s.presetId) || null;
+    const fastP = modelPresets.find(p => p.id === s.fastPresetId) || gFastPreset || modelPresets.find(p => p.id === s.presetId) || null;
+    const slowP = modelPresets.find(p => p.id === s.slowPresetId) || gSlowPreset || modelPresets.find(p => p.id === s.presetId) || fastP;
+    const primaryP = isRealtimeGame ? (fastP || slowP) : (slowP || fastP);
+    const isKart = selectedGameId === 'drift-kart-3d';
     return {
       slotIndex: idx,
-      teamId: matchMode === 'team' ? (idx % 2 === 0 ? 'ALPHA' : 'BETA') : `SOLO_${idx}`,
+      teamId: matchMode === 'team' ? (isKart ? (idx < 4 ? 'BLUE' : 'GREEN') : (idx % 2 === 0 ? 'ALPHA' : 'BETA')) : `SOLO_${idx}`,
       controllerType: s.controllerType,
       character: ch,
-      modelBinding: s.controllerType === 'LLM_API' && preset ? {
-        presetName: preset.presetName,
-        baseUrl: preset.baseUrl,
-        apiKey: preset.apiKey,
-        model: preset.model,
+      modelBinding: s.controllerType === 'LLM_API' ? buildPresetBindingObj(primaryP) : null,
+      dualModel: s.controllerType === 'LLM_API' ? {
+        fast: buildPresetBindingObj(fastP),
+        slow: buildPresetBindingObj(slowP),
       } : null,
     };
   });
@@ -659,6 +760,10 @@ function buildCurrentRoomSession() {
     gameId: selectedGameId,
     matchMode,
     enableRelationships,
+    dualModelDefaults: {
+      fast: buildPresetBindingObj(gFastPreset),
+      slow: buildPresetBindingObj(gSlowPreset),
+    },
     preMatchBriefing: document.getElementById('briefingInput').value.trim(),
     slots: slotsPayload,
     createdAt: new Date().toISOString(),
@@ -985,35 +1090,79 @@ document.getElementById('resetRosterBtn').addEventListener('click', () => {
 // =============================================================================
 // 5. TAB 3: 模型池管理
 // =============================================================================
+function renderDualGlobalSelects() {
+  const gf = document.getElementById('globalFastSelect');
+  const gs = document.getElementById('globalSlowSelect');
+  if (!gf || !gs) return;
+  const tierIcon = (t) => t === 'fast' ? '⚡' : (t === 'slow' ? '🧠' : '🔄');
+  const curF = getDefaultTierPresetId('fast');
+  const curS = getDefaultTierPresetId('slow');
+  if (!modelPresets.length) {
+    const empty = '<option value="">（请先去「模型池」添加快脑/慢脑模型）</option>';
+    gf.innerHTML = empty; gs.innerHTML = empty;
+    return;
+  }
+  gf.innerHTML = modelPresets.map((p) => `<option value="${p.id}" ${p.id === curF ? 'selected' : ''}>${tierIcon(p.tier)} ${p.presetName} (${p.model})</option>`).join('');
+  gs.innerHTML = modelPresets.map((p) => `<option value="${p.id}" ${p.id === curS ? 'selected' : ''}>${tierIcon(p.tier)} ${p.presetName} (${p.model})</option>`).join('');
+}
+
 function renderPresets() {
   document.getElementById('presetCount').textContent = modelPresets.length;
   const fSel = document.getElementById('forgeModelSelect');
   fSel.innerHTML = `<option value="">本地语义引擎（极速免消耗）</option>` +
     modelPresets.map(p => `<option value="${p.id}">🧠 ${p.presetName} (${p.model})</option>`).join('');
+  renderDualGlobalSelects();
 
   const list = document.getElementById('presetsList');
   if (!modelPresets.length) {
-    list.innerHTML = `<div class="muted">暂无保存的模型预设。请在左侧添加 1~多个 OpenAI 兼容模型（例如同时添加 DeepSeek 和 GPT），即可在同房调度中让不同模型同场竞技。</div>`;
+    list.innerHTML = `<div class="muted">暂无保存的模型预设。建议添加 1 个<b>⚡快脑</b>（如 DeepSeek Flash / 本地 Ollama）和 1 个<b>🧠慢脑</b>（如 GPT / DeepSeek），实现实时游戏秒级响应 + 推理游戏深度思考。</div>`;
     return;
   }
+  const tierLabel = (t) => t === 'fast' ? '<span class="badge ok">⚡ 快脑</span>' : (t === 'slow' ? '<span class="badge mbti">🧠 慢脑</span>' : '<span class="badge">🔄 通用</span>');
   list.innerHTML = modelPresets.map((p, idx) => `
     <div class="preset-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-        <b>🧠 ${p.presetName}</b>
-        <button class="btn danger" style="padding:3px 8px;font-size:10.5px;" onclick="deletePreset(${idx})">删除</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
+        <span><b>${p.presetName}</b> ${tierLabel(p.tier)}</span>
+        <div style="display:flex;gap:4px;">
+          <button class="btn" style="padding:3px 7px;font-size:10.5px;" onclick="cyclePresetTier(${idx})">切定位</button>
+          <button class="btn danger" style="padding:3px 8px;font-size:10.5px;" onclick="deletePreset(${idx})">删除</button>
+        </div>
       </div>
       <div class="muted" style="font-size:11px;">Model: <b style="color:#7dd3fc;">${p.model}</b> ｜ Endpoint: ${p.baseUrl}</div>
     </div>
   `).join('');
 }
 window.deletePreset = (idx) => { modelPresets.splice(idx, 1); savePresets(); renderPresets(); renderSlots(); };
+window.cyclePresetTier = (idx) => {
+  const order = ['fast', 'slow', 'auto'];
+  const cur = modelPresets[idx]?.tier || 'auto';
+  modelPresets[idx].tier = order[(order.indexOf(cur) + 1) % order.length];
+  savePresets(); renderPresets(); renderSlots();
+};
+
+document.getElementById('mModel').addEventListener('input', (e) => {
+  const guessed = guessModelTier(e.target.value, document.getElementById('mUrl').value);
+  document.getElementById('mTier').value = guessed;
+});
+
+document.getElementById('fillOllamaBtn').addEventListener('click', () => {
+  document.getElementById('mName').value = '本地 Ollama 快脑 (Qwen2.5-7B)';
+  document.getElementById('mUrl').value = 'http://127.0.0.1:11434/v1';
+  document.getElementById('mKey').value = 'ollama';
+  document.getElementById('mModel').value = 'qwen2.5:7b';
+  document.getElementById('mTier').value = 'fast';
+  const st = document.getElementById('mTestStatus');
+  st.style.color = '#38bdf8';
+  st.textContent = '已填入本地 Ollama 端侧快脑配置（请确保已运行 ollama run qwen2.5:7b），可点「测试连通性」验证。';
+});
 
 document.getElementById('testNewModelBtn').addEventListener('click', async () => {
   const baseUrl = document.getElementById('mUrl').value.trim();
-  const apiKey = document.getElementById('mKey').value.trim();
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|192\.168\.|10\.)/i.test(baseUrl);
+  const apiKey = document.getElementById('mKey').value.trim() || (isLocal ? 'local-edge-key' : '');
   const model = document.getElementById('mModel').value.trim();
   const st = document.getElementById('mTestStatus');
-  if (!baseUrl || !apiKey || !model) { st.style.color = '#ff4560'; st.textContent = '请填完整 Base URL、API Key 和 Model'; return; }
+  if (!baseUrl || !apiKey || !model) { st.style.color = '#ff4560'; st.textContent = '请填完整 Base URL、API Key（本地端侧可留空）和 Model'; return; }
   st.style.color = '#fbbf24'; st.textContent = '正在测试连通性...';
   try {
     const res = await callProxyLlm({ baseUrl, apiKey, model }, [{ role: 'user', content: '只回复OK' }], 20);
@@ -1026,15 +1175,20 @@ document.getElementById('testNewModelBtn').addEventListener('click', async () =>
 document.getElementById('saveModelBtn').addEventListener('click', () => {
   const presetName = document.getElementById('mName').value.trim() || document.getElementById('mModel').value.trim();
   const baseUrl = document.getElementById('mUrl').value.trim();
-  const apiKey = document.getElementById('mKey').value.trim();
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|192\.168\.|10\.)/i.test(baseUrl);
+  const apiKey = document.getElementById('mKey').value.trim() || (isLocal ? 'local-edge-key' : '');
   const model = document.getElementById('mModel').value.trim();
+  const tier = document.getElementById('mTier').value || guessModelTier(model, baseUrl);
   const st = document.getElementById('mTestStatus');
-  if (!baseUrl || !apiKey || !model) { st.style.color = '#ff4560'; st.textContent = '请填完整 Base URL、API Key 和 Model'; return; }
-  modelPresets.push({ id: `m_${Date.now().toString(36)}`, presetName, baseUrl, apiKey, model });
+  if (!baseUrl || !apiKey || !model) { st.style.color = '#ff4560'; st.textContent = '请填完整 Base URL、API Key（本地端侧可留空）和 Model'; return; }
+  const id = `m_${Date.now().toString(36)}`;
+  modelPresets.push({ id, presetName, baseUrl, apiKey, model, tier });
+  if (tier === 'fast' && !dualDefaults.fastPresetId) { dualDefaults.fastPresetId = id; saveDualDefaults(); }
+  if (tier === 'slow' && !dualDefaults.slowPresetId) { dualDefaults.slowPresetId = id; saveDualDefaults(); }
   savePresets();
   renderPresets();
   renderSlots();
-  st.style.color = '#34d399'; st.textContent = `✅ 已保存预设「${presetName}」，现在可以去「多模型同房调度」分配给任意槽位！`;
+  st.style.color = '#34d399'; st.textContent = `✅ 已保存${tier === 'fast' ? '⚡快脑' : (tier === 'slow' ? '🧠慢脑' : '🔄通用')}预设「${presetName}」！`;
   document.getElementById('mName').value = '';
 });
 
@@ -1065,18 +1219,72 @@ document.getElementById('relToggleBtn').addEventListener('click', (e) => {
     ? '已启用：AI 记住跨局恩怨与配合，影响针对目标与口吻'
     : '已关闭：纯竞技排位模式，无历史恩怨包袱，只按当下最优决策';
 });
-document.getElementById('autoAssignModelsBtn').addEventListener('click', () => {
+document.getElementById('globalFastSelect').addEventListener('change', (e) => {
+  dualDefaults.fastPresetId = e.target.value;
+  saveDualDefaults();
+  renderSlots();
+  syncRoomSessionQuietly();
+});
+document.getElementById('globalSlowSelect').addEventListener('change', (e) => {
+  dualDefaults.slowPresetId = e.target.value;
+  saveDualDefaults();
+  renderSlots();
+  syncRoomSessionQuietly();
+});
+document.getElementById('resetSlotsToGlobalBtn').addEventListener('click', () => {
   if (!modelPresets.length) { alert('请先去「模型池」添加至少 1 个模型！'); return; }
-  roomSlots.forEach((s, i) => {
-    if (s.controllerType !== 'HUMAN') {
-      s.controllerType = 'LLM_API';
-      s.presetId = modelPresets[i % modelPresets.length].id;
+  const fId = getDefaultTierPresetId('fast');
+  const sId = getDefaultTierPresetId('slow');
+  let resetCount = 0;
+  roomSlots.forEach((s) => {
+    if (s.controllerType === 'LLM_API') {
+      s.fastPresetId = '';
+      s.slowPresetId = '';
+      s.customOpen = false;
+      s.presetId = fId || sId;
+      resetCount++;
     }
   });
   renderSlots();
+  syncRoomSessionQuietly();
+  document.getElementById('launchMsg').style.color = '#34d399';
+  document.getElementById('launchMsg').textContent = `✅ 已将 ${resetCount} 个大模型槽位恢复跟随全局快/慢脑（未改动本地托管/人类席位）！`;
 });
-document.getElementById('addHumanSlotBtn').addEventListener('click', () => {
-  if (roomSlots[0]) { roomSlots[0].controllerType = 'HUMAN'; renderSlots(); }
+document.getElementById('allAiDualBtn').addEventListener('click', () => {
+  if (!modelPresets.length) { alert('请先去「模型池」添加至少 1 个模型！'); return; }
+  const fId = getDefaultTierPresetId('fast');
+  const sId = getDefaultTierPresetId('slow');
+  roomSlots.forEach((s) => {
+    s.controllerType = 'LLM_API';
+    s.fastPresetId = '';
+    s.slowPresetId = '';
+    s.customOpen = false;
+    s.presetId = fId || sId;
+  });
+  renderSlots();
+  syncRoomSessionQuietly();
+  document.getElementById('launchMsg').style.color = '#34d399';
+  document.getElementById('launchMsg').textContent = '✅ 已将全部槽位设为双模型 AI 并跟随全局配置（点任意卡片「⚙ 自选」可单独改模）！';
+});
+document.getElementById('humanPlusLlmBtn').addEventListener('click', () => {
+  if (!modelPresets.length) { alert('请先去「模型池」添加至少 1 个模型！'); return; }
+  const fId = getDefaultTierPresetId('fast');
+  const sId = getDefaultTierPresetId('slow');
+  roomSlots.forEach((s, idx) => {
+    if (idx === 0) {
+      s.controllerType = 'HUMAN';
+    } else {
+      s.controllerType = 'LLM_API';
+      s.fastPresetId = '';
+      s.slowPresetId = '';
+      s.customOpen = false;
+      s.presetId = fId || sId;
+    }
+  });
+  renderSlots();
+  syncRoomSessionQuietly();
+  document.getElementById('launchMsg').style.color = '#34d399';
+  document.getElementById('launchMsg').textContent = '✅ 已设为 1 号人类手操 + 其余槽位双模型 AI！';
 });
 
 renderRoster();

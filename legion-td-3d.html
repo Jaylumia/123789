@@ -147,6 +147,23 @@
     width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2);
     color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
   }
+
+  .hud-left { overflow-y: auto; }
+  .hud-left::-webkit-scrollbar { width: 4px; }
+  .hud-left::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+  .obs-kv { display: grid; grid-template-columns: 62px 1fr; gap: 3px 6px; font-size: 10px; margin-top: 5px; line-height: 1.36; }
+  .obs-k { color: var(--muted); }
+  .obs-v { color: #f1f5f9; font-weight: 600; }
+  .obs-subhead { font-size: 9.8px; color: var(--blue); font-weight: 800; margin-top: 6px; border-top: 1px solid rgba(255,255,255,0.09); padding-top: 5px; }
+  .obs-list { font-size: 9.8px; color: #cbd5e1; margin-top: 2px; display: flex; flex-direction: column; gap: 2px; }
+  .tel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 9.5px; color: #cbd5e1; margin-top: 4px; }
+  .lang-badge { display: inline-block; font-size: 8.8px; padding: 0 4px; border-radius: 4px; background: rgba(167,139,250,0.25); color: #e9d5ff; margin-right: 4px; font-weight: 700; }
+  .quick-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .chip { font-size: 9.3px; padding: 3px 6px; border-radius: 999px; border: 1px solid rgba(56,189,248,0.35); background: rgba(56,189,248,0.10); color: #bae6fd; cursor: pointer; }
+  .chip:hover { background: rgba(56,189,248,0.28); }
+  .chat-input-row { display: flex; gap: 5px; margin-top: 5px; }
+  .chat-input-row input { flex: 1; background: rgba(5,8,16,0.9); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 999px; padding: 5px 10px; font-size: 11px; outline: none; }
+
 </style>
 </head>
 <body>
@@ -157,12 +174,14 @@
   <div class="brand">
     <div class="logo">TD</div>
     <div>
-      <h1>Agent Arena · 星穹军团 TD (4v4 排兵布阵 + 发怪偷家对抗)</h1>
+      <h1>Agent Arena · 星穹军团 TD M5 (4v4 团队齐发承诺 · 漏怪追责 · M5决策面板)</h1>
       <span>8条独立防线 · 金币造兵/农民采木/攒木发雇佣大怪/国王决战 · 3D几何原型 · 真实经济与团队配合博弈</span>
     </div>
   </div>
   <div class="controls">
     <button class="btn active" id="humanBtn">🎮 人类手操 蓝1</button>
+    <button class="btn active" id="obsBtn">👁 M5面板: 开</button>
+    <button class="btn" id="fairBtn">🔓 开发者透视</button>
     <button class="btn" id="camBtn">🎥 全局4v4视角</button>
     <button class="btn" id="voiceBtn">🔇 语音开黑: 关</button>
     <button class="btn gold" id="skipBuildBtn">⚡ 立即开波</button>
@@ -205,10 +224,16 @@
       <div class="res-pill">🪵 能源木<b id="resLumber" style="color:var(--green);">40</b></div>
       <div class="res-pill">⛏ 农民/收<b id="resWorkers" style="color:var(--blue);">2 / +15</b></div>
     </div>
-    <div style="margin-top:7px;padding:6px 8px;border-radius:8px;background:rgba(167,139,250,0.12);border:1px solid rgba(167,139,250,0.35);">
-      <div style="font-size:10px;color:#c4b5fd;">🧠 当前防线 AI 内心独白（点击右侧任意防线切换）</div>
-      <div id="focusThought" style="font-size:11px;color:#f3f6fc;margin-top:2px;line-height:1.35;">先摆前排肉盾，观察对面有没有贪农民...</div>
+  </div>
+
+  <div class="card" id="observerCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11px;color:var(--blue);">👁 指挥官决策观察面板 (M5.0)</strong>
+      <span id="obsSourceTag" style="font-size:9.3px;color:var(--green);font-weight:800;">LOCAL</span>
     </div>
+    <div id="obsBody"></div>
+    <div class="obs-subhead">📊 M5 全局控制权遥测</div>
+    <div class="tel-grid" id="obsTelemetry"></div>
   </div>
 
   <div class="card" id="buildPanel">
@@ -245,6 +270,16 @@
       <span id="chatCount" style="font-size:10px;color:var(--gold);font-weight:700;">0 条</span>
     </div>
     <div class="chat-box" id="chatBox"></div>
+    <div class="quick-chips">
+      <button class="chip" onclick="sendHumanLegionRadio('REQUEST', '蓝队全体攒木！下一波一起发大怪把对面打穿！', 'SAVE_WAVE_SYNC')">💣 攒木齐发大怪</button>
+      <button class="chip" onclick="sendHumanLegionRadio('REQUEST', '国王掉血了！谁有35木快帮忙升级己方国王兜底！', 'UPGRADE_KING')">👑 请求升国王</button>
+      <button class="chip" onclick="sendHumanLegionRadio('REQUEST', '别再偷招农民了！先把前排兵补齐别漏怪！', 'STOP_GREED')">🛡 停贪农民补兵</button>
+      <button class="chip" onclick="sendHumanLegionRadio('SOCIAL', '刚才答应攒木齐发结果偷发小怪/贪农民漏怪的是谁？', 'CONFRONT')">💢 追责漏怪违约</button>
+    </div>
+    <div class="chat-input-row">
+      <input id="humanChatInput" placeholder="队内频道指挥协商（攒木齐发/升国王/停贪农民，Enter发送）..." />
+      <button class="btn primary" id="sendChatBtn">发送</button>
+    </div>
   </div>
 </div>
 
@@ -492,6 +527,7 @@ let tick = 0, totalChats = 0, gameOver = false;
 let waveNum = 1, phase = 'BUILD', phaseTimer = 14 * 60;
 let kings = { ALPHA: { hp: 2500, maxHp: 2500, lv: 1, cd: 0 }, BETA: { hp: 2500, maxHp: 2500, lv: 1, cd: 0 } };
 let players = [], combatUnits = [], combatMobs = [], fxList = [], chatLog = [];
+  resetM5Tel();
 let llmCfg = { baseUrl: '', apiKey: '', model: '' };
 const llmStats = { ok: 0, fail: 0, lastMs: 0, inflight: 0 };
 let preMatchBriefing = '你正在参加经典 4v4「军团战争」模式：每名玩家守一条防线，用金币摆兵、招农民产能源木，用木头给对面发雇佣大怪（同时涨自己收入）或升级国王。核心博弈：贪农民容易漏怪坑队友挨骂，和队友商量攒木在关键波次集体发大怪能把对面一波打穿直捣国王！请像真人开黑一样自然沟通与互相甩锅。';
@@ -516,8 +552,215 @@ function addChat(who, mbti, team, text, tag, css = '') {
       <div>${m.text}</div>
     </div>
   `).join('');
-  if (css !== 'sys') window.AGENT_ARENA_VOICE?.speak(who, text, mbti || 'ENTP');
+  if (css !== 'sys') { const rm = mbti || 'INTP'; if (window.AGENT_ARENA_M5) window.AGENT_ARENA_M5.speakVoice(who, text, rm); else window.AGENT_ARENA_VOICE?.speak(who, text, rm); }
 }
+
+
+// =============================================================================
+// M5 统一状态机：PIANO共享认知 + CICERO主观判断 + 承诺账本 + M5.0遥测 + 队内无线电
+// =============================================================================
+const LANG_TAG = { INFO: '信息', REQUEST: '请求', COMMITMENT: '承诺', SOCIAL: '社交', EMOTION: '情绪', SILENCE: '沉默' };
+const SILENCE_LABEL = {
+  INTENTIONAL_SILENCE: '主动沉默', REQUEST_FAILED: '请求失败',
+  REQUEST_TIMEOUT: '响应超时', BUDGET_EXCEEDED: '预算上限', SCHEDULER_SUPPRESSED: '调度抑制',
+};
+
+let enableRelationships = true;
+let observerOpen = true, fairCompetitiveMode = false, commitSeq = 0, decSeq = 0;
+let commitments = [];
+const m5Tel = {
+  modelRequests: 0, validDecisions: 0, plansAdopted: 0, plansExecuted: 0,
+  tacticOverrides: 0, staleDecisions: 0, modelDegradations: 0,
+  proposalsReceived: 0, proposalsAccepted: 0, proposalsRejected: 0, proposalsCountered: 0,
+  commitmentsCreated: 0, commitmentsFulfilled: 0, commitmentsFailed: 0, commitmentsAbandoned: 0, commitmentsBetrayed: 0,
+  speechOpps: 0, intentionalSilences: 0, historyInfluenced: 0,
+  nonSpeech: { INTENTIONAL_SILENCE: 0, REQUEST_FAILED: 0, REQUEST_TIMEOUT: 0, BUDGET_EXCEEDED: 0, SCHEDULER_SUPPRESSED: 0 },
+};
+
+function resetM5Tel() {
+  commitments = []; commitSeq = 0; decSeq = 0;
+  Object.keys(m5Tel).forEach((k) => {
+    if (k === 'nonSpeech') Object.keys(m5Tel.nonSpeech).forEach((sk) => { m5Tel.nonSpeech[sk] = 0; });
+    else m5Tel[k] = 0;
+  });
+}
+
+function syncM5ToHub(eventKind, payload) {
+  try {
+    fetch('/api/m5/telemetry', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'legion-td-3d', eventKind, payload, summary: m5Tel }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function updateLegionJudgment(observer, subject, kind, eventId) {
+  if (!observer || !subject || observer === subject) return;
+  const map = observer.sharedState.judgments;
+  const cur = map[subject.rawName] || { subjectName: `${subject.laneLabel}·${subject.codename}`, reliability: 0, hostility: 0, summary: '正常同局指挥官', evidenceIds: [] };
+  if (kind === 'COMMITMENT_FULFILLED') {
+    cur.reliability = Math.min(100, cur.reliability + 26);
+    cur.summary = '执行团队攒木/保国王计划非常靠谱';
+  } else if (kind === 'COMMITMENT_BETRAYED') {
+    cur.reliability = Math.max(-100, cur.reliability - 46);
+    cur.hostility = Math.min(100, cur.hostility + 30);
+    cur.summary = '答应配合却偷发小怪/贪农民漏怪，不可轻信';
+  } else if (kind === 'GREED_LEAK') {
+    cur.reliability = Math.max(-100, cur.reliability - 28);
+    cur.summary = '爱贪农民导致防线崩盘漏怪坑队友';
+  } else if (kind === 'SAVED_KING') {
+    cur.reliability = Math.min(100, cur.reliability + 22);
+    cur.summary = '危急时刻出木升国王兜底，团队担当';
+  } else if (kind === 'BIG_SEND_ENEMY') {
+    cur.hostility = Math.min(100, cur.hostility + 34);
+    cur.summary = '专攒木头放灭世巨兽偷家，头号劲敌';
+  }
+  if (eventId && !cur.evidenceIds.includes(eventId)) cur.evidenceIds.push(eventId);
+  map[subject.rawName] = cur;
+}
+
+function createLegionCommitment(actor, promisedTo, type, target, msgId) {
+  commitSeq++;
+  const c = { commitmentId: `commit_${String(commitSeq).padStart(3, '0')}`, actor: actor.rawName, actorLabel: `${actor.laneLabel}·${actor.codename}`, promisedTo, type, target, status: 'ACCEPTED', sourceMessageId: msgId, createdAtTick: tick, outcomeNote: '' };
+  commitments.push(c);
+  actor.sharedState.activeCommitments.push(c);
+  m5Tel.commitmentsCreated++;
+  syncM5ToHub('commitment_created', c);
+  return c;
+}
+
+function resolveLegionCommitment(c, status, note) {
+  if (!c || ['FULFILLED', 'FAILED', 'ABANDONED', 'BETRAYED'].includes(c.status)) return;
+  c.status = status; c.outcomeNote = note || '';
+  if (status === 'FULFILLED') m5Tel.commitmentsFulfilled++;
+  else if (status === 'FAILED') m5Tel.commitmentsFailed++;
+  else if (status === 'ABANDONED') m5Tel.commitmentsAbandoned++;
+  else if (status === 'BETRAYED') m5Tel.commitmentsBetrayed++;
+  const actorObj = players.find((x) => x.rawName === c.actor);
+  if (actorObj) {
+    actorObj.sharedState.activeCommitments = actorObj.sharedState.activeCommitments.filter((x) => x.commitmentId !== c.commitmentId);
+    actorObj.sharedState.recentActionResults.push({ tick, action: c.type, target: c.target, succeeded: status === 'FULFILLED', detail: `${status}:${note}` });
+    if (actorObj.sharedState.recentActionResults.length > 6) actorObj.sharedState.recentActionResults.shift();
+  }
+  const jKind = status === 'FULFILLED' ? 'COMMITMENT_FULFILLED' : (status === 'BETRAYED' ? 'COMMITMENT_BETRAYED' : null);
+  if (jKind && actorObj) players.forEach((obs) => { if (obs !== actorObj && obs.team === actorObj.team) updateLegionJudgment(obs, actorObj, jKind, c.commitmentId); });
+  if (status === 'BETRAYED' && actorObj) {
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', actorObj.rawName, c.promisedTo, { move: `LTD_BETRAY_${c.type}` });
+    addChat('承诺追踪', '', 'SYS', `⚠ [${c.commitmentId}] ${actorObj.laneLabel}·${actorObj.codename} 违背「${c.type}」（${note}），队内信任骤降！`, '💔 违约', 'red');
+  } else if (status === 'FULFILLED' && actorObj) {
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_ASSISTED', actorObj.rawName, c.promisedTo, { move: `LTD_FULFILL_${c.type}` });
+    addChat('承诺兑现', '', actorObj.team, `✅ [${c.commitmentId}] ${actorObj.laneLabel}·${actorObj.codename} 兑现「${c.type}」（${note}）！`, '🤝 履约', 'send');
+  }
+  syncM5ToHub('commitment_resolved', c);
+}
+
+function computeLegionPredicates(p) {
+  const set = new Set();
+  set.add(phase === 'BUILD' ? 'BUILD_PHASE' : 'COMBAT_PHASE');
+  if (p.lumber >= 35) set.add('HAS_KING_LUMBER');
+  if (p.lumber >= 80) set.add('HAS_BIG_SEND_LUMBER');
+  if (kings[p.team].hp < 1800) set.add('KING_HURT');
+  if (p.leakedCount > 0) set.add('SELF_LEAKED');
+  return set;
+}
+
+function adoptLegionDecision(p, dec, source, latencyMs, historyRef, incomingSender = null) {
+  decSeq++;
+  const preds = computeLegionPredicates(p);
+  const validIf = Array.isArray(dec.plan?.validIf) ? dec.plan.validIf : [];
+  const abortIf = Array.isArray(dec.plan?.abortIf) ? dec.plan.abortIf : [];
+  for (const cond of validIf) {
+    if (!preds.has(cond)) { m5Tel.staleDecisions++; return false; }
+  }
+  for (const ab of abortIf) {
+    if (preds.has(ab)) { m5Tel.staleDecisions++; return false; }
+  }
+  m5Tel.validDecisions++; m5Tel.plansAdopted++;
+  if (historyRef) m5Tel.historyInfluenced++;
+
+  const strat = STRATEGY_LABEL[dec.plan?.strategy] ? dec.plan.strategy : 'BALANCED_DEF';
+  const rPol = dec.plan?.resourcePolicy || 'BALANCED';
+  p.strategy = strat;
+  const planObj = {
+    decisionId: dec.decisionId || `ldec_${decSeq}`,
+    goal: dec.goal || strat,
+    target: dec.target || 'ENEMY_KING',
+    strategy: strat,
+    resourcePolicy: rPol, // SAVE_LUMBER | SPEND_KING | SPEND_MERC | STOP_WORKERS | GREED_WORKERS | BALANCED
+    riskLevel: Number(dec.plan?.riskLevel ?? 0.5),
+    evidence: Array.isArray(dec.evidence) ? dec.evidence.slice(0, 4) : [],
+    validIf, abortIf, status: 'EXECUTING', executedOnce: false,
+  };
+  p.sharedState.currentGoal = planObj.goal;
+  p.sharedState.currentTask = `${STRATEGY_LABEL[strat]} [${rPol}]`;
+  p.sharedState.activePlan = planObj;
+  p.sharedState.lastDecisionSource = source;
+  p.sharedState.lastLatencyMs = latencyMs;
+  p.thought = planObj.evidence.join('；') || p.sharedState.currentTask;
+
+  const comm = dec.communication || { type: 'SILENCE', alignment: 'HONEST' };
+  m5Tel.speechOpps++;
+  if (comm.type === 'SILENCE' || !comm.message) {
+    const reason = comm.silenceReason || 'INTENTIONAL_SILENCE';
+    p.sharedState.lastSilenceReason = reason;
+    m5Tel.nonSpeech[reason] = (m5Tel.nonSpeech[reason] || 0) + 1;
+    if (reason === 'INTENTIONAL_SILENCE') m5Tel.intentionalSilences++;
+  } else {
+    p.sharedState.lastSilenceReason = null;
+    p.lastTalkTick = tick;
+    const alignBadge = comm.alignment === 'DECEPTIVE' ? '🎭 暗中违约' : (comm.alignment === 'STUBBORN_DENIAL' ? '😤 嘴硬' : (source === 'LLM_MODEL' ? `🧠 ${latencyMs}ms` : '⚡ M5'));
+    const msgId = `msg_${totalChats + 1}`;
+    p.bubble = String(comm.message).slice(0, 28); p.bubbleUntil = tick + 205;
+    addChat(`${p.laneLabel}·${p.codename}`, p.mbti, p.team, `<span class="lang-badge">${LANG_TAG[comm.type] || comm.type}</span>${String(comm.message).slice(0, 78)}`, alignBadge, comm.type === 'COMMITMENT' ? 'send' : '');
+    window.AGENT_ARENA_M5?.recordSeatSpoke('legion-td-3d', p.slotIndex);
+    if (comm.type === 'COMMITMENT' && comm.commitmentType) {
+      createLegionCommitment(p, incomingSender || '队友', comm.commitmentType, planObj.target, msgId);
+    }
+    if (window.AGENT_ARENA_M5 && !gameOver) {
+      window.AGENT_ARENA_M5.scheduleAiReplyChain({
+        gameId: 'legion-td-3d',
+        speaker: p,
+        comm,
+        candidates: players,
+        preferTeam: p.team,
+        chainDepth: dec.__chainDepth || 0,
+        visitedNames: dec.__visitedNames || [p.rawName],
+        maxDepth: 2,
+        onReply: (responder, replyCtx) => {
+          if (!gameOver) runCommanderBrain(responder, 'AI_PEER_CHAT', `${replyCtx.sender}刚说：${replyCtx.text}`, replyCtx);
+        },
+      });
+    }
+  }
+  if (dec.proposalResponse) {
+    m5Tel.proposalsReceived++;
+    if (dec.proposalResponse === 'ACCEPTED') m5Tel.proposalsAccepted++;
+    else if (dec.proposalResponse === 'REJECTED') m5Tel.proposalsRejected++;
+    else if (dec.proposalResponse === 'COUNTERED') m5Tel.proposalsCountered++;
+  }
+  return true;
+}
+
+window.sendHumanLegionRadio = function(langType, text, explicitIntent = null) {
+  if (gameOver) return;
+  const me = players[0];
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  addChat(`${me.laneLabel}·${me.codename}`, me.mbti, me.team, `<span class="lang-badge">${LANG_TAG[langType] || langType}</span>${clean}`, '🎙 玩家指挥');
+  let intent = explicitIntent;
+  if (!intent) {
+    if (/攒木|齐发|大怪|偷/.test(clean)) intent = 'SAVE_WAVE_SYNC';
+    else if (/国王|救|兜底/.test(clean)) intent = 'UPGRADE_KING';
+    else if (/农民|贪|补兵|漏/.test(clean)) intent = 'STOP_GREED';
+    else intent = 'CONFRONT';
+  }
+  const picked = window.AGENT_ARENA_M5
+    ? window.AGENT_ARENA_M5.selectResponders(players, { gameId: 'legion-td-3d', messageText: clean, senderRaw: me.rawName, preferTeam: me.team, maxResponders: 2 })
+    : players.filter((p) => !p.isHuman && p.team === me.team).slice(0, 2);
+  picked.forEach((p, idx) => {
+    setTimeout(() => { if (!gameOver) runCommanderBrain(p, 'PLAYER_RADIO', clean, { sender: me.codename, senderRaw: me.rawName, intent, text: clean, chainDepth: 0, visitedNames: [me.rawName] }); }, 180 + idx * 620);
+  });
+};
 
 function clearMeshes() {
   combatUnits.forEach((u) => scene.remove(u.mesh));
@@ -606,6 +849,13 @@ function initMatch() {
       lastTalkTick: -999,
       thinkingAction: false, thinkingChat: false,
       actionMem: [], chatMem: [],
+      sharedState: {
+        currentGoal: 'BALANCED_DEF', currentTask: '起手排兵布阵',
+        activePlan: { decisionId: `init_${i}`, goal: 'BALANCED_DEF', target: 'ENEMY_KING', strategy: 'BALANCED_DEF', resourcePolicy: 'BALANCED', riskLevel: 0.45, evidence: ['第1波开局布阵'], validIf: [], abortIf: [], status: 'EXECUTING', executedOnce: false },
+        judgments: {}, activeCommitments: [], recentMessages: [], recentActionResults: [],
+        lastDecisionSource: (humanMode && i === 0) ? 'HUMAN' : 'LOCAL_CONTROLLER',
+        lastLatencyMs: 0, lastSilenceReason: null, degradationCount: 0,
+      },
       tagEl,
     };
   });
@@ -624,6 +874,8 @@ function initMatch() {
   addChat('战局裁判', '', 'SYS', '⚔ 星穹军团 TD (4v4) 开战！左侧蓝队 vs 右侧红队。筹备期造兵/招农民/发雇佣怪，击破敌方国王获胜！', '📢 开战', 'sys');
   renderControls();
   renderHud();
+  window.AGENT_ARENA_M5?.resetSession('legion-td-3d');
+  window.AGENT_ARENA_M5?.hydrateExperience('legion-td-3d', players, enableRelationships);
   triggerWavePlanBrain();
 }
 
@@ -672,9 +924,15 @@ function queueMercenary(p, mercId) {
   p.lumber -= m.cost;
   p.income += m.inc;
   p.queuedMercs.push(mercId);
+  if (p.sharedState?.activePlan && !p.sharedState.activePlan.executedOnce) { p.sharedState.activePlan.executedOnce = true; p.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  const saveC = p.sharedState?.activeCommitments?.find((c) => c.type === 'SAVE_WAVE_SYNC');
   if (mercId === 'COLOSSUS' || mercId === 'SHAMAN') {
+    if (saveC) resolveLegionCommitment(saveC, 'FULFILLED', `发出了强力雇佣怪 ${m.name}`);
     const opp = players[(p.slotIndex + 4) % 8];
+    updateLegionJudgment(opp, p, 'BIG_SEND_ENEMY', `send_${tick}`);
     window.AGENT_ARENA_MIND?.reportEvent('TAUNT_RECEIVED', p.rawName, opp.rawName, { move: `SEND_${mercId}` });
+  } else if (mercId === 'RAIDER' && saveC) {
+    resolveLegionCommitment(saveC, 'BETRAYED', '嘴上说攒木发大怪却偷发20木小怪抢个人收入');
   }
   return true;
 }
@@ -688,6 +946,10 @@ function upgradeTeamKing(p) {
   k.hp = Math.min(k.maxHp, k.hp + 340);
   const mate = players.find((x) => x.team === p.team && x.slotIndex !== p.slotIndex);
   if (mate) window.AGENT_ARENA_MIND?.reportEvent('ALLY_ASSISTED', p.rawName, mate.rawName, { move: 'UPGRADE_KING' });
+  players.forEach((obs) => { if (obs !== p && obs.team === p.team) updateLegionJudgment(obs, p, 'SAVED_KING', `king_${tick}`); });
+  const kc = p.sharedState?.activeCommitments?.find((c) => c.type === 'UPGRADE_KING');
+  if (kc) resolveLegionCommitment(kc, 'FULFILLED', `升级己方国王至 Lv.${k.lv}`);
+  if (p.sharedState?.activePlan && !p.sharedState.activePlan.executedOnce) { p.sharedState.activePlan.executedOnce = true; p.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
   addChat(p.codename, p.mbti, p.team, `我刚花35木升级了己方国王(Lv.${k.lv})，帮大家兜底！`, '👑升国王');
   return true;
 }
@@ -695,112 +957,159 @@ function upgradeTeamKing(p) {
 // =============================================================================
 // 4. AI 军团指挥官双轨大脑（运营经济 + 团队协同发怪 + 漏怪甩锅互怼）
 // =============================================================================
-async function runCommanderBrain(p, eventType, detail = '') {
-  if (p.isHuman || gameOver) return;
-  if (isLlmOn()) {
-    if (!p.thinkingAction && llmStats.inflight < 4) {
-      p.thinkingAction = true; llmStats.inflight++; updateLlmUi();
-      const t0 = performance.now(); const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 8500);
-      try {
-        if (!p.actionMem.length) {
-          p.actionMem.push({
-            role: 'system',
-            content: `【目标】${preMatchBriefing}\n你是${p.laneLabel}「${p.rawName}」(${p.mbti} · ${p.style})。你只做军团TD运营策略（不聊天）。输出一行合法JSON：{"thought":"15~35字策略盘算","strategy":"BALANCED_DEF|GREED_WORKERS|SAVE_ALL_IN|INCOME_SPAM|UPGRADE_KING"}`
-          });
+async function runCommanderBrain(p, eventType, detail = '', incomingReq = null) {
+  if (p.isHuman || gameOver || p.thinkingAction) return;
+
+  if (window.AGENT_ARENA_M5) {
+    p.thinkingAction = true;
+    try {
+      const myK = kings[p.team], enK = kings[p.team === 'ALPHA' ? 'BETA' : 'ALPHA'];
+      const judTxt = Object.values(p.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}:${j.summary})`).join('；') || '暂无';
+      const recentChat = chatLog.slice(-5).map((m) => `${m.who}:${m.text.replace(/<[^>]+>/g, '')}`).join('\n');
+      const sysPrompt = [
+        `【目标】${preMatchBriefing}`,
+        `【身份】${p.laneLabel}「${p.rawName}」(${p.mbti} · ${p.style})。`,
+        `【CICERO对队友判断】${judTxt}`,
+        `请同时输出可执行运营计划与基于同一状态的协商语言（允许SILENCE主动沉默或DECEPTIVE假装配合暗中贪经济）。`,
+        `严格输出一行合法JSON：{"goal":"SAVE_WAVE_SYNC|UPGRADE_KING|BALANCED_DEF|GREED_WORKERS|INCOME_SPAM","target":"ENEMY_KING|ALLY_KING|OPP_LANE","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"strategy":"BALANCED_DEF|GREED_WORKERS|SAVE_ALL_IN|INCOME_SPAM|UPGRADE_KING","resourcePolicy":"SAVE_LUMBER|SPEND_KING|SPEND_MERC|STOP_WORKERS|GREED_WORKERS|BALANCED","riskLevel":0.5,"validIf":[],"abortIf":[]},"communication":{"type":"INFO|REQUEST|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|BLUFF|DECEPTIVE|STUBBORN_DENIAL","commitmentType":"SAVE_WAVE_SYNC|UPGRADE_KING|STOP_GREED|","message":"1~2句自然口语(SILENCE留空)"}}`,
+      ].join('\n');
+      const uMsg = `第${waveNum}/10波 | 金:${Math.round(p.gold)} 木:${Math.round(p.lumber)} 农民:${p.workers} 兵数:${p.roster.length} 上波漏怪:${p.leakedCount} | 我方国王:${Math.round(myK.hp)} 敌方国王:${Math.round(enK.hp)} | 事件:${eventType} ${detail}\n公屏:\n${recentChat}`;
+
+      const res = await window.AGENT_ARENA_M5.decide({
+        gameId: 'legion-td-3d',
+        seatIndex: p.slotIndex,
+        codename: p.rawName,
+        enableRelationships,
+        activePredicates: [...computeLegionPredicates(p)],
+        urgentSpeech: Boolean(incomingReq) || eventType === 'TEAMMATE_LEAK',
+        systemPrompt: sysPrompt,
+        userPrompt: uMsg,
+        modelOverride: isLlmOn() ? llmCfg : undefined,
+      });
+      if (res.handledByGateway) {
+        if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') { p.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED'; m5Tel.nonSpeech.BUDGET_EXCEEDED++; return; }
+        if (res.usedModel) m5Tel.modelRequests++;
+        if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
+        if (res.status === 'DEGRADED') { llmStats.fail++; m5Tel.modelDegradations++; p.sharedState.degradationCount++; const r = res.nonSpeechReason || 'REQUEST_FAILED'; p.sharedState.lastSilenceReason = r; m5Tel.nonSpeech[r] = (m5Tel.nonSpeech[r] || 0) + 1; updateLlmUi(); return; }
+        if (res.status === 'ADOPTED' && res.decision) {
+          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+          res.decision.__chainDepth = incomingReq?.chainDepth || 0;
+          res.decision.__visitedNames = incomingReq?.visitedNames || [p.rawName];
+          adoptLegionDecision(p, res.decision, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingReq?.sender);
+          return;
         }
-        const myK = kings[p.team], enK = kings[p.team === 'ALPHA' ? 'BETA' : 'ALPHA'];
-        const uMsg = `第${waveNum}/10波 | 金:${Math.round(p.gold)} 木:${Math.round(p.lumber)} 农民:${p.workers} 兵数:${p.roster.length} 上波漏怪:${p.leakedCount} | 我方国王:${Math.round(myK.hp)} 敌方国王:${Math.round(enK.hp)} | 事件:${eventType} ${detail}`;
-        p.actionMem.push({ role: 'user', content: uMsg });
-        if (p.actionMem.length > 9) p.actionMem = [p.actionMem[0], ...p.actionMem.slice(-8)];
-        const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
-          body: JSON.stringify({ model: llmCfg.model, temperature: 0.72, max_tokens: 110, messages: p.actionMem }), signal: ctrl.signal,
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const d = await resp.json();
-        const jm = (d.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/);
-        if (jm) {
-          const parsed = JSON.parse(jm[0]);
-          p.actionMem.push({ role: 'assistant', content: jm[0] });
-          llmStats.ok++; llmStats.lastMs = Math.round(performance.now() - t0);
-          if (parsed.thought) p.thought = String(parsed.thought).slice(0, 68);
-          if (STRATEGY_LABEL[parsed.strategy]) p.strategy = parsed.strategy;
-        }
-      } catch {
-        if (p.actionMem.length > 1 && p.actionMem[p.actionMem.length - 1].role === 'user') p.actionMem.pop();
-        llmStats.fail++;
-      } finally {
-        clearTimeout(tm); p.thinkingAction = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1); updateLlmUi();
+        return;
       }
+    } finally {
+      p.thinkingAction = false; updateLlmUi();
     }
-    if (eventType !== 'QUIET_TICK' && !p.thinkingChat && llmStats.inflight < 4 && tick - p.lastTalkTick > 160) {
-      p.thinkingChat = true; p.lastTalkTick = tick; llmStats.inflight++; updateLlmUi();
-      const t0 = performance.now(); const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 8500);
-      try {
-        if (!p.chatMem.length) {
-          p.chatMem.push({
-            role: 'system',
-            content: `你是4v4军团TD里的${p.laneLabel}「${p.rawName}」(${p.mbti} · ${p.style})。像真人朋友开黑一样自然聊天（1~2句）：商量哪波攒木发大怪偷对面、吐槽漏怪的队友或嘲讽对面崩线。不要输出JSON或引号；不想说话只回：[沉默]`
-          });
-        }
-        const recent = chatLog.slice(-5).map((m) => `${m.who}：${m.text}`).join('\n');
-        p.chatMem.push({ role: 'user', content: `第${waveNum}波(${eventType})：${detail}\n\n最近公屏：\n${recent || '（刚开局）'}\n\n直接回复（不想说回 [沉默]）：` });
-        if (p.chatMem.length > 9) p.chatMem = [p.chatMem[0], ...p.chatMem.slice(-8)];
-        const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
-          body: JSON.stringify({ model: llmCfg.model, temperature: 0.95, max_tokens: 85, messages: p.chatMem }), signal: ctrl.signal,
-        });
-        if (resp.ok) {
-          const d = await resp.json();
-          const raw = String(d.choices?.[0]?.message?.content || '').trim();
-          p.chatMem.push({ role: 'assistant', content: raw || '[沉默]' });
-          llmStats.ok++; llmStats.lastMs = Math.round(performance.now() - t0);
-          if (raw && !raw.includes('[沉默]') && !raw.includes('沉默')) {
-            const clean = raw.replace(/^["'「『]|["'」』]$/g, '').replace(/[\r\n]+/g, ' ').trim().slice(0, 62);
-            if (clean) {
-              p.bubble = clean.slice(0, 28); p.bubbleUntil = tick + 210;
-              addChat(`${p.laneLabel}·${p.codename}`, p.mbti, p.team, clean, `🎙${llmStats.lastMs}ms`);
-            }
-          }
-        }
-      } catch {
-        if (p.chatMem.length > 1 && p.chatMem[p.chatMem.length - 1].role === 'user') p.chatMem.pop();
-        llmStats.fail++;
-      } finally {
-        clearTimeout(tm); p.thinkingChat = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1); updateLlmUi();
-      }
-    }
-    return;
   }
 
-  // 未接真LLM时按性格产生高度分化的运营策略与真实感开黑对话
+  // M5 本地高性格分化决策（完整支持响应玩家齐发/升国王/停贪农民请求、假装攒木偷发小怪违约、主动沉默）
   const myK = kings[p.team];
-  if (myK.hp < 1400 && p.greed < 0.5) p.strategy = 'UPGRADE_KING';
-  else if (p.greed > 0.72 && waveNum <= 4) p.strategy = 'GREED_WORKERS';
-  else if (p.saveBias > 0.65 && (waveNum === 2 || waveNum === 4 || waveNum === 6)) p.strategy = 'SAVE_ALL_IN';
-  else if (p.saveBias < 0.38) p.strategy = 'INCOME_SPAM';
-  else p.strategy = 'BALANCED_DEF';
+  let dec, usedHist = false;
 
-  p.thought = `当前策略[${STRATEGY_LABEL[p.strategy]}]，金${Math.round(p.gold)}/木${Math.round(p.lumber)}/农民${p.workers}`;
-  if (eventType === 'QUIET_TICK' || tick - p.lastTalkTick < 220) return;
-  if (!p.mbti.startsWith('E') && eventType !== 'BIG_SEND' && eventType !== 'TEAMMATE_LEAK' && Math.random() < 0.6) return;
+  if (incomingReq) {
+    const j = p.sharedState.judgments[incomingReq.senderRaw];
+    usedHist = Boolean(j);
+    if (incomingReq.intent === 'SAVE_WAVE_SYNC') {
+      if (p.saveBias >= 0.55) {
+        dec = {
+          goal: 'SAVE_WAVE_SYNC', target: 'ENEMY_KING',
+          evidence: [`响应${incomingReq.sender}攒木齐发`, `当前能源木:${Math.round(p.lumber)}`],
+          proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'SAVE_ALL_IN', resourcePolicy: 'SAVE_LUMBER', riskLevel: 0.72, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'SAVE_WAVE_SYNC', message: `收到！我停发小怪，攒够木头下波跟你一起发大怪冲烂对面！` },
+        };
+      } else if (p.greed >= 0.68) {
+        dec = {
+          goal: 'INCOME_SPAM', target: 'OPP_LANE',
+          evidence: ['嘴上答应攒木，实际发小怪滚个人收入'],
+          proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'INCOME_SPAM', resourcePolicy: 'SPEND_MERC', riskLevel: 0.8, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SAVE_WAVE_SYNC', message: `行行行，我也攒木，下波一起偷对面！` },
+        };
+      } else {
+        dec = {
+          goal: 'BALANCED_DEF', target: 'ALLY_KING',
+          evidence: ['反提议先保稳防线再发大怪'], proposalResponse: 'COUNTERED',
+          plan: { strategy: 'BALANCED_DEF', resourcePolicy: 'BALANCED', riskLevel: 0.35, validIf: [], abortIf: [] },
+          communication: { type: 'INFO', alignment: 'HONEST', message: `先看这波别漏，我留点木头随时准备升国王兜底。` },
+        };
+      }
+    } else if (incomingReq.intent === 'UPGRADE_KING') {
+      if (p.greed <= 0.48 || myK.hp < 1500) {
+        dec = {
+          goal: 'UPGRADE_KING', target: 'ALLY_KING',
+          evidence: [`我方国王血量${Math.round(myK.hp)}`, `响应${incomingReq.sender}救国王`],
+          proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'UPGRADE_KING', resourcePolicy: 'SPEND_KING', riskLevel: 0.25, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'UPGRADE_KING', message: `交给我，攒够35木我立刻把国王升一级！` },
+        };
+      } else {
+        dec = {
+          goal: 'SAVE_WAVE_SYNC', target: 'ENEMY_KING',
+          evidence: ['拒绝升国王，坚持进攻偷家'], proposalResponse: 'REJECTED',
+          plan: { strategy: 'SAVE_ALL_IN', resourcePolicy: 'SAVE_LUMBER', riskLevel: 0.82, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `进攻就是最好的防守，我留木发巨兽直接打死对面国王！` },
+        };
+      }
+    } else if (incomingReq.intent === 'STOP_GREED') {
+      if (p.greed >= 0.72) {
+        dec = {
+          goal: 'GREED_WORKERS', target: 'SELF',
+          evidence: ['坚持高农民经济滚雪球'], proposalResponse: 'REJECTED',
+          plan: { strategy: 'GREED_WORKERS', resourcePolicy: 'GREED_WORKERS', riskLevel: 0.88, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `就多招一个农民怎么了？下波经济起来带你们飞！` },
+        };
+      } else {
+        dec = {
+          goal: 'BALANCED_DEF', target: 'SELF',
+          evidence: ['停招农民全额补兵守线'], proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'BALANCED_DEF', resourcePolicy: 'STOP_WORKERS', riskLevel: 0.25, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'STOP_GREED', message: `好，我停招农民，金币全砸前排重甲保不漏怪！` },
+        };
+      }
+    } else {
+      const betrayed = commitments.find((c) => c.actor === p.rawName && c.status === 'BETRAYED');
+      dec = {
+        goal: 'BALANCED_DEF', target: 'ENEMY_KING', evidence: [betrayed ? '被质问违约' : '查看队内承诺记录'],
+        plan: { strategy: p.strategy, resourcePolicy: 'BALANCED', riskLevel: 0.5, validIf: [], abortIf: [] },
+        communication: betrayed
+          ? { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `顺手发个轻骑涨收入而已，下波我发灭世巨兽赔罪！` }
+          : (p.mbti.startsWith('E') ? { type: 'SOCIAL', alignment: 'HONEST', message: `点左侧M5观察面板看承诺记录，谁偷发小怪/贪农民一目了然！` } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' }),
+      };
+    }
+  } else if (eventType === 'TEAMMATE_LEAK') {
+    usedHist = true;
+    dec = {
+      goal: myK.hp < 1800 ? 'UPGRADE_KING' : 'BALANCED_DEF', target: 'ALLY_KING',
+      evidence: [`队友${detail}崩线漏怪`, `我方国王血量${Math.round(myK.hp)}`],
+      plan: { strategy: myK.hp < 1800 ? 'UPGRADE_KING' : 'BALANCED_DEF', resourcePolicy: myK.hp < 1800 ? 'SPEND_KING' : 'STOP_WORKERS', riskLevel: 0.3, validIf: [], abortIf: [] },
+      communication: tick - p.lastTalkTick > 180
+        ? { type: 'EMOTION', alignment: 'HONEST', message: `？${detail} 怎么漏了一地怪啊！别再偷招农民了，我马上补兵救国王！` }
+        : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+    };
+  } else {
+    let st = 'BALANCED_DEF', rPol = 'BALANCED';
+    if (myK.hp < 1500 && p.greed < 0.5) { st = 'UPGRADE_KING'; rPol = 'SPEND_KING'; }
+    else if (p.greed > 0.72 && waveNum <= 4) { st = 'GREED_WORKERS'; rPol = 'GREED_WORKERS'; }
+    else if (p.saveBias > 0.65 && (waveNum === 2 || waveNum === 4 || waveNum === 6)) { st = 'SAVE_ALL_IN'; rPol = 'SAVE_LUMBER'; }
+    else if (p.saveBias < 0.38) { st = 'INCOME_SPAM'; rPol = 'SPEND_MERC'; }
 
-  p.lastTalkTick = tick;
-  const map = {
-    WAVE_PLAN: [
-      p.strategy === 'SAVE_ALL_IN' ? `兄弟们第${waveNum + 1}波一起攒木发大怪偷对面！别乱发小怪啊` : `我先补点前排稳住，这波别漏了`,
-      p.strategy === 'GREED_WORKERS' ? `我再偷招个农民，应该漏不了……吧？` : `我攒木给对面来个狠的！`,
-    ],
-    BIG_SEND: [`大怪发出去了！看对面这条线怎么接！`, `灭世巨兽压过去，对面国王准备掉血吧！`],
-    TEAMMATE_LEAK: [`？${detail} 怎么漏了一地怪啊，你是不是又在偷造农民！`, `${detail} 漏怪了！兄弟们快帮忙在国王处补漏！`],
-    ENEMY_LEAK: [`哈哈对面崩线漏怪了！下波继续往死里发！`, `舒服，对面国王掉一大截血！`],
-  };
-  const arr = map[eventType];
-  if (arr) {
-    const txt = arr[Math.floor(Math.random() * arr.length)];
-    p.bubble = txt.slice(0, 28); p.bubbleUntil = tick + 190;
-    addChat(`${p.laneLabel}·${p.codename}`, p.mbti, p.team, txt, '💬开黑', eventType === 'BIG_SEND' ? 'send' : '');
+    const willSpeak = eventType !== 'QUIET_TICK' && p.mbti.startsWith('E') && tick - p.lastTalkTick > 220;
+    dec = {
+      goal: st, target: st === 'UPGRADE_KING' ? 'ALLY_KING' : 'ENEMY_KING',
+      evidence: [`第${waveNum}波 金${Math.round(p.gold)} 木${Math.round(p.lumber)} 农${p.workers}`, `策略:${STRATEGY_LABEL[st]}`],
+      plan: { strategy: st, resourcePolicy: rPol, riskLevel: p.greed, validIf: ['BUILD_PHASE'], abortIf: [] },
+      communication: willSpeak
+        ? (st === 'SAVE_ALL_IN'
+            ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'SAVE_WAVE_SYNC', message: `兄弟们第${waveNum + 1}波一起攒木发大怪偷对面！别乱发小怪！` }
+            : { type: 'INFO', alignment: 'HONEST', message: st === 'GREED_WORKERS' ? `我再偷招个农民，应该漏不了……吧？` : `我补前排稳住这条线，有木头随时支援！` })
+        : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+    };
   }
+  adoptLegionDecision(p, dec, 'LOCAL_CONTROLLER', 5, usedHist, incomingReq?.sender);
 }
 
 function triggerWavePlanBrain() {
@@ -810,7 +1119,7 @@ function triggerWavePlanBrain() {
         if (!gameOver && phase === 'BUILD') {
           runCommanderBrain(p, idx % 2 === (waveNum % 2) ? 'WAVE_PLAN' : 'QUIET_TICK', `第${waveNum}波筹备期`);
         }
-      }, 200 + idx * 320);
+      }, 200 + idx * 300);
     }
   });
 }
@@ -818,9 +1127,12 @@ function triggerWavePlanBrain() {
 function executeAiBuildTurn() {
   for (const p of players) {
     if (p.isHuman) continue;
-    // 1. 按策略招农民 vs 摆兵/升星
-    const workerCap = p.strategy === 'GREED_WORKERS' ? 7 : (p.strategy === 'BALANCED_DEF' ? 4 : 5);
-    if (p.workers < workerCap && p.gold >= 50 && (p.strategy === 'GREED_WORKERS' || p.roster.length >= waveNum + 1)) {
+    const plan = p.sharedState.activePlan;
+    const rPol = plan?.resourcePolicy || 'BALANCED';
+
+    // M5.2 严格遵守 resourcePolicy 约束！
+    const workerCap = rPol === 'STOP_WORKERS' ? 0 : (rPol === 'GREED_WORKERS' ? 7 : 4);
+    if (p.workers < workerCap && p.gold >= 50 && (rPol === 'GREED_WORKERS' || p.roster.length >= waveNum + 1)) {
       p.gold -= 50; p.workers++;
     }
     let guard = 0;
@@ -837,23 +1149,20 @@ function executeAiBuildTurn() {
         if (!autoPlaceUnit(p, pick)) break;
       }
     }
+    const stopC = p.sharedState.activeCommitments.find((c) => c.type === 'STOP_GREED');
+    if (stopC && rPol === 'STOP_WORKERS') resolveLegionCommitment(stopC, 'FULFILLED', '停止贪农民并将全部金币投入防线兵力');
 
-    // 2. 木头使用：升国王 vs 攒大怪 vs 滚雪球发小怪
+    // 能源木执行严格遵守 SPEND_KING / SAVE_LUMBER / SPEND_MERC
     const myKing = kings[p.team];
-    if ((p.strategy === 'UPGRADE_KING' || myKing.hp < 1200) && p.lumber >= 35) {
+    if ((rPol === 'SPEND_KING' || p.strategy === 'UPGRADE_KING' || myKing.hp < 1200) && p.lumber >= 35) {
       upgradeTeamKing(p);
-    } else if (p.strategy === 'SAVE_ALL_IN') {
-      // 奇数关键波(3/5/7/9)或木头 >= 140 才一波全发！
+    } else if (rPol === 'SAVE_LUMBER' || p.strategy === 'SAVE_ALL_IN') {
       if ((waveNum >= 3 && waveNum % 2 === 1 && p.lumber >= 80) || p.lumber >= 140) {
         while (p.lumber >= 140) queueMercenary(p, 'COLOSSUS');
         while (p.lumber >= 80) queueMercenary(p, 'SHAMAN');
         while (p.lumber >= 45) queueMercenary(p, 'KNIGHT');
-        if (p.queuedMercs.length) {
-          runCommanderBrain(p, 'BIG_SEND', `攒木齐发 ${p.queuedMercs.length} 只强力雇佣怪偷对面！`);
-        }
       }
     } else {
-      // 滚雪球收入派：每波把木头花掉换 Income
       while (p.lumber >= 80) queueMercenary(p, 'SHAMAN');
       while (p.lumber >= 45) queueMercenary(p, 'KNIGHT');
       while (p.lumber >= 20) queueMercenary(p, 'RAIDER');
@@ -861,9 +1170,6 @@ function executeAiBuildTurn() {
   }
 }
 
-// =============================================================================
-// 5. 战斗波次模拟（开波激活 3D 兵种 -> 实时对撞/远程激光/AOE/回血 -> 漏怪攻国王 -> 回合结束满血复位）
-// =============================================================================
 function startCombatPhase() {
   if (gameOver) return;
   executeAiBuildTurn();
@@ -1009,7 +1315,10 @@ function stepCombat() {
       if (leaker.leakedCount === 1) {
         const mate = players.find((x) => x.team === leaker.team && x.slotIndex !== leaker.slotIndex && !x.isHuman);
         if (mate) {
-          if (leaker.workers >= 4) window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', leaker.rawName, mate.rawName, { move: 'GREED_LEAK' });
+          if (leaker.workers >= 4) {
+            window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', leaker.rawName, mate.rawName, { move: 'GREED_LEAK' });
+            players.forEach((obs) => { if (obs !== leaker && obs.team === leaker.team) updateLegionJudgment(obs, leaker, 'GREED_LEAK', `leak_${waveNum}_${leaker.slotIndex}`); });
+          }
           runCommanderBrain(mate, 'TEAMMATE_LEAK', leaker.codename);
         }
         const enemy = players.find((x) => x.team !== leaker.team && !x.isHuman);
@@ -1143,12 +1452,15 @@ window.focusLane = (idx) => { focusIdx = idx; renderHud(); };
 window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
   const p = players[dec.slotIndex];
   if (!p || gameOver) return;
-  if (dec.thought) p.thought = `[MCP] ${String(dec.thought).slice(0, 68)}`;
-  if (dec.tactic && STRATEGY_LABEL[dec.tactic]) p.strategy = dec.tactic;
-  if (dec.speak && dec.text) {
-    p.bubble = String(dec.text).slice(0, 28); p.bubbleUntil = tick + 200;
-    addChat(`${p.laneLabel}·${p.codename}`, p.mbti, p.team, String(dec.text).slice(0, 64), '🔌MCP实机');
-  }
+  adoptLegionDecision(p, {
+    decisionId: dec.decisionId || `mcp_l_${tick}`,
+    goal: dec.goal || dec.tactic || 'BALANCED_DEF',
+    target: dec.target || 'ENEMY_KING',
+    evidence: dec.evidence || ['MCP外部接管'],
+    plan: dec.plan || { strategy: dec.tactic || 'BALANCED_DEF', resourcePolicy: dec.resourcePolicy || 'BALANCED', riskLevel: 0.5, validIf: [], abortIf: [] },
+    communication: dec.speak && dec.text ? { type: 'SOCIAL', alignment: 'HONEST', message: dec.text } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+  }, 'EXTERNAL_AGENT', 0, false);
+  renderHud();
 };
 
 function renderControls() {
@@ -1186,7 +1498,7 @@ function renderHud() {
     document.getElementById('resGold').textContent = Math.round(f.gold);
     document.getElementById('resLumber').textContent = Math.round(f.lumber);
     document.getElementById('resWorkers').textContent = `${f.workers} / +${f.income}`;
-    document.getElementById('focusThought').textContent = f.isHuman ? '🎮 人类手操中：左侧选兵后点击蓝1网格放兵，或用木头给红1发雇佣大怪！' : f.thought;
+    renderLegionObserverPanel(f);
     document.getElementById('queuedMercTxt').textContent = `下波待发雇佣怪：${f.queuedMercs.length ? f.queuedMercs.map((id) => MERC_DEFS[id].name).join('、') : '无'}`;
   }
 
@@ -1305,6 +1617,60 @@ document.getElementById('saveLlmBtn').addEventListener('click', () => {
   if (isLlmOn()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 9)}`; }
   else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入LLM: 关'; }
   updateLlmUi();
+});
+
+
+function pct(a, b) { return b > 0 ? `${Math.round((a / b) * 100)}%` : '0%'; }
+function renderLegionObserverPanel(f) {
+  const card = document.getElementById('observerCard');
+  if (!card) return;
+  card.style.display = observerOpen ? 'block' : 'none';
+  if (!observerOpen || !f) return;
+  const st = f.sharedState, pl = st.activePlan;
+  document.getElementById('obsSourceTag').textContent = st.lastDecisionSource;
+  if (fairCompetitiveMode && !f.isHuman && f.team === 'BETA' && !gameOver) {
+    document.getElementById('obsBody').innerHTML = `<div style="font-size:10px;color:#fbbf24;margin-top:5px;">🔒 公平竞技模式已隐藏敌方 ${f.laneLabel}·${f.codename} 的实时计划与能源木策略。</div>`;
+  } else {
+    const ev = (pl?.evidence || []).map((e) => `<div>· ${e}</div>`).join('') || '<div>· 常规经济巡检</div>';
+    const jl = Object.values(st.judgments).slice(0, 3).map((j) => `<div>· <b>${j.subjectName}</b> (可靠${j.reliability}): ${j.summary}</div>`).join('') || '<div>· 尚无漏怪或违约记录</div>';
+    const cl = commitments.filter((c) => c.actor === f.rawName).slice(-3).map((c) => `<div>· [${c.commitmentId}] ${c.type} → <b>${c.status}</b></div>`).join('') || '<div>· 暂无团队承诺</div>';
+    document.getElementById('obsBody').innerHTML = `
+      <div class="obs-kv">
+        <span class="obs-k">目标/策略</span><span class="obs-v">${st.currentGoal} [${pl?.resourcePolicy || 'BALANCED'}]</span>
+        <span class="obs-k">耗时/状态</span><span class="obs-v">${st.lastLatencyMs}ms ｜ ${pl?.status || 'IDLE'}${st.lastSilenceReason ? ` ｜ 🔇${SILENCE_LABEL[st.lastSilenceReason]}` : ''}</span>
+      </div>
+      <div class="obs-subhead">🔍 依据</div><div class="obs-list">${ev}</div>
+      <div class="obs-subhead">🤝 承诺追踪</div><div class="obs-list">${cl}</div>
+      <div class="obs-subhead">🧭 CICERO 主观判断</div><div class="obs-list">${jl}</div>
+    `;
+  }
+  const cRes = m5Tel.commitmentsFulfilled + m5Tel.commitmentsFailed + m5Tel.commitmentsAbandoned + m5Tel.commitmentsBetrayed;
+  document.getElementById('obsTelemetry').innerHTML = `
+    <div>有效决策: <b>${m5Tel.validDecisions}</b></div>
+    <div>采纳/执行: <b>${pct(m5Tel.plansAdopted, m5Tel.validDecisions)}/${pct(m5Tel.plansExecuted, m5Tel.plansAdopted)}</b></div>
+    <div>提议接受: <b>${pct(m5Tel.proposalsAccepted, m5Tel.proposalsReceived)}</b></div>
+    <div>承诺履约: <b>${pct(m5Tel.commitmentsFulfilled, cRes)}</b>(违${m5Tel.commitmentsBetrayed})</div>
+    <div>过期/降级: <b>${m5Tel.staleDecisions}/${m5Tel.modelDegradations}</b></div>
+    <div>主动沉默: <b>${pct(m5Tel.intentionalSilences, m5Tel.speechOpps)}</b></div>
+  `;
+}
+
+document.getElementById('obsBtn')?.addEventListener('click', (e) => {
+  observerOpen = !observerOpen; e.target.classList.toggle('active', observerOpen);
+  e.target.textContent = observerOpen ? '👁 M5面板: 开' : '👁 M5面板: 关';
+  renderHud();
+});
+document.getElementById('fairBtn')?.addEventListener('click', (e) => {
+  fairCompetitiveMode = !fairCompetitiveMode; e.target.classList.toggle('active', fairCompetitiveMode);
+  e.target.textContent = fairCompetitiveMode ? '🔒 竞技隐藏敌方' : '🔓 开发者透视';
+  renderHud();
+});
+document.getElementById('sendChatBtn')?.addEventListener('click', () => {
+  const inp = document.getElementById('humanChatInput');
+  if (inp.value.trim()) { sendHumanLegionRadio('REQUEST', inp.value.trim()); inp.value = ''; }
+});
+document.getElementById('humanChatInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.value.trim()) { sendHumanLegionRadio('REQUEST', e.target.value.trim()); e.target.value = ''; }
 });
 
 initMatch();

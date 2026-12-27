@@ -1129,6 +1129,7 @@ const SILENCE_LABEL = {
   REQUEST_TIMEOUT: '响应超时', BUDGET_EXCEEDED: '预算上限', SCHEDULER_SUPPRESSED: '调度抑制',
 };
 
+let enableRelationships = true;
 let humanMode = true, observerOpen = true, fairCompetitiveMode = false, camMode = 1, camZoom = 1.0, focusIdx = 0;
 let tick = 0, totalChats = 0, gameOver = false, commitSeq = 0, decSeq = 0;
 let day = 1, phase = 'DAY', phaseTimer = 34 * 60;
@@ -1201,7 +1202,7 @@ function addChat(sender, col, text, langType = 'INFO', alignNote = '', css = '')
       <div>${m.text}</div>
     </div>
   `).join('');
-  if (css !== 'sys') window.AGENT_ARENA_VOICE?.speak(sender, text, 'ENTP');
+  if (css !== 'sys') { const m = survivors.find((x) => x.codename === sender || x.rawName === sender)?.mbti || 'INTP'; if (window.AGENT_ARENA_M5) window.AGENT_ARENA_M5.speakVoice(sender, text, m); else window.AGENT_ARENA_VOICE?.speak(sender, text, m); }
   return msgObj;
 }
 
@@ -1268,6 +1269,22 @@ function computeWorldPredicates(s) {
   return set;
 }
 
+
+async function hydrateShelterCrossMatchExperience() {
+  if (!enableRelationships) return;
+  for (const s of survivors) {
+    if (s.isHuman) continue;
+    try {
+      const r = await fetch(`/api/m5/experience?codename=${encodeURIComponent(s.rawName)}&enableRelationships=true`);
+      if (!r.ok) continue;
+      const d = await r.json();
+      if (d.ok && d.judgments && typeof d.judgments === 'object') {
+        Object.assign(s.sharedState.judgments, d.judgments);
+      }
+    } catch {}
+  }
+}
+
 function initGame() {
   survivors.forEach((s) => { scene.remove(s.meshRig.group); s.tagEl?.remove(); });
   zombies.forEach((z) => scene.remove(z.rig.group));
@@ -1305,6 +1322,7 @@ function initGame() {
     const raw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
     if (raw) {
       const sess = JSON.parse(raw);
+      if (typeof sess?.enableRelationships === 'boolean') enableRelationships = sess.enableRelationships;
       if (sess && sess.gameId === 'zombie-shelter-3d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
         if (!window.__zsV2Synced) {
           window.__zsV2Synced = true;
@@ -1374,7 +1392,10 @@ function initGame() {
   addChat('孤镇广播', '#fbbf24', '☀ 第 1 天黎明！已解锁 220m 孤镇四大镇区（北伐木场 / 南加油站 / 东废铁厂 / 西战地医院），每人初始配备 🩹急救包 🔥燃烧弹 🛡地刺 ⚡肾上腺素各 1 件！', 'INFO', '📢 v2.0 启动', 'sys');
   spawnAirdropSoon();
   renderHud();
-  triggerCognitiveRound('DAY_START', '第1天白天开始，四大镇区散落木材废铁与道具，黄金空投已落点。');
+  window.AGENT_ARENA_M5?.resetSession('zombie-shelter-3d');
+  if (window.AGENT_ARENA_M5) window.AGENT_ARENA_M5.hydrateExperience('zombie-shelter-3d', survivors, enableRelationships);
+  else hydrateShelterCrossMatchExperience();
+  triggerCognitiveRound('DAY_START', '第1天白天开始，四大镇区散落木材废铁与道具，黄金空投已落点。', null, 2);
 }
 
 function spawnAirdropSoon() {
@@ -1443,8 +1464,26 @@ function adoptDecisionForSurvivor(s, dec, source, latencyMs, historyReferenced, 
     const alignBadge = comm.alignment === 'DECEPTIVE' ? '🎭 暗藏私心' : (comm.alignment === 'STUBBORN_DENIAL' ? '😤 嘴硬' : (source === 'LLM_MODEL' ? `🧠 ${latencyMs}ms` : '⚡ M5'));
     const msg = addChat(s.codename, s.color, String(comm.message).slice(0, 84), comm.type, alignBadge, comm.type === 'COMMITMENT' ? 'coop' : (comm.alignment === 'DECEPTIVE' ? 'hot' : ''));
     s.bubble = String(comm.message).slice(0, 26); s.bubbleUntil = tick + 205;
+    window.AGENT_ARENA_M5?.recordSeatSpoke('zombie-shelter-3d', s.slotIndex);
     if (comm.type === 'COMMITMENT' && comm.commitmentType) {
       createCommitment(s, incomingSender || '全队', comm.commitmentType, planObj.target, msg.id);
+    }
+    if (window.AGENT_ARENA_M5 && !gameOver) {
+      window.AGENT_ARENA_M5.scheduleAiReplyChain({
+        gameId: 'zombie-shelter-3d',
+        speaker: s,
+        comm,
+        candidates: survivors,
+        targetRaw: planObj.target,
+        chainDepth: dec.__chainDepth || 0,
+        visitedNames: dec.__visitedNames || [s.rawName],
+        maxDepth: 2,
+        onReply: (responder, replyCtx) => {
+          if (!gameOver && responder.alive && !responder.downed) {
+            runUnifiedCognitiveController(responder, 'AI_PEER_CHAT', `${replyCtx.sender}刚说：${replyCtx.text}`, replyCtx);
+          }
+        },
+      });
     }
   }
   if (dec.proposalResponse) {
@@ -1459,16 +1498,15 @@ function adoptDecisionForSurvivor(s, dec, source, latencyMs, historyReferenced, 
 async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incomingRequest = null) {
   if (s.isHuman || !s.alive || s.downed || gameOver || s.thinking) return;
 
-  if (isLlmOn() && llmStats.inflight < 3) {
-    s.thinking = true; llmStats.inflight++; m5Tel.modelRequests++; updateLlmUi();
-    const t0 = performance.now(); const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 9000);
+  // 优先走共享运行时 AGENT_ARENA_M5.decide（按座位多模型+多轮记忆+严格早退，绝不掉回本地假台词！）
+  if (window.AGENT_ARENA_M5) {
+    s.thinking = true;
     try {
       const judgmentsTxt = Object.values(s.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}/印象:${j.summary})`).join('；') || '暂无';
       const commitsTxt = commitments.slice(-4).map((c) => `[${c.commitmentId}]${c.actorLabel}答应${c.promisedTo}:${c.type}(${c.status})`).join('；') || '无';
       const recentChat = s.sharedState.recentMessages.slice(-5).map((m) => `[${m.langType}]${m.sender}:${m.text}`).join('\n');
       const wallSummary = walls.map((w) => `${w.id}:${Math.round((w.hp / w.maxHp) * 100)}%`).join(' ');
       const downedAlly = survivors.find((x) => x.downed && x !== s);
-
       const sysPrompt = [
         `【目标】${preMatchBriefing}`,
         `【身份】${s.rawName}(${s.mbti} · 义气${s.loyalty}/100 · ${s.style}) · 当前位于${getZoneName(s.x, s.z)} · 背包:急救包${s.items.medkit}/燃烧弹${s.items.molotov}/地刺${s.items.trap}/肾上腺素${s.items.stim}。`,
@@ -1476,25 +1514,49 @@ async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incom
         `严格输出一行合法JSON：{"goal":"REPAIR_WALL|BUILD_TURRET|GRAB_AIRDROP|UPGRADE_GUN|RESCUE_ALLY|DEFEND_CORE","target":"NORTH|SOUTH|EAST|WEST|AIRDROP|SELF|队友名","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"approach":"策略简述","primarySkill":"REPAIR_WALL|BUILD_TURRET|GRAB_AIRDROP|UPGRADE_GUN|RESCUE_ALLY|DEFEND_CORE","secondarySkill":"DEFEND_CORE","resourcePolicy":"SPEND_PUBLIC|SPEND_PERSONAL|SAVE_ALL|BALANCED","riskLevel":0.5,"validIf":["可选前提"],"abortIf":["SELF_LOW_HP","CORE_CRITICAL"]},"communication":{"type":"INFO|REQUEST|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|BLUFF|DECEPTIVE|STUBBORN_DENIAL|CHANGED_MIND","commitmentType":"REPAIR_WALL|SHARE_AIRDROP|RESCUE_ALLY|BUILD_TURRET|","message":"1~2句自然口语(SILENCE留空)"}}`,
       ].join('\n');
       const userPrompt = `第${day}天(${phase}) | 核心:${Math.round(coreHp)} | 四墙:${wallSummary} | 空投:${airdrop.active ? '在郊区' : '无'} | 倒地:${downedAlly ? downedAlly.rawName : '无'} | 我木${Math.round(s.wood)}铁${Math.round(s.scrap)}枪Lv${s.gunLv}贡献${s.contribScore} | 触发:${triggerEvent} ${detail}\n最近频道:\n${recentChat}`;
-      const resp = await fetch(`${llmCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${llmCfg.apiKey}` },
-        body: JSON.stringify({ model: llmCfg.model, temperature: 0.78, max_tokens: 240, messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: userPrompt }] }),
-        signal: ctrl.signal,
+
+      const res = await window.AGENT_ARENA_M5.decide({
+        gameId: 'zombie-shelter-3d',
+        seatIndex: s.slotIndex,
+        codename: s.rawName,
+        enableRelationships,
+        activePredicates: [...computeWorldPredicates(s)],
+        urgentSpeech: Boolean(incomingRequest) || triggerEvent === 'ALLY_DOWNED' || triggerEvent === 'PLAN_ABORTED',
+        systemPrompt: sysPrompt,
+        userPrompt,
+        modelOverride: isLlmOn() ? llmCfg : undefined,
       });
-      if (!resp.ok) throw new Error(`HTTP_${resp.status}`);
-      const d = await resp.json();
-      const jm = (d.choices?.[0]?.message?.content || '').match(/\{[\s\S]*\}/);
-      if (!jm) throw new Error('NON_JSON');
-      const ms = Math.round(performance.now() - t0);
-      llmStats.ok++; llmStats.lastMs = ms;
-      adoptDecisionForSurvivor(s, JSON.parse(jm[0]), 'LLM_MODEL', ms, Object.keys(s.sharedState.judgments).length > 0, incomingRequest?.sender);
-      return;
-    } catch (err) {
-      llmStats.fail++; m5Tel.modelDegradations++; s.sharedState.degradationCount++;
-      const reason = err?.name === 'AbortError' ? 'REQUEST_TIMEOUT' : 'REQUEST_FAILED';
-      s.sharedState.lastSilenceReason = reason; m5Tel.nonSpeech[reason]++;
+
+      if (res.handledByGateway) {
+        if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
+          s.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED';
+          m5Tel.nonSpeech.BUDGET_EXCEEDED++;
+          return;
+        }
+        if (res.usedModel) m5Tel.modelRequests++;
+        if (res.status === 'STALE_REJECTED') {
+          m5Tel.staleDecisions++;
+          s.sharedState.recentActionResults.push({ tick, action: 'STALE', target: 'SELF', succeeded: false, detail: `过期拦截:${res.staleReason}` });
+          return;
+        }
+        if (res.status === 'DEGRADED') {
+          llmStats.fail++; m5Tel.modelDegradations++; s.sharedState.degradationCount++;
+          const r = res.nonSpeechReason || 'REQUEST_FAILED';
+          s.sharedState.lastSilenceReason = r; m5Tel.nonSpeech[r] = (m5Tel.nonSpeech[r] || 0) + 1;
+          updateLlmUi();
+          return;
+        }
+        if (res.status === 'ADOPTED' && res.decision) {
+          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+          res.decision.__chainDepth = incomingRequest?.chainDepth || 0;
+          res.decision.__visitedNames = incomingRequest?.visitedNames || [s.rawName];
+          adoptDecisionForSurvivor(s, res.decision, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingRequest?.sender);
+          return;
+        }
+        return;
+      }
     } finally {
-      clearTimeout(tm); s.thinking = false; llmStats.inflight = Math.max(0, llmStats.inflight - 1); updateLlmUi();
+      s.thinking = false; updateLlmUi();
     }
   }
 
@@ -1612,11 +1674,17 @@ async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incom
   adoptDecisionForSurvivor(s, dec, 'LOCAL_CONTROLLER', 6, usedHistory, incomingRequest?.sender);
 }
 
-function triggerCognitiveRound(triggerEvent, detail, incomingRequest = null) {
-  survivors.forEach((s, i) => {
-    if (!s.isHuman && s.alive && !s.downed) {
-      setTimeout(() => { if (!gameOver) runUnifiedCognitiveController(s, triggerEvent, detail, incomingRequest); }, 180 + i * 360);
-    }
+function triggerCognitiveRound(triggerEvent, detail, incomingRequest = null, maxResponders = 2) {
+  const picked = window.AGENT_ARENA_M5
+    ? window.AGENT_ARENA_M5.selectResponders(survivors, {
+        gameId: 'zombie-shelter-3d',
+        messageText: detail || '',
+        senderRaw: incomingRequest?.senderRaw || '',
+        maxResponders,
+      })
+    : survivors.filter((s) => !s.isHuman && s.alive && !s.downed).slice(0, maxResponders);
+  picked.forEach((s, idx) => {
+    setTimeout(() => { if (!gameOver && s.alive && !s.downed) runUnifiedCognitiveController(s, triggerEvent, detail, incomingRequest); }, 180 + idx * 600);
   });
 }
 
@@ -1847,9 +1915,26 @@ function stepSim() {
       const goal = plan?.primarySkill || 'DEFEND_CORE';
       const rPolicy = plan?.resourcePolicy || 'BALANCED';
 
-      // AI 自主使用战术道具！
+      // M5.2 运行期持续校验 activePlan.abortIf（残血/核心危急/入夜立刻中止旧计划并重规划）
+      if (tick % 30 === 0 && plan?.status === 'EXECUTING') {
+        const curPreds = computeWorldPredicates(s);
+        const hitAbort = (plan.abortIf || []).find((ab) => curPreds.has(ab));
+        if (hitAbort) {
+          plan.status = 'ABORTED';
+          s.sharedState.recentActionResults.push({ tick, action: plan.goal, target: plan.target, succeeded: false, detail: `运行期中止:${hitAbort}` });
+          runUnifiedCognitiveController(s, 'PLAN_ABORTED', `原计划触发中止条件:${hitAbort}`);
+        }
+      }
+      // AI 自主使用战术道具（紧急保命覆盖原计划时显式记录 tacticOverrides！）
       if (tick % 30 === 0) {
-        if (s.hp < s.maxHp * 0.55 && s.items.medkit > 0) useSurvivorItem(s, 'medkit');
+        if (s.hp < s.maxHp * 0.55 && s.items.medkit > 0) {
+          if (plan?.resourcePolicy === 'SAVE_ALL') {
+            m5Tel.tacticOverrides++;
+            plan.status = 'OVERRIDDEN';
+            syncM5ToHub('tactic_override', { agent: s.rawName, reason: 'EMERGENCY_SELF_HEAL' });
+          }
+          useSurvivorItem(s, 'medkit');
+        }
         if (phase === 'NIGHT' && s.items.molotov > 0) {
           const nearCluster = zombies.filter((z) => z.alive && Math.hypot(z.x - s.x, z.z - s.z) < 26);
           if (nearCluster.length >= 3) useSurvivorItem(s, 'molotov');

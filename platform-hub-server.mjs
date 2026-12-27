@@ -16,6 +16,273 @@ const SERVER_STARTED_AT_MS = Date.now();
 const RELEASE_VERSION = '1.0.0';
 const WS_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
+// Milestone 5 统一运行时：优先复用编译后的 @agent-arena/agent-mind M5 核心模块，消除重复实现
+let agentMindM5 = null;
+const m5ServerTelemetry = {
+  instance: null,
+  sessionMemories: new Map(),     // `${roomId}:${gameId}:${seatIndex}` -> ChatMessage[]
+  seatLastSpeakMs: new Map(),     // `${roomId}:${seatIndex}` -> timestamp
+  seatInflight: new Set(),        // `${roomId}:${seatIndex}`
+  windowCalls: [],                // timestamps in last 60s for real BUDGET_EXCEEDED guard
+};
+const M5_MAX_CALLS_PER_MIN = Number(process.env.ARENA_M5_MAX_CALLS_PER_MIN || 160);
+const M5_SPEECH_MIN_INTERVAL_MS = Number(process.env.ARENA_M5_SPEECH_COOLDOWN_MS || 1800);
+
+(async () => {
+  const distPath = path.join(ROOT_DIR, 'packages', 'agent-mind', 'dist', 'index.js');
+  if (fs.existsSync(distPath)) {
+    try {
+      agentMindM5 = await import(`file://${distPath.replace(/\\/g, '/')}`);
+      if (agentMindM5?.DecisionTelemetryTracker) {
+        m5ServerTelemetry.instance = new agentMindM5.DecisionTelemetryTracker(500);
+      }
+      console.log('  🧠 已加载 @agent-arena/agent-mind M5 统一认知核心模块 (dist/index.js)');
+    } catch (err) {
+      console.warn('  ⚠ 加载 agent-mind dist 失败，使用内置兼容回退:', err?.message || err);
+    }
+  }
+})();
+
+function buildCrossMatchExperienceForAgent(codename, enableRelationships = true, includeCommitments = true) {
+  if (!enableRelationships) return { enabled: false, judgments: {}, summaryLines: [] };
+  const judgments = {};
+  const summaryLines = [];
+  const commits = (includeCommitments && Array.isArray(db.m5Commitments)) ? db.m5Commitments : [];
+  for (const c of commits.slice(-60)) {
+    if (!c.actor || c.actor === codename) continue;
+    const subj = c.actor;
+    const cur = judgments[subj] || { subjectName: c.actorLabel || subj, reliability: 0, hostility: 0, summary: '历史同局参与者', evidenceIds: [] };
+    if (c.status === 'BETRAYED') {
+      cur.reliability = Math.max(-100, cur.reliability - 35);
+      cur.hostility = Math.min(100, cur.hostility + 28);
+      cur.summary = `曾在历史对局违背「${c.type}」承诺(${c.outcomeNote || '背叛'})`;
+    } else if (c.status === 'FULFILLED') {
+      cur.reliability = Math.min(100, cur.reliability + 18);
+      cur.summary = `曾在历史对局兑现「${c.type}」承诺`;
+    }
+    if (c.commitmentId && !cur.evidenceIds.includes(c.commitmentId)) cur.evidenceIds.push(c.commitmentId);
+    judgments[subj] = cur;
+  }
+  const mindRec = db.minds?.[`mind_${codename}`];
+  if (mindRec?.relationships) {
+    for (const [other, rel] of Object.entries(mindRec.relationships)) {
+      if (other === codename || ['队友', '全队', '全台', '全桌', 'NONE', 'SELF', 'LEADER'].includes(other)) continue;
+      const cur = judgments[other] || { subjectName: other, reliability: 0, hostility: 0, summary: '之前一起跑过几局', evidenceIds: [] };
+      const trustDelta = Math.round(((rel.trust || 0)) * 0.35);
+      // 温和衰减跨局旧仇恨（上限 45，避免以前旧 Bug 攒下的 100 怨恨把新局直接变成死仇局）
+      const resDelta = Math.min(45, Math.round((rel.resentment || 0) * 0.35));
+      cur.reliability = Math.max(-60, Math.min(60, cur.reliability + trustDelta));
+      cur.hostility = Math.max(0, Math.min(45, cur.hostility + resDelta));
+      if (resDelta >= 28) cur.summary = `上几局老碰上他，稍微留个心眼`;
+      else if (trustDelta >= 15) cur.summary = `之前配合挺默契`;
+      judgments[other] = cur;
+    }
+  }
+  for (const [k, v] of Object.entries(judgments)) {
+    summaryLines.push(`${v.subjectName}(可靠${v.reliability}/仇恨${v.hostility}:${v.summary})`);
+  }
+  return { enabled: true, judgments, summaryLines: summaryLines.slice(0, 6) };
+}
+
+
+function recoverTruncatedCompactJson(text) {
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  const sub = text.slice(start);
+  const actMatch = sub.match(/"(?:act|goal)"\s*:\s*"([^"\\\r\n]{1,32})"/);
+  const tgtMatch = sub.match(/"target"\s*:\s*"([^"\\\r\n]{0,32})"/);
+  // 完整 say 或被 token 截断未闭合的 say 都能安全捞回
+  let sayVal = '';
+  const sayFull = sub.match(/"(?:say|message)"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (sayFull) {
+    try { sayVal = JSON.parse('"' + sayFull[1] + '"'); } catch { sayVal = sayFull[1]; }
+  } else {
+    const sayOpen = sub.match(/"(?:say|message)"\s*:\s*"([\s\S]*)$/);
+    if (sayOpen) {
+      sayVal = sayOpen[1].replace(/\\?$/, '').replace(/["\}\]]+$/, '').trim();
+    }
+  }
+  if (!actMatch && !sayVal) return null;
+  return {
+    act: actMatch ? actMatch[1] : 'RACE',
+    target: tgtMatch ? tgtMatch[1] : '',
+    say: sayVal,
+    __recoveredFromTruncation: true,
+  };
+}
+
+function extractFirstBalancedJson(rawText) {
+  let cleaned = String(rawText || '');
+  // 1. Strip reasoning model <think>...</think> blocks & markdown fences
+  cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+  const start = cleaned.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        const slice = cleaned.slice(start, i + 1);
+        try { return JSON.parse(slice); } catch { break; }
+      }
+    }
+  }
+  // 2. Fallback: recover fields when model hits max_tokens right before closing quote/brace
+  return recoverTruncatedCompactJson(cleaned);
+}
+
+function recoverPlainTextCompactReply(rawText) {
+  let cleaned = String(rawText || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```[\s\S]*?```/g, (m) => m.replace(/```\w*/g, '').trim())
+    .trim();
+  if (!cleaned) return null;
+  if (!cleaned.includes('{') && cleaned.length >= 2 && cleaned.length <= 140) {
+    const say = cleaned.replace(/^["「『]+|["」』]+$/g, '').replace(/[\r\n]+/g, ' ').trim();
+    if (say) return { act: 'RACE', target: '', say, __recoveredFromPlainText: true };
+  }
+  return null;
+}
+
+
+const REALTIME_FAST_GAMES = new Set([
+  'drift-kart-3d', 'fighter-2d', 'wuxia-3d', 'legion-td-3d', 'zombie-shelter-3d',
+]);
+
+function resolvePresetBinding(mb) {
+  if (!mb || typeof mb !== 'object') return null;
+  let baseUrl = mb.baseUrl || '', apiKey = mb.apiKey || '', model = mb.model || '';
+  if (mb.presetId) {
+    const stored = (db.modelPresets || []).find((p) => p.id === mb.presetId);
+    if (stored) {
+      baseUrl = stored.baseUrl;
+      model = stored.model;
+      apiKey = decryptKey(stored.encApiKey);
+    }
+  }
+  if (!baseUrl || !model) return null;
+  // 本地 Ollama / llama.cpp / vLLM 端点允许 apiKey 为空或 'ollama'
+  const isLocalEndpoint = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|192\.168\.|10\.)/i.test(String(baseUrl));
+  if (!apiKey && isLocalEndpoint) apiKey = 'local-edge-key';
+  if (!apiKey) return null;
+  return { baseUrl, apiKey, model, isLocalEndpoint };
+}
+
+function resolveSeatDualModel(roomSlot, roomState, requestedTier, gameId, modelOverride) {
+  const tierNorm = String(requestedTier || 'auto').toLowerCase();
+  const effectiveTier = (tierNorm === 'fast' || tierNorm === 'slow')
+    ? tierNorm
+    : (REALTIME_FAST_GAMES.has(String(gameId || '')) ? 'fast' : 'slow');
+  const fallbackTier = effectiveTier === 'fast' ? 'slow' : 'fast';
+
+  const candidates = [];
+  if (roomSlot?.controllerType === 'LLM_API') {
+    if (roomSlot.dualModel?.[effectiveTier]) candidates.push({ tier: effectiveTier, src: 'slot_dual', mb: roomSlot.dualModel[effectiveTier] });
+    if (roomState?.dualModelDefaults?.[effectiveTier]) candidates.push({ tier: effectiveTier, src: 'global_dual', mb: roomState.dualModelDefaults[effectiveTier] });
+    if (roomSlot.modelBinding) candidates.push({ tier: effectiveTier, src: 'slot_primary', mb: roomSlot.modelBinding });
+    if (roomSlot.dualModel?.[fallbackTier]) candidates.push({ tier: fallbackTier, src: 'slot_dual_fallback', mb: roomSlot.dualModel[fallbackTier] });
+    if (roomState?.dualModelDefaults?.[fallbackTier]) candidates.push({ tier: fallbackTier, src: 'global_dual_fallback', mb: roomState.dualModelDefaults[fallbackTier] });
+  } else if (!roomSlot || roomSlot.controllerType === 'HUMAN') {
+    // 若玩家在局内把原 HUMAN 槽位切成了 AI 托管（如点「8 AI 自主博弈」），优先继承房间全局快/慢脑，不被旧本地缓存抢占！
+    if (roomState?.dualModelDefaults?.[effectiveTier]) candidates.push({ tier: effectiveTier, src: 'global_dual', mb: roomState.dualModelDefaults[effectiveTier] });
+    if (roomState?.dualModelDefaults?.[fallbackTier]) candidates.push({ tier: fallbackTier, src: 'global_dual_fallback', mb: roomState.dualModelDefaults[fallbackTier] });
+  }
+  if (roomSlot?.controllerType !== 'LOCAL_BOT' && modelOverride?.baseUrl && modelOverride?.model) {
+    candidates.push({ tier: effectiveTier, src: 'request_override', mb: modelOverride });
+  }
+
+  for (const c of candidates) {
+    const resolved = resolvePresetBinding(c.mb);
+    if (resolved) return { ...resolved, brainTier: c.tier, routeSource: c.src };
+  }
+  return { baseUrl: '', apiKey: '', model: '', brainTier: effectiveTier, routeSource: 'none', isLocalEndpoint: false };
+}
+
+async function readCompletionWithStreamFallback(resp, t0, earlyStopJson = false) {
+  const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('text/event-stream') || !resp.body) {
+    const data = await resp.json();
+    const content = String(data.choices?.[0]?.message?.content || '');
+    const nowMs = Date.now() - t0;
+    return { raw: content, ttftMs: nowMs, streamed: false };
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let content = '';
+  let ttftMs = 0;
+  let closedEarly = false;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === '[DONE]') { closedEarly = true; break; }
+        try {
+          const obj = JSON.parse(payload);
+          const delta = obj.choices?.[0]?.delta?.content ?? obj.choices?.[0]?.message?.content ?? '';
+          if (delta) {
+            if (!ttftMs) ttftMs = Date.now() - t0;
+            content += delta;
+            // 一旦首个完整 JSON 对象闭合，立刻早停读取以节省尾部网络/推理等待时间
+            if (earlyStopJson && content.includes('}') && extractFirstBalancedJson(content)) {
+              const firstObj = extractFirstBalancedJson(content);
+              if (firstObj && !firstObj.__recoveredFromTruncation) {
+                closedEarly = true;
+                break;
+              }
+            }
+          }
+        } catch {}
+      }
+      if (closedEarly) {
+        try { await reader.cancel(); } catch {}
+        break;
+      }
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+
+  if (!ttftMs) ttftMs = Date.now() - t0;
+  return { raw: content, ttftMs, streamed: true };
+}
+
+function evaluateM5PredicatesServer(plan, activePredicatesSet) {
+  if (agentMindM5?.evaluatePlanPredicates) {
+    return agentMindM5.evaluatePlanPredicates(
+      { validIf: Array.isArray(plan?.validIf) ? plan.validIf : [], abortIf: Array.isArray(plan?.abortIf) ? plan.abortIf : [] },
+      activePredicatesSet,
+      'ON_ARRIVAL'
+    );
+  }
+  for (const c of (plan?.validIf || [])) {
+    if (!activePredicatesSet.has(c)) return { valid: false, reason: `PRECONDITION_MISSING:${c}` };
+  }
+  for (const a of (plan?.abortIf || [])) {
+    if (activePredicatesSet.has(a)) return { valid: false, reason: `ABORT_TRIGGERED:${a}` };
+  }
+  return { valid: true };
+}
+
+
 const GAME_FILES = {
   'ai-werewolf': 'ai-werewolf-arena.html',
   'drift-kart-3d': 'drift-kart-3d-v5-physics.html',
@@ -76,7 +343,10 @@ let db = {
   marketplaceGames: [], // MarketplaceGameListing[]
   storeCatalog: {},
   m5TelemetryLogs: [],  // M5.0 Decision Telemetry Snapshots
-  m5Commitments: [],    // M5.3 Trackable Social Commitments Ledger     // gameId -> { gameId, displayName, version, engine, clockMode, visibilityMode, description, sizeBytes, archiveSha256, bundleSha256, fileName, uploadedAt, manifest }
+  m5Commitments: [],    // M5.3 Trackable Social Commitments Ledger
+  m5DecisionLogs: [],   // Full persisted LLM/Local/Human decisions & dialogue with latency & model
+  m5RaceEvents: [],     // Full persisted track/combat/overtake/hazard/shield events
+  m5MatchReviews: [],   // Per-match end/manual snapshot with per-seat behavioral analytics     // gameId -> { gameId, displayName, version, engine, clockMode, visibilityMode, description, sizeBytes, archiveSha256, bundleSha256, fileName, uploadedAt, manifest }
   billing: {},          // tenantId -> { usedTokens, totalCalls, estimatedCostUsd, limit }
 };
 
@@ -97,7 +367,14 @@ function loadDb() {
 }
 
 function saveDb() {
-  const serialized = JSON.stringify({ ...db, eventLog: db.eventLog.slice(-800), whispers: db.whispers.slice(-200) });
+  const serialized = JSON.stringify({
+    ...db,
+    eventLog: (db.eventLog || []).slice(-800),
+    whispers: (db.whispers || []).slice(-200),
+    m5DecisionLogs: (db.m5DecisionLogs || []).slice(-1200),
+    m5RaceEvents: (db.m5RaceEvents || []).slice(-1500),
+    m5MatchReviews: (db.m5MatchReviews || []).slice(-30),
+  });
   try {
     if (sqliteDb) {
       sqliteDb
@@ -111,6 +388,391 @@ function saveDb() {
   } catch {}
 }
 loadDb();
+
+const GHOST_ENTITY_NAMES = new Set(['队友', '全队', '全台', '全桌', 'NONE', 'SELF', 'LEADER', 'unknown', '']);
+
+function scrubGhostMindsInDb() {
+  let removedMinds = 0, removedRels = 0;
+  if (db.minds && typeof db.minds === 'object') {
+    for (const [mid, m] of Object.entries(db.minds)) {
+      const cname = String(m?.codename || mid.replace(/^mind_/, ''));
+      if (GHOST_ENTITY_NAMES.has(cname)) {
+        delete db.minds[mid];
+        removedMinds++;
+        continue;
+      }
+      if (m.relationships && typeof m.relationships === 'object') {
+        for (const rk of Object.keys(m.relationships)) {
+          if (GHOST_ENTITY_NAMES.has(rk)) { delete m.relationships[rk]; removedRels++; }
+        }
+      }
+      if (Array.isArray(m.semanticBeliefs)) {
+        m.semanticBeliefs = m.semanticBeliefs.filter((b) => !GHOST_ENTITY_NAMES.has(String(b?.targetEntityId || '')));
+      }
+    }
+  }
+  if (removedMinds > 0 || removedRels > 0) saveDb();
+  return { removedMinds, removedRels };
+}
+
+function calcPercentile(nums, p) {
+  if (!nums.length) return 0;
+  const s = [...nums].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(s.length * p))] || 0;
+}
+
+function recordM5DecisionLog(entry) {
+  if (!Array.isArray(db.m5DecisionLogs)) db.m5DecisionLogs = [];
+  const rec = {
+    id: `m5dec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    ts: entry.ts || Date.now(),
+    isoTime: new Date(entry.ts || Date.now()).toISOString(),
+    roomId: String(entry.roomId || activeRoomState?.roomId || 'local_room'),
+    matchId: String(entry.matchId || activeRoomState?.roomId || 'local_match'),
+    gameId: String(entry.gameId || 'unknown'),
+    seatIndex: Number(entry.seatIndex ?? -1),
+    codename: String(entry.codename || 'unknown'),
+    mbti: String(entry.mbti || ''),
+    persona: String(entry.persona || ''),
+    team: String(entry.team || ''),
+    source: String(entry.source || 'UNKNOWN'),
+    model: String(entry.model || 'local'),
+    brainTier: String(entry.brainTier || ''),
+    routeSource: String(entry.routeSource || ''),
+    isLocalEndpoint: Boolean(entry.isLocalEndpoint),
+    latencyMs: Number(entry.latencyMs || 0),
+    ttftMs: Number(entry.ttftMs || 0),
+    status: String(entry.status || 'ADOPTED'),
+    nonSpeechReason: entry.nonSpeechReason || null,
+    error: entry.error ? String(entry.error).slice(0, 100) : null,
+    triggerEvent: String(entry.triggerEvent || ''),
+    triggerDetail: String(entry.triggerDetail || '').slice(0, 140),
+    incomingSender: entry.incomingSender ? String(entry.incomingSender) : null,
+    isAiToAi: Boolean(entry.isAiToAi),
+    chainDepth: Number(entry.chainDepth || 0),
+    act: String(entry.act || ''),
+    drivingPlan: String(entry.drivingPlan || ''),
+    itemTrigger: String(entry.itemTrigger || ''),
+    target: String(entry.target || ''),
+    say: String(entry.say || '').slice(0, 220),
+    sayLength: String(entry.say || '').trim().length,
+    rank: entry.rank ?? null,
+    lap: entry.lap ?? null,
+    speedKmh: entry.speedKmh ?? null,
+    item: entry.item || null,
+    shieldOn: Boolean(entry.shieldOn),
+    memoryTurns: Number(entry.memoryTurns || 0),
+    historyReferenced: Boolean(entry.historyReferenced),
+    promptChars: Number(entry.promptChars || 0),
+    rawOutputChars: Number(entry.rawOutputChars || 0),
+  };
+  db.m5DecisionLogs.push(rec);
+  if (db.m5DecisionLogs.length > 1200) db.m5DecisionLogs.shift();
+  saveDb();
+  return rec;
+}
+
+function buildFullMatchReviewExport(targetMatchId = '') {
+  const decLogs = Array.isArray(db.m5DecisionLogs) ? db.m5DecisionLogs : [];
+  const raceEvs = Array.isArray(db.m5RaceEvents) ? db.m5RaceEvents : [];
+  const reviews = Array.isArray(db.m5MatchReviews) ? db.m5MatchReviews : [];
+  const legacyEvs = Array.isArray(db.eventLog) ? db.eventLog : [];
+
+  // Resolve latest matchId if not specified
+  let matchId = String(targetMatchId || '').trim();
+  if (!matchId) {
+    if (reviews.length) matchId = reviews[reviews.length - 1].matchId;
+    else if (decLogs.length) matchId = decLogs[decLogs.length - 1].matchId;
+    else if (raceEvs.length) matchId = raceEvs[raceEvs.length - 1].matchId;
+    else if (legacyEvs.length) matchId = legacyEvs[legacyEvs.length - 1].matchId;
+    else matchId = 'none';
+  }
+
+  const mDecs = decLogs.filter((d) => d.matchId === matchId || d.roomId === matchId);
+  const mRaceEvs = raceEvs.filter((e) => e.matchId === matchId || e.roomId === matchId);
+  const mLegacyEvs = legacyEvs.filter((e) => e.matchId === matchId || e.payload?.matchId === matchId);
+  const mReview = [...reviews].reverse().find((r) => r.matchId === matchId || r.roomId === matchId) || null;
+
+  const allTs = [
+    ...mDecs.map((x) => x.ts),
+    ...mRaceEvs.map((x) => x.ts),
+    ...mLegacyEvs.map((x) => x.ts),
+  ].filter((t) => Number.isFinite(t));
+  const startTs = allTs.length ? Math.min(...allTs) : Date.now();
+  const endTs = allTs.length ? Math.max(...allTs) : startTs;
+
+  // 1. Per-model latency & behavior quality table
+  const byModel = new Map();
+  for (const d of mDecs) {
+    const key = d.source === 'HUMAN' ? 'HUMAN' : (d.source === 'LOCAL_CONTROLLER' ? 'LOCAL_CONTROLLER' : (d.model || d.source));
+    const st = byModel.get(key) || {
+      model: key, source: d.source, brainTiers: {}, isLocalEndpoint: Boolean(d.isLocalEndpoint),
+      calls: 0, adopted: 0, degraded: 0,
+      budgetBlocked: 0, staleRejected: 0, schedulerSuppressed: 0, staleSpeechDropped: 0,
+      latencies: [], ttfts: [], speechCount: 0, silenceCount: 0, totalChars: 0,
+      aiToAiReplies: 0, actCounts: {},
+    };
+    st.calls++;
+    if (d.status === 'ADOPTED') st.adopted++;
+    else if (d.status === 'DEGRADED') st.degraded++;
+    else if (d.status === 'BUDGET_EXCEEDED' || d.nonSpeechReason === 'BUDGET_EXCEEDED') st.budgetBlocked++;
+    else if (d.status === 'STALE_REJECTED') st.staleRejected++;
+    if (d.brainTier) st.brainTiers[d.brainTier] = (st.brainTiers[d.brainTier] || 0) + 1;
+    if (d.nonSpeechReason === 'SCHEDULER_SUPPRESSED') st.schedulerSuppressed++;
+    if (d.nonSpeechReason === 'STALE_SPEECH_TTL') st.staleSpeechDropped++;
+    if (d.latencyMs > 0) st.latencies.push(d.latencyMs);
+    if (d.ttftMs > 0) st.ttfts.push(d.ttftMs);
+    if (d.say && d.say.trim()) {
+      st.speechCount++;
+      st.totalChars += d.say.trim().length;
+      if (d.isAiToAi) st.aiToAiReplies++;
+    } else {
+      st.silenceCount++;
+    }
+    if (d.act) st.actCounts[d.act] = (st.actCounts[d.act] || 0) + 1;
+    byModel.set(key, st);
+  }
+  const modelStats = [...byModel.values()].map((s) => ({
+    model: s.model,
+    source: s.source,
+    calls: s.calls,
+    adopted: s.adopted,
+    degraded: s.degraded,
+    budgetBlocked: s.budgetBlocked,
+    brainTiers: s.brainTiers,
+    isLocalEndpoint: s.isLocalEndpoint,
+    staleRejected: s.staleRejected,
+    schedulerSuppressed: s.schedulerSuppressed,
+    staleSpeechDropped: s.staleSpeechDropped,
+    ttftMs: {
+      count: s.ttfts.length,
+      min: s.ttfts.length ? Math.min(...s.ttfts) : 0,
+      avg: s.ttfts.length ? Math.round(s.ttfts.reduce((a, b) => a + b, 0) / s.ttfts.length) : 0,
+      p50: calcPercentile(s.ttfts, 0.5),
+      p95: calcPercentile(s.ttfts, 0.95),
+    },
+    latencyMs: {
+      count: s.latencies.length,
+      min: s.latencies.length ? Math.min(...s.latencies) : 0,
+      avg: s.latencies.length ? Math.round(s.latencies.reduce((a, b) => a + b, 0) / s.latencies.length) : 0,
+      p50: calcPercentile(s.latencies, 0.5),
+      p95: calcPercentile(s.latencies, 0.95),
+      max: s.latencies.length ? Math.max(...s.latencies) : 0,
+    },
+    speechCount: s.speechCount,
+    silenceCount: s.silenceCount,
+    silenceRate: s.calls ? Number((s.silenceCount / s.calls).toFixed(3)) : 0,
+    avgCharsPerUtterance: s.speechCount ? Number((s.totalChars / s.speechCount).toFixed(1)) : 0,
+    aiToAiReplies: s.aiToAiReplies,
+    actCounts: s.actCounts,
+  }));
+
+  // 2. Chronological dialogue log + Blind-test transcript (with separate answerKey!)
+  const spokenDecs = mDecs.filter((d) => d.say && d.say.trim());
+  const speakerAliasMap = new Map();
+  let aliasSeq = 0;
+  const answerKey = {};
+  const dialogueLog = spokenDecs.map((d, idx) => {
+    if (!speakerAliasMap.has(d.codename)) {
+      aliasSeq++;
+      const alias = `Speaker_${String.fromCharCode(64 + aliasSeq)}`;
+      speakerAliasMap.set(d.codename, alias);
+      answerKey[alias] = {
+        codename: d.codename,
+        mbti: d.mbti,
+        persona: d.persona,
+        team: d.team,
+        source: d.source,
+        model: d.model,
+      };
+    }
+    return {
+      seq: idx + 1,
+      ts: d.ts,
+      relativeSec: Number(((d.ts - startTs) / 1000).toFixed(1)),
+      codename: d.codename,
+      mbti: d.mbti,
+      persona: d.persona,
+      team: d.team,
+      source: d.source,
+      model: d.model,
+      latencyMs: d.latencyMs,
+      triggerEvent: d.triggerEvent,
+      triggerDetail: d.triggerDetail,
+      incomingSender: d.incomingSender,
+      isAiToAi: d.isAiToAi,
+      act: d.act,
+      target: d.target,
+      rank: d.rank,
+      lap: d.lap,
+      say: d.say,
+    };
+  });
+
+  const blindTranscript = dialogueLog.map((d) => ({
+    seq: d.seq,
+    relativeSec: d.relativeSec,
+    speaker: speakerAliasMap.get(d.codename),
+    context: d.triggerDetail || d.triggerEvent,
+    say: d.say,
+  }));
+
+  // 3. Per-seat & Per-persona behavior summary (merge client physical stats + server decision stats)
+  const seatMap = new Map();
+  if (mReview && Array.isArray(mReview.seats)) {
+    for (const s of mReview.seats) {
+      seatMap.set(s.codename, { ...s, serverLlmCalls: 0, serverLocalCalls: 0, serverLatencies: [], serverActs: {}, serverSpeech: 0, serverSilence: 0, serverSayChars: 0, modelsUsed: [] });
+    }
+  }
+  for (const d of mDecs) {
+    const cur = seatMap.get(d.codename) || {
+      codename: d.codename, mbti: d.mbti, persona: d.persona, team: d.team,
+      serverLlmCalls: 0, serverLocalCalls: 0, serverLatencies: [], serverActs: {},
+      serverSpeech: 0, serverSilence: 0, serverSayChars: 0, modelsUsed: [],
+    };
+    if (d.source === 'LLM_MODEL') cur.serverLlmCalls++;
+    else if (d.source === 'LOCAL_CONTROLLER') cur.serverLocalCalls++;
+    if (d.model && !cur.modelsUsed.includes(d.model)) cur.modelsUsed.push(d.model);
+    if (d.latencyMs > 0) cur.serverLatencies.push(d.latencyMs);
+    if (d.act) cur.serverActs[d.act] = (cur.serverActs[d.act] || 0) + 1;
+    if (d.say && d.say.trim()) { cur.serverSpeech++; cur.serverSayChars += d.say.trim().length; }
+    else cur.serverSilence++;
+    seatMap.set(d.codename, cur);
+  }
+  const seatAnalytics = [...seatMap.values()].map((s) => ({
+    ...s,
+    serverAvgLatencyMs: s.serverLatencies.length ? Math.round(s.serverLatencies.reduce((a, b) => a + b, 0) / s.serverLatencies.length) : 0,
+    serverP95LatencyMs: calcPercentile(s.serverLatencies, 0.95),
+    serverAvgSayChars: s.serverSpeech ? Number((s.serverSayChars / s.serverSpeech).toFixed(1)) : 0,
+    serverLatencies: undefined,
+  }));
+
+  // 4. Personality divergence audit (group by persona)
+  const byPersona = new Map();
+  for (const s of seatAnalytics) {
+    const pk = s.persona || '未知';
+    const g = byPersona.get(pk) || { persona: pk, seats: [], totalSpeech: 0, totalSilence: 0, totalSayChars: 0, collisionsInitiated: 0, collisionsReceived: 0, itemsUsed: 0, hazardsHit: 0, overtakesMade: 0, hitsLanded: 0, counterHits: 0, parries: 0, guardCrushes: 0, throwsLanded: 0, bcCancels: 0, supersUsed: 0, damageDealt: 0, acts: {} };
+    g.seats.push(s.codename);
+    g.totalSpeech += (s.serverSpeech || s.speechCount || 0);
+    g.totalSilence += (s.serverSilence || s.silenceCount || 0);
+    g.totalSayChars += (s.serverSayChars || s.totalSayChars || 0);
+    g.collisionsInitiated += (s.collisionsInitiated || 0);
+    g.collisionsReceived += (s.collisionsReceived || 0);
+    g.itemsUsed += (s.itemsUsedTotal || 0);
+    g.hazardsHit += (s.hazardsHit || 0);
+    g.overtakesMade += (s.overtakesMade || 0);
+    g.hitsLanded += (s.hitsLanded || 0);
+    g.counterHits += (s.counterHits || 0);
+    g.parries += (s.parries || 0);
+    g.guardCrushes += (s.guardCrushes || 0);
+    g.throwsLanded += (s.throwsLanded || 0);
+    g.bcCancels += (s.bcCancels || 0);
+    g.supersUsed += (s.supersUsed || 0);
+    g.damageDealt += (s.damageDealt || 0);
+    for (const [ak, av] of Object.entries(s.serverActs || s.acts || {})) {
+      g.acts[ak] = (g.acts[ak] || 0) + av;
+    }
+    byPersona.set(pk, g);
+  }
+  const personalityAudit = [...byPersona.values()].map((g) => {
+    const totOpps = g.totalSpeech + g.totalSilence;
+    return {
+      persona: g.persona,
+      seats: g.seats,
+      talkRate: totOpps ? Number((g.totalSpeech / totOpps).toFixed(3)) : 0,
+      avgSayChars: g.totalSpeech ? Number((g.totalSayChars / g.totalSpeech).toFixed(1)) : 0,
+      collisionsInitiated: g.collisionsInitiated,
+      collisionsReceived: g.collisionsReceived,
+      itemsUsed: g.itemsUsed,
+      hazardsHit: g.hazardsHit,
+      overtakesMade: g.overtakesMade,
+      ...(g.hitsLanded || g.damageDealt || g.parries ? {
+        hitsLanded: g.hitsLanded,
+        counterHits: g.counterHits,
+        parries: g.parries,
+        guardCrushes: g.guardCrushes,
+        throwsLanded: g.throwsLanded,
+        bcCancels: g.bcCancels,
+        supersUsed: g.supersUsed,
+        damageDealt: g.damageDealt,
+      } : {}),
+      acts: g.acts,
+    };
+  });
+
+  // 5. Unified Causal Timeline (events + decisions + spoken dialogue merged chronologically)
+  const causalTimeline = [
+    ...mRaceEvs.map((e) => ({
+      ts: e.ts,
+      relativeSec: Number(((e.ts - startTs) / 1000).toFixed(1)),
+      kind: 'TRACK_EVENT',
+      eventType: e.eventType,
+      actor: e.actor,
+      target: e.target || null,
+      detail: e.detail || '',
+      meta: e.meta || {},
+    })),
+    ...mDecs.map((d) => ({
+      ts: d.ts,
+      relativeSec: Number(((d.ts - startTs) / 1000).toFixed(1)),
+      kind: d.say ? 'DECISION_AND_SPEECH' : 'DECISION_SILENT',
+      actor: d.codename,
+      persona: d.persona,
+      source: d.source,
+      model: d.model,
+      latencyMs: d.latencyMs,
+      status: d.status,
+      nonSpeechReason: d.nonSpeechReason,
+      error: d.error || null,
+      triggerEvent: d.triggerEvent,
+      triggerDetail: d.triggerDetail,
+      act: d.act,
+      target: d.target,
+      say: d.say || '',
+    })),
+  ].sort((a, b) => a.ts - b.ts);
+
+  // Available matches list for easy switching
+  const knownMatches = [...new Set([
+    ...reviews.map((r) => r.matchId),
+    ...decLogs.map((d) => d.matchId),
+    ...raceEvs.map((e) => e.matchId),
+  ].filter(Boolean))].slice(-12);
+
+  return {
+    ok: true,
+    exportedAt: new Date().toISOString(),
+    meta: {
+      matchId,
+      gameId: mReview?.gameId || mDecs[0]?.gameId || 'drift-kart-3d',
+      trackId: mReview?.trackId || mReview?.stageId || 'unknown',
+      totalLaps: mReview?.totalLaps || null,
+      winner: mReview?.winner || null,
+      durationSec: Number(((endTs - startTs) / 1000).toFixed(1)),
+      gatewayP95LatencyMs: computeP95Latency(),
+      storageDriver,
+      decisionCount: mDecs.length,
+      dialogueCount: dialogueLog.length,
+      raceEventCount: mRaceEvs.length,
+      legacyMindEventCount: mLegacyEvs.length,
+      knownRecentMatches: knownMatches,
+    },
+    modelStats,
+    personalityAudit,
+    seatAnalytics,
+    dialogueLog,
+    blindTest: {
+      instructions: '以下为脱敏后的盲测对话流（隐藏模型名与来源），可先凭语言风格与反应自然度猜测谁是真大模型/哪个性格，再对照 answerKey 揭晓答案。',
+      transcript: blindTranscript,
+      answerKey,
+    },
+    causalTimeline,
+    allDecisions: mDecs,
+    matchSummary: mReview || null,
+  };
+}
+
+scrubGhostMindsInDb();
 
 // =============================================================================
 // 2. AES-256-GCM 密钥托管 + 签名角色卡 + 多房间管理 + 遥测指标
@@ -744,7 +1406,8 @@ function applyVerifiedEvent(ev) {
   }
 
   const relEnabled = activeRoomState ? Boolean(activeRoomState.enableRelationships) : true;
-  if (record.targetId && record.actorId && record.actorId !== record.targetId) {
+  const GHOST_TARGETS = new Set(['队友', '全队', '全台', '全桌', 'NONE', 'SELF', 'LEADER', 'unknown', '']);
+  if (record.targetId && record.actorId && record.actorId !== record.targetId && !GHOST_TARGETS.has(record.targetId) && !GHOST_TARGETS.has(record.actorId)) {
     const m = ensureMind(record.targetId);
     m.episodicMemories.push({
       eventId: record.eventId, type: record.type, actorId: record.actorId,
@@ -776,7 +1439,7 @@ function applyVerifiedEvent(ev) {
 function distillAllSemanticBeliefs() {
   const byTarget = new Map();
   for (const ev of db.eventLog.slice(-250)) {
-    if (!ev.targetId || !ev.actorId || ev.actorId === ev.targetId) continue;
+    if (!ev.targetId || !ev.actorId || ev.actorId === ev.targetId || ['队友','全队','全台','全桌','NONE','SELF','LEADER'].includes(ev.targetId)) continue;
     const list = byTarget.get(ev.targetId) || [];
     list.push(ev);
     byTarget.set(ev.targetId, list);
@@ -974,7 +1637,8 @@ const server = http.createServer(async (req, res) => {
       }
       return { stepIndex: idx, event: ev, relationshipsSnapshot: JSON.parse(JSON.stringify(runningRel)) };
     });
-    return sendJson(res, 200, { ok: true, count: timeline.length, timeline });
+    const dialogueForMatch = (db.m5DecisionLogs || []).filter((d) => (!matchId || d.matchId === matchId || d.roomId === matchId) && d.say).slice(-120);
+    return sendJson(res, 200, { ok: true, count: timeline.length, timeline, dialogueCount: dialogueForMatch.length, dialogues: dialogueForMatch });
   }
 
   // 5. Phase 15: 私聊耳语、可验证盟约承诺、人类盲测评测台
@@ -1116,20 +1780,22 @@ const server = http.createServer(async (req, res) => {
   }
   if (pathname === '/api/storage/models') {
     if (req.method === 'GET') {
-      const safe = db.modelPresets.map(({ id, presetName, baseUrl, model, maskedKey }) => ({ id, presetName, baseUrl, model, maskedKey }));
+      const safe = db.modelPresets.map(({ id, presetName, baseUrl, model, tier, maskedKey }) => ({ id, presetName, baseUrl, model, tier: tier || 'auto', maskedKey }));
       return sendJson(res, 200, { ok: true, presets: safe });
     }
     if (req.method === 'POST') {
       const b = await readJsonBody(req);
-      if (!b.baseUrl || !b.apiKey || !b.model) return sendJson(res, 400, { ok: false, error: '缺少参数' });
+      if (!b.baseUrl || !b.model) return sendJson(res, 400, { ok: false, error: '缺少 baseUrl / model 参数' });
+      const safeTier = ['fast', 'slow', 'auto'].includes(String(b.tier)) ? String(b.tier) : 'auto';
+      const rawKey = String(b.apiKey || 'local-edge-key');
       const rec = {
         id: b.id || `m_${Date.now().toString(36)}`, presetName: b.presetName || b.model,
-        baseUrl: b.baseUrl, model: b.model, encApiKey: encryptKey(b.apiKey), maskedKey: maskKey(b.apiKey),
+        baseUrl: b.baseUrl, model: b.model, tier: safeTier, encApiKey: encryptKey(rawKey), maskedKey: maskKey(rawKey),
       };
       db.modelPresets = db.modelPresets.filter((p) => p.id !== rec.id);
       db.modelPresets.push(rec);
       saveDb();
-      return sendJson(res, 200, { ok: true, preset: { id: rec.id, presetName: rec.presetName, baseUrl: rec.baseUrl, model: rec.model, maskedKey: rec.maskedKey } });
+      return sendJson(res, 200, { ok: true, preset: { id: rec.id, presetName: rec.presetName, baseUrl: rec.baseUrl, model: rec.model, tier: rec.tier, maskedKey: rec.maskedKey } });
     }
     if (req.method === 'DELETE') {
       const id = urlObj.searchParams.get('id');
@@ -1148,6 +1814,8 @@ const server = http.createServer(async (req, res) => {
         const stored = db.modelPresets.find((p) => p.id === presetId);
         if (stored) { baseUrl = stored.baseUrl; model = stored.model; apiKey = decryptKey(stored.encApiKey); }
       }
+      const isLocalProxy = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|192\.168\.|10\.)/i.test(String(baseUrl || ''));
+      if (!apiKey && isLocalProxy) apiKey = 'local-edge-key';
       if (!baseUrl || !apiKey || !model || !Array.isArray(messages)) {
         return sendJson(res, 400, { ok: false, error: '缺少 baseUrl / apiKey / model / messages 参数' });
       }
@@ -1854,6 +2522,388 @@ const server = http.createServer(async (req, res) => {
 
 
   // 9.98 Milestone 5: 决策遥测、共享认知状态与可追踪承诺账本 API (/api/m5/*)
+
+  // M5.4 跨局历史经验加载接口（让前端游戏开局即可注入上一局的承诺违约/救援记录）
+
+  // M5 会话重置接口：每局重开时彻底清空该房间/游戏的服务端多轮局内记忆与发言冷却，防止上一局内容串台
+  if (pathname === '/api/m5/session/reset' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const roomId = String(b.roomId || activeRoomState?.roomId || 'local_room');
+      const gameId = String(b.gameId || '');
+      let cleared = 0;
+      for (const key of [...m5ServerTelemetry.sessionMemories.keys()]) {
+        if (key.startsWith(`${roomId}:`) && (!gameId || key.includes(`:${gameId}:`))) {
+          m5ServerTelemetry.sessionMemories.delete(key);
+          cleared++;
+        }
+      }
+      for (const key of [...m5ServerTelemetry.seatLastSpeakMs.keys()]) {
+        if (key.startsWith(`${roomId}:`)) m5ServerTelemetry.seatLastSpeakMs.delete(key);
+      }
+      for (const key of [...m5ServerTelemetry.seatInflight.values()]) {
+        if (key.startsWith(`${roomId}:`)) m5ServerTelemetry.seatInflight.delete(key);
+      }
+      return sendJson(res, 200, { ok: true, roomId, gameId, clearedMemories: cleared });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  if (pathname === '/api/m5/experience' && req.method === 'GET') {
+    const codename = String(urlObj.searchParams.get('codename') || '').trim();
+    const enableRel = urlObj.searchParams.get('enableRelationships') !== 'false';
+    const includeCommits = urlObj.searchParams.get('includeCommitments') !== 'false';
+    const exp = buildCrossMatchExperienceForAgent(codename, enableRel, includeCommits);
+    return sendJson(res, 200, { ok: true, codename, ...exp });
+  }
+
+  // M5.1~M5.4 统一服务端认知决策网关（按座位独立多模型 + 多轮局内记忆 + 跨局经验 + 预算/调度非说话区分 + 防过期校验）
+  if (pathname === '/api/m5/decide' && req.method === 'POST') {
+    const t0 = Date.now();
+    try {
+      const b = await readJsonBody(req);
+      const roomId = String(b.roomId || activeRoomState?.roomId || 'local_room');
+      const gameId = String(b.gameId || 'unknown');
+      const seatIndex = Number(b.seatIndex ?? 0);
+      const codename = String(b.codename || `Agent_${seatIndex + 1}`);
+      const enableRel = b.enableRelationships !== false && (activeRoomState?.enableRelationships !== false);
+      const includeCommits = b.includeCommitments !== false;
+      const activePredicates = new Set(Array.isArray(b.activePredicates) ? b.activePredicates.map(String) : []);
+      const seatKey = `${roomId}:${seatIndex}`;
+      const memKey = `${roomId}:${gameId}:${seatIndex}`;
+
+      // 1. 平台级双模型智能路由（快脑 Fast Brain 跑实时竞速/格斗/动作，慢脑 Slow Brain 跑 AI杀推理/复盘，支持本地 Ollama 端云混合！）
+      const roomSlot = activeRoomState?.slots?.[seatIndex] || null;
+      const routed = resolveSeatDualModel(roomSlot, activeRoomState, b.brainTier, gameId, b.modelOverride);
+      const { baseUrl, apiKey, model, brainTier, routeSource, isLocalEndpoint } = routed;
+
+      if (!baseUrl || !apiKey || !model) {
+        return sendJson(res, 200, {
+          ok: true,
+          usedModel: false,
+          source: 'LOCAL_CONTROLLER',
+          brainTier,
+          routeSource,
+          reason: 'NO_MODEL_BOUND_FOR_SEAT',
+          experience: buildCrossMatchExperienceForAgent(codename, enableRel, includeCommits),
+        });
+      }
+
+      // 2. 真实预算与并发门控（BUDGET_EXCEEDED）
+      const now = Date.now();
+      m5ServerTelemetry.windowCalls = m5ServerTelemetry.windowCalls.filter((ts) => now - ts < 60_000);
+      if (m5ServerTelemetry.windowCalls.length >= M5_MAX_CALLS_PER_MIN || m5ServerTelemetry.seatInflight.has(seatKey)) {
+        const latB = Date.now() - t0;
+        recordM5DecisionLog({
+          roomId, matchId: b.matchId || roomId, gameId, seatIndex, codename,
+          mbti: b.mbti, persona: b.persona, team: b.team,
+          source: 'LLM_MODEL', model, brainTier, routeSource, isLocalEndpoint, latencyMs: latB, status: 'BUDGET_EXCEEDED',
+          nonSpeechReason: 'BUDGET_EXCEEDED', triggerEvent: b.triggerEvent, triggerDetail: b.triggerDetail,
+          incomingSender: b.incomingSender, isAiToAi: b.isAiToAi, chainDepth: b.chainDepth,
+          ...(b.stateSnapshot || {}),
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          usedModel: false,
+          source: 'LOCAL_CONTROLLER',
+          brainTier,
+          nonSpeechReason: 'BUDGET_EXCEEDED',
+          latencyMs: latB,
+        });
+      }
+
+      m5ServerTelemetry.windowCalls.push(now);
+      m5ServerTelemetry.seatInflight.add(seatKey);
+      m5ServerTelemetry.instance?.recordModelRequest(codename);
+
+      // 3. 锁定静态 System Prompt 前缀（吃满上游 Prompt Cache！整局不改写 mem[0]，避免每轮缓存失效！）
+      const compactMode = Boolean(b.compactMode);
+      const exp = buildCrossMatchExperienceForAgent(codename, enableRel, includeCommits);
+      const expBlock = exp.enabled && exp.summaryLines.length
+        ? (compactMode ? `\n老账本:${exp.summaryLines.slice(0, 3).join('；')}` : `\n【跨局历史经历(Experience)】${exp.summaryLines.join('；')}`)
+        : '';
+
+      const maxHistTurns = Math.max(1, Math.min(6, Number(b.maxHistoryTurns ?? (compactMode ? 3 : 5))));
+      const maxMemLen = 1 + maxHistTurns * 2;
+      const reqTemp = Math.max(0.2, Math.min(1.2, Number(b.temperature ?? (compactMode ? 0.9 : 0.76))));
+      const reqMaxTokens = Math.max(120, Math.min(760, Number(b.maxTokens ?? (compactMode ? 420 : 520))));
+      const useStream = Boolean(compactMode && b.enableStream !== false);
+
+      let mem = m5ServerTelemetry.sessionMemories.get(memKey);
+      if (!Array.isArray(mem) || b.resetMemory) {
+        // 仅在会话首轮固化静态 System Prompt + 开局经验前缀，后续轮次绝对保持 mem[0] 字节不变以命中前缀缓存
+        mem = [{ role: 'system', content: String(b.systemPrompt || '') + expBlock }];
+      }
+      mem.push({ role: 'user', content: String(b.userPrompt || '') });
+      if (mem.length > maxMemLen) mem = [mem[0], ...mem.slice(-(maxMemLen - 1))];
+
+      const ctrl = new AbortController();
+      const timeoutMs = Math.min(12_000, Number(b.timeoutMs || 8500));
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      totalLlmCalls++;
+      const promptCharsTotal = mem.reduce((acc, m) => acc + String(m.content || '').length, 0);
+      try {
+        const reqBody = { model, temperature: reqTemp, max_tokens: reqMaxTokens, messages: mem };
+        if (useStream) reqBody.stream = true;
+        const resp = await fetch(`${String(baseUrl).replace(/\/+$/, '')}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify(reqBody),
+          signal: ctrl.signal,
+        });
+        if (!resp.ok) {
+          clearTimeout(timer);
+          throw new Error(`HTTP_${resp.status}`);
+        }
+        const { raw, ttftMs } = await readCompletionWithStreamFallback(resp, t0, compactMode);
+        clearTimeout(timer);
+        let parsed = extractFirstBalancedJson(raw);
+        if ((!parsed || typeof parsed !== 'object') && compactMode) {
+          parsed = recoverPlainTextCompactReply(raw);
+        }
+        if (!parsed || typeof parsed !== 'object') {
+          throw new Error(`NON_JSON_OUTPUT:${String(raw || '').replace(/[\r\n]+/g, ' ').slice(0, 48)}`);
+        }
+        const allowedCommTypes = new Set(['INFO', 'REQUEST', 'COMMITMENT', 'SOCIAL', 'EMOTION', 'SILENCE']);
+        const allowedAligns = new Set(['HONEST', 'BLUFF', 'DECEPTIVE', 'STUBBORN_DENIAL', 'CHANGED_MIND']);
+        if (parsed.communication && typeof parsed.communication === 'object') {
+          if (!allowedCommTypes.has(parsed.communication.type)) parsed.communication.type = 'SOCIAL';
+          if (!allowedAligns.has(parsed.communication.alignment)) parsed.communication.alignment = 'HONEST';
+        }
+        // 实时模式压缩刚完成的上一轮 user 输入（只保留关键状态与事件摘要，避免旧公屏与旧车况在多轮里滚雪球拉高 TTFT）
+        if (compactMode && mem.length >= 2 && mem[mem.length - 1].role === 'user') {
+          const snap = b.stateSnapshot || {};
+          const evShort = String(b.triggerDetail || b.triggerEvent || '').slice(0, 48);
+          const stateShort = snap.rank
+            ? `第${snap.rank}名`
+            : (snap.hp !== undefined ? `HP${snap.hp} 气${snap.meter ?? 0}%` : '');
+          mem[mem.length - 1] = { role: 'user', content: `[上轮] ${stateShort} ${evShort}`.trim() };
+        }
+        mem.push({ role: 'assistant', content: JSON.stringify(parsed) });
+        m5ServerTelemetry.sessionMemories.set(memKey, mem);
+
+        const latencyMs = Date.now() - t0;
+        latencySamples.push(latencyMs);
+        if (latencySamples.length > 200) latencySamples.shift();
+
+        // 4. 服务端防过期前提校验 (validIf / abortIf)
+        const predCheck = evaluateM5PredicatesServer(parsed.plan || parsed, activePredicates);
+        if (!predCheck.valid) {
+          recordM5DecisionLog({
+            roomId, matchId: b.matchId || roomId, gameId, seatIndex, codename,
+            mbti: b.mbti, persona: b.persona, team: b.team,
+            source: 'LLM_MODEL', model, brainTier, routeSource, isLocalEndpoint, latencyMs, ttftMs, status: 'STALE_REJECTED',
+            error: predCheck.reason, triggerEvent: b.triggerEvent, triggerDetail: b.triggerDetail,
+            incomingSender: b.incomingSender, isAiToAi: b.isAiToAi, chainDepth: b.chainDepth,
+            act: parsed.act || parsed.goal || '', target: parsed.target || '',
+            memoryTurns: Math.floor((mem.length - 1) / 2), historyReferenced: exp.summaryLines.length > 0,
+            promptChars: promptCharsTotal, rawOutputChars: raw.length, ...(b.stateSnapshot || {}),
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            usedModel: true,
+            source: 'LLM_MODEL',
+            model,
+            brainTier,
+            status: 'STALE_REJECTED',
+            staleReason: predCheck.reason,
+            latencyMs,
+            ttftMs,
+            historyReferenced: exp.summaryLines.length > 0,
+          });
+        }
+
+        // 5. 对话时效门控 (STALE_SPEECH_TTL) + 发言冷却抑制 (SCHEDULER_SUPPRESSED)：
+        //    若模型返回过慢超出 speechTtlMs，保留行动意图但丢弃已过时的台词，彻底消灭实时游戏时空穿帮！
+        let nonSpeechReason = null;
+        const speechTtlMs = Number(b.speechTtlMs || 0);
+        const spokenMsg = parsed.communication?.message ?? parsed.say ?? '';
+        const isExplicitSilence = parsed.communication?.type === 'SILENCE' || !String(spokenMsg).trim();
+        if (!isExplicitSilence) {
+          if (speechTtlMs > 0 && latencyMs > speechTtlMs) {
+            if (parsed.communication) parsed.communication = { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'STALE_SPEECH_TTL' };
+            if ('say' in parsed) parsed.say = '';
+            nonSpeechReason = 'STALE_SPEECH_TTL';
+          } else {
+            const lastSpk = m5ServerTelemetry.seatLastSpeakMs.get(seatKey) || 0;
+            if (!b.urgentSpeech && (Date.now() - lastSpk < M5_SPEECH_MIN_INTERVAL_MS)) {
+              if (parsed.communication) parsed.communication = { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'SCHEDULER_SUPPRESSED' };
+              if ('say' in parsed) parsed.say = '';
+              nonSpeechReason = 'SCHEDULER_SUPPRESSED';
+            } else {
+              m5ServerTelemetry.seatLastSpeakMs.set(seatKey, Date.now());
+            }
+          }
+        } else {
+          nonSpeechReason = parsed.communication?.silenceReason || 'INTENTIONAL_SILENCE';
+        }
+
+        const finalSayText = String(parsed.communication?.message ?? parsed.say ?? '').trim();
+        recordM5DecisionLog({
+          roomId, matchId: b.matchId || roomId, gameId, seatIndex, codename,
+          mbti: b.mbti, persona: b.persona, team: b.team,
+          source: 'LLM_MODEL', model, brainTier, routeSource, isLocalEndpoint, latencyMs, ttftMs, status: 'ADOPTED',
+          nonSpeechReason, triggerEvent: b.triggerEvent, triggerDetail: b.triggerDetail,
+          incomingSender: b.incomingSender, isAiToAi: b.isAiToAi, chainDepth: b.chainDepth,
+          act: parsed.act || parsed.goal || '',
+          drivingPlan: parsed.plan?.drivingPlan || '',
+          itemTrigger: parsed.plan?.itemTrigger || '',
+          target: parsed.target || '',
+          say: finalSayText,
+          memoryTurns: Math.floor((mem.length - 1) / 2),
+          historyReferenced: exp.summaryLines.length > 0,
+          promptChars: promptCharsTotal, rawOutputChars: raw.length,
+          ...(b.stateSnapshot || {}),
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          usedModel: true,
+          source: 'LLM_MODEL',
+          model,
+          brainTier,
+          routeSource,
+          status: 'ADOPTED',
+          decision: parsed,
+          nonSpeechReason,
+          latencyMs,
+          ttftMs,
+          memoryTurns: Math.floor((mem.length - 1) / 2),
+          historyReferenced: exp.summaryLines.length > 0,
+        });
+      } catch (err) {
+        clearTimeout(timer);
+        totalLlmFailures++;
+        if (mem.length > 1 && mem[mem.length - 1].role === 'user') mem.pop();
+        m5ServerTelemetry.sessionMemories.set(memKey, mem);
+        const isTimeout = err?.name === 'AbortError';
+        const latErr = Date.now() - t0;
+        const errMsg = String(err?.message || err).slice(0, 80);
+        recordM5DecisionLog({
+          roomId, matchId: b.matchId || roomId, gameId, seatIndex, codename,
+          mbti: b.mbti, persona: b.persona, team: b.team,
+          source: 'LLM_MODEL', model, brainTier, routeSource, isLocalEndpoint, latencyMs: latErr, status: 'DEGRADED',
+          nonSpeechReason: isTimeout ? 'REQUEST_TIMEOUT' : 'REQUEST_FAILED',
+          error: errMsg, triggerEvent: b.triggerEvent, triggerDetail: b.triggerDetail,
+          incomingSender: b.incomingSender, isAiToAi: b.isAiToAi, chainDepth: b.chainDepth,
+          promptChars: promptCharsTotal, ...(b.stateSnapshot || {}),
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          usedModel: true,
+          source: 'LLM_MODEL',
+          model,
+          status: 'DEGRADED',
+          nonSpeechReason: isTimeout ? 'REQUEST_TIMEOUT' : 'REQUEST_FAILED',
+          error: errMsg,
+          latencyMs: latErr,
+        });
+      } finally {
+        m5ServerTelemetry.seatInflight.delete(seatKey);
+      }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+
+  // 清理幽灵角色与旧怨恨脏数据接口 (/api/mind/clean)
+  if (pathname === '/api/mind/clean' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const mode = String(b.mode || 'decay_grudges'); // ghosts_only | decay_grudges | full_reset
+      const ghostRes = scrubGhostMindsInDb();
+      let decayedRels = 0;
+      let clearedCommitments = 0;
+      if (mode === 'full_reset') {
+        clearedCommitments = (db.m5Commitments || []).length + (db.promises || []).length;
+        db.minds = {}; db.eventLog = []; db.promises = []; db.whispers = []; db.m5Commitments = [];
+        latencySamples.length = 0;
+      } else if (mode === 'decay_grudges') {
+        clearedCommitments = (db.m5Commitments || []).length + (db.promises || []).length;
+        db.m5Commitments = [];
+        db.promises = [];
+        for (const m of Object.values(db.minds || {})) {
+          if (m.relationships) {
+            for (const rel of Object.values(m.relationships)) {
+              if ((rel.resentment || 0) > 20) {
+                rel.resentment = Math.round(rel.resentment * 0.25);
+                decayedRels++;
+              }
+              if ((rel.trust || 0) < -20) rel.trust = Math.round(rel.trust * 0.25);
+            }
+          }
+          m.semanticBeliefs = [];
+        }
+        latencySamples.length = 0;
+      }
+      saveDb();
+      return sendJson(res, 200, { ok: true, mode, ...ghostRes, decayedRels, clearedCommitments, remainingMinds: Object.keys(db.minds || {}).length });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  // 持久化本地回退决策 / 人类玩家发言 (/api/m5/dialogue)
+  if (pathname === '/api/m5/dialogue' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      const rec = recordM5DecisionLog(b);
+      return sendJson(res, 200, { ok: true, id: rec.id });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  // 持久化丰富赛道事件：超车、开盾挡导弹、撞激光门/油污、使用道具、完赛等 (/api/m5/race-event)
+  if (pathname === '/api/m5/race-event' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!Array.isArray(db.m5RaceEvents)) db.m5RaceEvents = [];
+      const rec = {
+        id: `rev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        ts: b.ts || Date.now(),
+        roomId: String(b.roomId || activeRoomState?.roomId || 'local_room'),
+        matchId: String(b.matchId || activeRoomState?.roomId || 'local_match'),
+        gameId: String(b.gameId || 'drift-kart-3d'),
+        eventType: String(b.eventType || 'EVENT'),
+        actor: String(b.actor || ''),
+        target: b.target ? String(b.target) : null,
+        detail: String(b.detail || '').slice(0, 140),
+        meta: b.meta || {},
+      };
+      db.m5RaceEvents.push(rec);
+      if (db.m5RaceEvents.length > 1500) db.m5RaceEvents.shift();
+      saveDb();
+      return sendJson(res, 200, { ok: true, id: rec.id });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  // 保存整局复盘行为统计快照 (/api/m5/review-snapshot)
+  if (pathname === '/api/m5/review-snapshot' && req.method === 'POST') {
+    try {
+      const b = await readJsonBody(req);
+      if (!Array.isArray(db.m5MatchReviews)) db.m5MatchReviews = [];
+      const snap = { ...b, savedAt: new Date().toISOString() };
+      const idx = db.m5MatchReviews.findIndex((r) => r.matchId === snap.matchId);
+      if (idx >= 0) db.m5MatchReviews[idx] = snap;
+      else db.m5MatchReviews.push(snap);
+      if (db.m5MatchReviews.length > 30) db.m5MatchReviews.shift();
+      saveDb();
+      return sendJson(res, 200, { ok: true, matchId: snap.matchId });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  // 一键导出完整复盘包：含对话实录、盲测视图、分模型耗时、分性格行为统计与因果时间轴 (/api/m5/review-export)
+  if (pathname === '/api/m5/review-export' && req.method === 'GET') {
+    const matchId = urlObj.searchParams.get('matchId') || '';
+    return sendJson(res, 200, buildFullMatchReviewExport(matchId));
+  }
+
   if (pathname === '/api/m5/telemetry' && req.method === 'POST') {
     try {
       const b = await readJsonBody(req);
@@ -1961,6 +3011,9 @@ const server = http.createServer(async (req, res) => {
     let html = fs.readFileSync(fullPath, 'utf-8');
     if (!html.includes('platform-voice-engine.js')) {
       html = html.replace('</body>', '\n<script src="/platform-voice-engine.js"></script>\n</body>');
+    }
+    if (!html.includes('platform-m5-client.js')) {
+      html = html.replace('</body>', '\n<script src="/platform-m5-client.js"></script>\n</body>');
     }
     if (!html.includes('platform-session-bridge.js')) {
       html = html.replace('</body>', '\n<script src="/platform-session-bridge.js"></script>\n</body>');

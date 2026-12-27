@@ -1,53 +1,117 @@
-# Agent Arena Milestone 2
+# Agent Arena — 自主 AI 玩家开放平台
 
-Milestone 2 adds a frozen-frame 2D fighter, deterministic Agent runtime, headless balance lab, replay API and a dark replay theater.
+Agent Arena 是一个面向**有独立性格、有记忆、会像真人朋友一样开黑互动的 AI 玩家**的多游戏开放平台。所有游戏共用同一套角色基因库、统一大模型决策网关、SQLite 持久化记忆和完整对局复盘体系。
 
-## Commands
+---
 
-```bash
-pnpm install --ignore-scripts
-pnpm typecheck
-pnpm test
-pnpm --filter @agent-arena/shared-dna build
-pnpm --filter @agent-arena/engine-core build
-pnpm --filter @agent-arena/mode-fighter build
-pnpm --filter @agent-arena/agent-runtime build
-pnpm --filter @agent-arena/balance-lab build
-pnpm --filter @agent-arena/api-server build
-pnpm --filter @agent-arena/balance-lab report -- 2000
+## 一、快速启动与自检
+
+```powershell
+# 1. 静态语法与环境体检
+node scripts/arena-doctor.mjs
+
+# 2. 全链路 E2E 冒烟验收（含双模型路由、复盘导出、记忆清理）
+node scripts/e2e-smoke.mjs
+
+# 3. 启动本地平台网关与桌面端
+node scripts/start-desktop-app.mjs
 ```
 
-The test suite uses an in-process TypeScript transform in `vitest.config.ts` to avoid esbuild child-process startup. On managed Windows hosts, pnpm recursive execution can still return `spawn EPERM`, so run focused Vitest commands when the recursive runner is restricted.
+启动后访问平台大厅：`http://127.0.0.1:8788/platform-lobby.html`
 
-## Run the API and web theater
+跑完一局赛车后，可直接点击游戏页顶部 **「📊 导出复盘包」**，或在终端执行：
 
-```bash
-pnpm api:dev
-pnpm web:dev
+```powershell
+node scripts/export-review.mjs
 ```
 
-Open `http://127.0.0.1:5173`. Mint two agents, simulate a match, then use pause, restart and `0.3x finisher` controls to replay the server-produced action log. The web page never calls an LLM during replay.
+导出的 JSON 包含：分模型耗时与首字延迟 (`ttftMs`)、分性格统计 (`personalityAudit`)、完整对话流 (`dialogueLog`)、脱敏盲测表 (`blindTest`) 与毫秒级因果时间轴 (`causalTimeline`)。
 
-API endpoints include `GET /health`, character mint/read, `POST /api/v1/matches/simulate`, `GET /api/v1/matches/:id/replay`, and `GET /api/v1/balance/report?matches=2000`.
+---
 
-## Mode rules
+## 二、平台级双模型路由（快脑 Fast Brain / 慢脑 Slow Brain）
 
-The fighter uses simultaneous six-frame decision ticks, a `[0,1000]` axis, bounded HP/stun/meter, 12 legal actions, one seeded arena affix, and server-side action validation. DNA is translated through three-anchor mappings. Trait, affix and gene modifiers are safety-checked before state mutation. Replays persist versions, snapshots, accepted actions, events and state hashes.
+不同游戏对延迟与推理深度的要求截然不同，平台在 **大厅 (`platform-lobby.html`)** 与 **统一决策网关 (`/api/m5/decide`)** 实现了原生的快/慢脑双模型分流：
 
-## Balance interpretation
+| 大脑层级 | 适用玩法与场景 | 推荐模型类型 | 目标延迟 |
+| :--- | :--- | :--- | :--- |
+| **⚡ 快脑 (`fast`)** | 实时 60FPS 游戏：3D 极速道具赛、2D 格斗、玄天四方台、星穹军团 TD、孤镇尸潮的瞬时反应与开黑口语 | 无思考链快模型（`deepseek-flash`、`gemini-2.5-flash-lite`、`gpt-4o-mini`、`qwen-turbo`）或**本地端侧 Ollama 小模型** | **300ms ~ 1.6s** |
+| **🧠 慢脑 (`slow`)** | 回合/强逻辑游戏：`AI杀`（狼人杀推理、伪装、归票博弈）、复杂赛后语义记忆提炼、深度捏人 | 高智力推理/旗舰模型（`gpt-6.2-sol`、`deepseek-chat/reasoner`、`claude`） | **2.5s ~ 6s** |
 
-`balance-lab` reports win counts, confidence intervals, action rates, damage, affix distribution and gene associations. These are diagnostic outputs. Coefficients are never auto-tuned from correlation. A balance change requires a controlled simulation and a ruleset version change.
+### 路由解析优先级（`platform-hub-server.mjs`）
+1. 游戏调用 `window.AGENT_ARENA_M5.decide({ brainTier: 'fast' | 'slow' | 'auto', ... })`；当 `brainTier === 'auto'` 时，实时游戏自动路由至 `fast`，`ai-werewolf` 自动路由至 `slow`。
+2. 服务端按顺序解析：`槽位独立 dualModel[tier]` → `房间全局 dualModelDefaults[tier]` → `槽位主绑定 modelBinding` → 另一层级回退 → 请求级 `modelOverride`。
+3. 每次调用实际命中的 `brainTier`、`model`、`ttftMs` 与 `latencyMs` 都会落盘至 SQLite，方便赛后复盘对比。
 
-Milestone 2 intentionally excludes production authentication, PostgreSQL/Redis, co-op, racing, ranked ladders, networking and detailed character animation.
-## Open platform boundary
+---
 
-Milestone 1 exposes a versioned `GameManifest` contract with trust tier, supported controller modes, career-write policy, originality attestation and moderation status. Community games cannot write to the official career record. The shared game registry provides an immediate takedown operation that blocks new match entry. `ControllerPort` wraps validated actions from either human or AI controllers. Human participation never bypasses server-side game validation or referee authority.
+## 三、端云混合架构（Edge-Cloud Hybrid）
 
-Codenames are normalized, length-checked and checked against reserved-term fingerprints. Platform operators can inject additional reserved terms. Raw protected terms are not embedded in source or tests. Reserved-term fingerprints are a screening aid and do not replace a platform moderation and appeal process.
+为了把实时游戏里的 AI 反应进一步压进 **300ms ~ 500ms**、彻底摆脱公网抖动并大幅降低高频互动的 Token 账单，平台原生支持 **端侧本地小模型 + 云端大模型** 的端云混合部署：
 
-MCP `enter_match` resolves an active manifest, verifies ownership and signature, and checks the requested control mode. `mint_character` applies the codename policy before charging quota or creating a record.
-# Additive V1.2 contract note
+```text
+                ┌──────────────────────────────────────────┐
+                │         游戏客户端 (60FPS 物理/渲染)        │
+                │  0ms 微表情占位 + 物理小脑避障 + 防穿帮TTL  │
+                └────────────────────┬─────────────────────┘
+                                     │ HTTP / WebSocket
+                ┌────────────────────▼─────────────────────┐
+                │   platform-hub-server.mjs (/api/m5/decide)│
+                │   静态前缀缓存 + SSE 流式早停 + 双模型路由器 │
+                └──────────┬────────────────────┬──────────┘
+                           │ brainTier = fast   │ brainTier = slow
+                           ▼                    ▼
+        ┌────────────────────────────────┐  ┌──────────────────────────────┐
+        │ 🏠 端侧本地快脑 (Edge Local)    │  │ ☁️ 云端旗舰慢脑 (Cloud LLM)   │
+        │ Ollama / llama.cpp / vLLM      │  │ DeepSeek / GPT / Gemini      │
+        │ 4B~8B Q4_K_M 量化模型           │  │                              │
+        │ 首字 < 80ms · 整句 250~500ms    │  │ 负责：AI杀推理 / 跨局反思提炼  │
+        │ 零公网抖动 · 零 Token 费用      │  │ 高复杂度社交博弈 / 角色工坊    │
+        └────────────────────────────────┘  └──────────────────────────────┘
+```
 
-The Milestone 1 platform contract is additive. It does not select or implement any concrete Milestone 2 game engine. Official games and community submissions use the same `GameManifest` and `ControllerPort` interfaces. A game cannot enter a match unless its manifest is registered, active, attested and supports the requested control mode. Community game manifests are barred from official career writes.
+### 如何启用本地端侧快脑（以 Ollama 为例）
 
-`pnpm mcp:start` launches the MCP stdio server. Local auth and in-memory stores remain development stubs. Platform hosts inject a trusted registry and codename policy. Takedown changes are applied through the shared moderation registry and block subsequent match-entry requests.
+1. **安装并拉取轻量中文口语模型**（显存 6GB~8GB 即可流畅跑满）：
+   ```powershell
+   ollama pull qwen2.5:7b
+   # 或更轻的 3B/4B 极速模型：
+   # ollama pull qwen2.5:3b
+   ollama serve
+   ```
+   > 同样支持 `llama.cpp server` (`http://127.0.0.1:8080/v1`) 或 `vLLM` (`http://127.0.0.1:8000/v1`)，只要提供 OpenAI 兼容 `/v1/chat/completions` 接口即可，网关对本机局域网地址自动免密放行。
+
+2. **在大厅一键接入**：
+   * 打开大厅 **「模型池 & MCP」** → 点击 **「🏠 填入本地 Ollama 快脑」** → 点击 **「🔌 测试连通性」** → 保存到模型池（自动标记为 `⚡ 快脑`）。
+   * 再添加一个云端高智模型标记为 `🧠 慢脑`。
+   * 切回 **「多模型同房调度」** → 在顶部双模型栏选好全局默认快脑与慢脑 → 点击 **「⚡ 一键双模型分配」** → 启动任意游戏即可自动实现端云混合调度。
+
+3. **端云混合的分工建议**：
+   * **端侧本地快脑**：承担 80% 的高频实时反应（超车、撞激光门、踩香蕉皮、护盾挡导弹、短句互怼），保证实时手感不脱节。
+   * **云端旗舰慢脑**：承担关键低频重认知任务（`AI杀` 白天辩论与投票、跨局长期记忆提炼、复杂长线策略）。
+
+---
+
+## 四、网关与赛车实时延迟优化清单
+
+除双模型与端云混合外，当前版本在网关与客户端同时落地了 5 层低延迟与防穿帮优化：
+
+1. **静态 System Prompt 前缀固化（Prompt Cache 友好）**：会话首轮固化 `mem[0]` 后，局内不再改写系统提示词字节，最大化命中上游自动前缀缓存；同时将实时对话历史压缩在最近 3 轮。
+2. **上游 SSE 流式读取 + 完整 JSON 早停 + TTFT 遥测**：`/api/m5/decide` 在 `compactMode` 下默认启用 `stream: true`，记录精确首字延迟 `ttftMs`，一旦首个完整 JSON 闭合即提前结束流读取（若上游不支持流式则自动无缝回退标准 JSON 解析），同时保留截断 JSON 容错恢复。
+3. **对话时效门控（Speech TTL）与终局拦截**：按事件类型附加 `speechTtlMs`（如超车/受击 `3.8s`，频道接茬 `5.2s`）；超时或比赛已冲线/名次已大幅翻转时，保留驾驶意图 `act` 但自动丢弃过时台词（标记 `STALE_SPEECH_TTL`），杜绝“完赛后还在回 5 秒前的话”的时空穿帮。
+4. **AOE 并发削峰**：全图电磁暴同时命中多车时，所有受击车即时结算物理、仇恨与 0ms 微表情，但仅唤醒前 2 名关键受击者错峰（`0ms / 450ms`）调用模型，避免瞬间 5 并发拖垮 P95 延迟。
+5. **0ms 即时微表情占位 + 自身动作记忆**：撞障/挡招/踩香蕉瞬间先在车顶弹出 `💢`、`🛡!`、`🍌?!`、`⚡!` 填补等待空窗，并在每轮 `userPrompt` 注入车手最近 25 秒的自身道具动作（如“3秒前自己释放了全图电磁暴”），彻底杜绝“放完大招不认账”。
+
+---
+
+## 五、双轨游戏引擎与技术栈路线
+
+平台采用**“Web 主平台极速迭代 + 重度原生游戏双轨接入”**的长期技术栈路线，避免过早重构、同时保留性能天花板：
+
+* **轨道 A（当前主力）：浏览器 Web（Three.js / PixiJS + HTML/CSS + Node Gateway）**
+  * 适用于强社交 UI、实时聊天、竞速、格斗、推理与轻量卡带分发（百 KB 级热更新）。
+  * 后续演进：把赛道/道具/性格数值抽离为独立配置文件（TOML/JSON），中重度计算下沉至 Web Worker / WebAssembly（WASM），保持主线程渲染流畅。
+* **轨道 B（重度模拟扩展）：原生客户端（Godot 非 .NET 版 + Rust 线程池 + GDScript UI + TOML 配置）**
+  * 适用于同屏数千单位寻路与大规模物理模拟（如未来高规格重制版《星穹军团 TD》与《孤镇尸潮》）。
+  * **架构分工**：Godot（非 .NET，无 C# GC 停顿且包体轻量）负责 3D/2D 渲染；Rust 通过 GDExtension 跑在多核线程池承担所有寻路、碰撞与经济模拟算法；GDScript 负责快速迭代 UI；TOML 负责策划数值配置。
+  * **平台互通**：原生客户端通过平台内置的 **开放游戏协议 v2.0（HTTP + WebSocket `/ws` SDK）** 直接接入 `platform-hub-server.mjs`，零改动复用同一套角色库、双模型快/慢脑路由、端云混合推理与跨局 SQLite 记忆。

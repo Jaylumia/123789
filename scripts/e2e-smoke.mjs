@@ -299,6 +299,99 @@ async function runApiSmoke() {
     if (!m5TelPost.ok || !m5TelGet.ok || m5TelGet.count < 1) throw new Error('M5 遥测读取失败');
     console.log(`  ✅ Milestone 5 决策遥测与可追踪承诺闭环 (${m5CommitRes.commitment.commitmentId} -> BETRAYED) 全部通过!`);
 
+    
+    // 9. Milestone 5 Closure: 跨局经验加载 (/api/m5/experience) 与统一决策网关 (/api/m5/decide)
+    const expOn = await (await fetch(`${BASE}/api/m5/experience?codename=林岚&enableRelationships=true`)).json();
+    if (!expOn.ok || !expOn.enabled || !expOn.judgments?.['阿火']) {
+      throw new Error('/api/m5/experience 开启关系时未加载到阿火的违约历史');
+    }
+    const expOff = await (await fetch(`${BASE}/api/m5/experience?codename=林岚&enableRelationships=false`)).json();
+    if (!expOff.ok || expOff.enabled !== false || Object.keys(expOff.judgments || {}).length !== 0) {
+      throw new Error('/api/m5/experience 关闭关系时仍泄漏了跨局历史');
+    }
+    const decRes = await (await fetch(`${BASE}/api/m5/decide`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'drift-kart-3d', seatIndex: 1, codename: '林岚', activePredicates: ['HAS_ITEM'] }),
+    })).json();
+    if (!decRes.ok || decRes.source !== 'LOCAL_CONTROLLER') {
+      throw new Error('/api/m5/decide 未绑模型时回退异常');
+    }
+    console.log('  ✅ M5 跨局经验开关 (/api/m5/experience) 与统一决策网关 (/api/m5/decide) 闭环通过!');
+
+    
+    const m5ClientResp = await fetch(`${BASE}/platform-m5-client.js`);
+    if (!m5ClientResp.ok || !(await m5ClientResp.text()).includes('AGENT_ARENA_M5')) {
+      throw new Error('/platform-m5-client.js 静态托管失败');
+    }
+    const m5ResetRes = await (await fetch(`${BASE}/api/m5/session/reset`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'drift-kart-3d' }),
+    })).json();
+    if (!m5ResetRes.ok) throw new Error('/api/m5/session/reset 失败');
+    console.log('  ✅ 共享语言运行时 (/platform-m5-client.js) 与会话记忆重置 (/api/m5/session/reset) 通过!');
+
+    
+    // 10. 完整复盘导出闭环 (/api/m5/dialogue, /api/m5/race-event, /api/m5/review-snapshot, /api/m5/review-export, /api/mind/clean)
+    const testMid = 'race_e2e_review_001';
+    await fetch(`${BASE}/api/m5/dialogue`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matchId: testMid, gameId: 'drift-kart-3d', seatIndex: 1, codename: '阿火', mbti: 'ESTP', persona: '直爽冲劲', source: 'LLM_MODEL', model: 'deepseek-flash', latencyMs: 1120, status: 'ADOPTED', triggerEvent: 'OVERTAKE_LEAD', act: 'RACE', say: '哈哈先过你了啊！' }),
+    });
+    await fetch(`${BASE}/api/m5/race-event`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matchId: testMid, gameId: 'drift-kart-3d', eventType: 'OVERTAKE_LEAD', actor: '阿火', target: '林岚', detail: '内线超车抢第一' }),
+    });
+    await fetch(`${BASE}/api/m5/review-snapshot`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matchId: testMid, gameId: 'drift-kart-3d', trackId: 'DEVIL_CIRCUIT', durationSec: 210, seats: [{ codename: '阿火', mbti: 'ESTP', persona: '直爽冲劲', finalRank: 1, speechCount: 1, collisionsInitiated: 0 }] }),
+    });
+    const revExp = await (await fetch(`${BASE}/api/m5/review-export?matchId=${testMid}`)).json();
+    if (!revExp.ok || revExp.dialogueLog.length < 1 || revExp.blindTest.transcript.length < 1 || revExp.modelStats.length < 1 || revExp.causalTimeline.length < 2) {
+      throw new Error('/api/m5/review-export 返回字段不完整');
+    }
+    const expNoCommit = await (await fetch(`${BASE}/api/m5/experience?codename=林岚&enableRelationships=true&includeCommitments=false`)).json();
+    if (!expNoCommit.ok || (expNoCommit.judgments?.['阿火']?.evidenceIds || []).some((id) => String(id).startsWith('commit_'))) {
+      throw new Error('/api/m5/experience includeCommitments=false 仍混入了旧承诺');
+    }
+    const cleanRes = await (await fetch(`${BASE}/api/mind/clean`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'decay_grudges' }),
+    })).json();
+    if (!cleanRes.ok || typeof cleanRes.clearedCommitments !== 'number') throw new Error('/api/mind/clean 失败');
+    console.log(`  ✅ 完整复盘导出 (/api/m5/review-export: 对话${revExp.dialogueLog.length}条/盲测${revExp.blindTest.transcript.length}条/因果${revExp.causalTimeline.length}步) 与幽灵清理通过!`);
+
+    
+    // 11. 平台级双模型路由校验 (Fast Brain vs Slow Brain) 与端侧本地模型无Key存储
+    const fastPresetResp = await (await fetch(`${BASE}/api/storage/models`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ presetName: 'E2E-Ollama-Fast', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', tier: 'fast' }),
+    })).json();
+    if (!fastPresetResp.ok || fastPresetResp.preset?.tier !== 'fast') {
+      throw new Error('/api/storage/models 未保存 tier=fast');
+    }
+    await fetch(`${BASE}/api/mcp/room/state`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: 'room_e2e_dual',
+        gameId: 'drift-kart-3d',
+        enableRelationships: true,
+        dualModelDefaults: { fast: null, slow: null },
+        slots: [{ slotIndex: 0, controllerType: 'LOCAL_BOT' }],
+      }),
+    });
+    const rtFast = await (await fetch(`${BASE}/api/m5/decide`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'drift-kart-3d', seatIndex: 0, codename: '阿火', brainTier: 'auto' }),
+    })).json();
+    const rtSlow = await (await fetch(`${BASE}/api/m5/decide`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'ai-werewolf', seatIndex: 0, codename: '陆沉', brainTier: 'auto' }),
+    })).json();
+    if (!rtFast.ok || rtFast.brainTier !== 'fast' || !rtSlow.ok || rtSlow.brainTier !== 'slow') {
+      throw new Error(`双模型自动分流异常: kart=${rtFast.brainTier}, werewolf=${rtSlow.brainTier}`);
+    }
+    console.log(`  ✅ 平台级双模型自动路由 (实时赛车->${rtFast.brainTier} / AI杀推理->${rtSlow.brainTier}) 与端侧模型配置保存通过!`);
+
     console.log('🎉 [3/3] Agent Arena v1.0.0 (Phase 1-22 全栈完整版) E2E 全链路验收 100% 绿灯！');
   } finally {
     child.kill();
