@@ -1,0 +1,12 @@
+{
+  "name": "agent-arena-web-platform",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TapTap-style Browser AI Game Platform (Sandboxed Web SDK, Online Rooms, Dual-Model AI Gateway, Character Plaza, Visual Replay, UGC Creator Studio, Browser AI RPG)",
+  "scripts": {
+    "start": "node apps/gateway/server.mjs",
+    "test": "node scripts/verify-platform.mjs",
+    "export-review": "node scripts/export-review.mjs"
+  }
+}

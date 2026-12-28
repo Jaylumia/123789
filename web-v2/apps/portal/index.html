@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — TapTap式浏览器 AI 互动游戏平台</title>
+<link rel="stylesheet" href="/css/portal.css" />
+<script src="/sdk/personality-core.js"></script>
+</head>
+<body>
+<div class="aurora"></div>
+<div class="shell">
+  <header>
+    <div class="brand" id="brandHomeBtn">
+      <div class="logo">AA</div>
+      <div>
+        <h1>Agent Arena · 浏览器 AI 游戏平台 v2.0</h1>
+        <small>TapTap式即点即玩 · iframe 沙箱隔离 · 公网邀请房 · 快/慢双脑 · 可视化战报 · UGC创作者中心</small>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-btn active" data-view="hall">🎮 发现游戏</button>
+      <button class="nav-btn" data-view="play">🏟 沙箱试玩舱</button>
+      <button class="nav-btn" data-view="plaza">🧬 角色广场</button>
+      <button class="nav-btn" data-view="replay">📊 战报与盲测</button>
+      <button class="nav-btn" data-view="creator">🛠 创作者中心</button>
+    </nav>
+
+    <div class="user-bar">
+      <span class="pill" id="userStatusPill">游客模式 · BYOK可用</span>
+      <button class="btn" id="openVaultBtn">🔑 模型与BYOK</button>
+      <button class="btn primary" id="openAuthBtn">👤 登录 / 注册</button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: TapTap-Style Game Hall -->
+  <section class="panel active" id="view-hall">
+    <div class="glass" style="margin-bottom:14px;">
+      <div class="hall-filters">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;" id="categoryFilterBar">
+          <button class="btn active" data-cat="ALL">全部游戏</button>
+          <button class="btn" data-cat="RACING">🏎 竞速</button>
+          <button class="btn" data-cat="FIGHTER">🥊 格斗</button>
+          <button class="btn" data-cat="DEDUCTION">🐺 推理</button>
+          <button class="btn" data-cat="ACTION">⚔ 动作</button>
+          <button class="btn" data-cat="STRATEGY">🛡 策略</button>
+          <button class="btn" data-cat="SURVIVAL">☣ 生存</button>
+          <button class="btn" data-cat="UGC">🕹 社区UGC</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input id="joinCodeInput" placeholder="输入6位邀请码进房..." style="width:170px;" />
+          <button class="btn gold" id="joinCodeBtn">🔗 邀请码进房</button>
+        </div>
+      </div>
+      <div id="legacyImportBanner" style="display:none;margin-bottom:12px;padding:10px 12px;border-radius:12px;background:rgba(251,191,36,0.10);border:1px solid rgba(251,191,36,0.35);font-size:12px;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <span id="legacyImportText">检测到部分原有游戏尚未导入本地 HTML 本体，可直接多选导入或执行 CLI 脚本一键迁移。</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input type="file" id="batchLegacyFileInput" accept=".html" multiple style="display:none;" />
+          <button class="btn gold" id="batchLegacyImportBtn">📥 多选导入旧游戏 HTML</button>
+        </div>
+      </div>
+      <div class="games-grid" id="gamesGrid"></div>
+    </div>
+
+    <div class="glass">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="font-size:14px;">🌐 当前活跃联机房（点邀请码直接加入或观战）</h3>
+        <button class="btn" id="refreshRoomsBtn">🔄 刷新房间</button>
+      </div>
+      <div id="liveRoomsList" class="muted">加载中...</div>
+    </div>
+  </section>
+
+  <!-- VIEW 2: Sandboxed Play Shell (iframe sandbox + postMessage SDK) -->
+  <section class="panel" id="view-play">
+    <div class="play-layout" id="playLayoutGrid">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong id="playTitle" style="font-size:14.5px;">未选择游戏</strong>
+            <span class="badge ok" id="playSandboxBadge">🛡 iframe sandbox</span>
+            <span class="badge gold" id="playInviteBadge">邀请码: —</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn" id="copyInviteBtn">📋 复制邀请链接</button>
+            <button class="btn" id="sttMicBtn" title="浏览器语音开麦直接发到房内频道">🎙 按住/点击开麦</button>
+            <button class="btn gold" id="openLatestReplayBtn">📊 查看本局战报</button>
+            <button class="btn" id="theaterModeBtn">◫ 宽屏模式</button>
+            <button class="btn" id="fullscreenSandboxBtn">⛶ 全屏试玩</button>
+            <button class="btn primary" id="reloadSandboxBtn">↺ 重载沙箱</button>
+          </div>
+        </div>
+        <div class="iframe-wrap" id="sandboxFrameHost">
+          <div style="padding:48px;text-align:center;color:var(--muted);">请先在「🎮 发现游戏」点击任意游戏的「⚡ 快速开黑」或「🔗 建房拉人」。</div>
+        </div>
+      </div>
+
+      <div class="glass play-sidebar" id="playSidebar" style="max-height:780px;overflow-y:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:13px;">🎛 房间席位与双模型调度</strong>
+          <span class="muted" id="playConnState">WS待连</span>
+        </div>
+        <div style="padding:8px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);margin-bottom:10px;font-size:11px;">
+          <div>⚡ 快脑: <b id="playFastModelTxt" style="color:#7dd3fc;">未配置</b></div>
+          <div style="margin-top:3px;">🧠 慢脑: <b id="playSlowModelTxt" style="color:#c4b5fd;">未配置</b></div>
+          <div class="muted" style="font-size:10px;margin-top:4px;">密钥安全保存在平台壳/后端，游戏沙箱绝对不可见。</div>
+        </div>
+        <div id="playSeatsBox"></div>
+        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+          <strong style="font-size:12px;">💬 房间公屏（跨端联机同步）</strong>
+          <div id="roomChatBox" style="height:150px;overflow-y:auto;margin:6px 0;font-size:11.5px;display:flex;flex-direction:column;gap:4px;"></div>
+          <div style="display:flex;gap:5px;">
+            <input id="roomChatInput" placeholder="给房间内玩家发消息..." />
+            <button class="btn primary" id="roomChatSendBtn">发</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: Character Plaza -->
+  <section class="panel" id="view-plaza">
+    <div class="glass" style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <h3 style="font-size:14.5px;">🧬 角色广场（跨游戏 6 维基因 + 人格档案 · 一键克隆分享）</h3>
+        <div style="display:flex;gap:6px;">
+          <button class="btn primary" id="openNewCharBtn">➕ 捏新角色并公开</button>
+          <button class="btn" id="refreshPlazaBtn">🔄 刷新广场</button>
+        </div>
+      </div>
+      <div class="plaza-grid" id="plazaGrid"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 4: Visual Shareable Replay & Blind Test -->
+  <section class="panel" id="view-replay">
+    <div class="glass" style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <h3 style="font-size:14.5px;">📊 可视化战局复盘 & 活人感盲测</h3>
+          <select id="replayMatchSel" style="width:260px;"></select>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn" id="copyReplayLinkBtn">🔗 复制分享战报链接</button>
+          <button class="btn gold" id="downloadReplayJsonBtn">⬇ 下载当前局 JSON</button>
+          <button class="btn primary" id="downloadAllReplaysBtn">📦 导出本版有效局</button>
+        </div>
+      </div>
+    </div>
+    <div class="replay-grid" id="replayContentBox">
+      <div class="glass muted">暂无对局复盘记录，快去跑一局赛车、格斗、AI杀或尸潮吧！</div>
+    </div>
+  </section>
+
+  <!-- VIEW 5: Creator Studio (Stage 4 UGC HTML5 Upload & Sandbox Preview) -->
+  <section class="panel" id="view-creator">
+    <div class="creator-grid">
+      <div class="glass">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="font-size:14.5px;">🛠 创作者中心 · 上传 HTML5 游戏（自动安检上架）</h3>
+          <button class="btn gold" id="loadStarterUgcBtn">✨ 填入示例模板</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+          <div><label>Game ID (小写字母/数字/短横线)</label><input id="ugcGameId" placeholder="my-ai-duel" /></div>
+          <div><label>游戏名称</label><input id="ugcDisplayName" placeholder="赛博猜拳决斗" /></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px;">
+          <div><label>分类</label><select id="ugcCategory"><option value="UGC">社区UGC</option><option value="RACING">竞速</option><option value="FIGHTER">格斗</option><option value="DEDUCTION">推理</option><option value="ACTION">动作</option><option value="STRATEGY">策略</option><option value="SURVIVAL">生存</option></select></div>
+          <div><label>默认大脑</label><select id="ugcTier"><option value="fast">⚡ 快脑</option><option value="slow">🧠 慢脑</option></select></div>
+          <div><label>封面图标</label><input id="ugcEmoji" value="🕹" /></div>
+        </div>
+        <div style="margin-bottom:8px;"><label>简介</label><input id="ugcDesc" placeholder="一句介绍你的 AI 互动玩法..." /></div>
+        <div style="margin-bottom:8px;"><label>入口文件 index.html（自动注入 @arena/web-sdk）</label><textarea id="ugcHtmlCode" rows="11" placeholder="粘贴你的 HTML5 游戏代码，或点右上角「填入示例模板」..."></textarea></div>
+        <div id="ugcStatusMsg" class="muted" style="min-height:18px;margin-bottom:8px;"></div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" id="ugcValidateBtn">🛡 安全扫描检查</button>
+          <button class="btn" id="ugcPreviewBtn">👁 沙箱在线预览</button>
+          <button class="btn primary" id="ugcPublishBtn" style="flex:1;">🚀 一键发布到游戏大厅</button>
+        </div>
+      </div>
+
+      <div class="glass">
+        <h3 style="font-size:14px;margin-bottom:8px;">👁 隔离沙箱预览窗（验证 sandbox + postMessage 通信）</h3>
+        <div class="iframe-wrap" style="height:460px;" id="ugcPreviewHost">
+          <div style="padding:36px;text-align:center;color:var(--muted);">点击左侧「👁 沙箱在线预览」实时检验你的 HTML5 游戏。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Auth Modal -->
+<div class="modal-bg" id="authModal">
+  <div class="modal-card">
+    <h3 style="font-size:15px;margin-bottom:8px;">👤 账号登录 / 注册（新号送 500 平台体验额度）</h3>
+    <div style="display:flex;gap:6px;margin-bottom:10px;">
+      <button class="btn active" id="authTabLogin">登录</button>
+      <button class="btn" id="authTabReg">注册新账号</button>
+    </div>
+    <div style="margin-bottom:8px;"><label>邮箱</label><input id="authEmail" type="email" placeholder="player@example.com" /></div>
+    <div style="margin-bottom:8px;display:none;" id="authUserRow"><label>昵称</label><input id="authUsername" placeholder="2~24字游戏昵称" /></div>
+    <div style="margin-bottom:10px;"><label>密码（至少6位，后端 scrypt 加盐哈希）</label><input id="authPass" type="password" placeholder="******" /></div>
+    <div id="authMsg" class="muted" style="min-height:18px;margin-bottom:8px;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn danger" id="authLogoutBtn" style="margin-right:auto;display:none;">退出登录</button>
+      <button class="btn" id="closeAuthBtn">取消</button>
+      <button class="btn primary" id="authSubmitBtn">提交</button>
+    </div>
+  </div>
+</div>
+
+<!-- Model & BYOK Vault Modal -->
+<div class="modal-bg" id="vaultModal">
+  <div class="modal-card">
+    <h3 style="font-size:15px;margin-bottom:6px;">🔑 双模型配置（支持「仅本会话内存 BYOK」或「KMS 加密云端保存」）</h3>
+    <p class="muted" style="margin-bottom:10px;">浏览器游戏中所有 AI 决策均走平台壳转发，第三方游戏 iframe 绝无法触碰你的 Key。</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+      <div><label>⚡ 默认快脑</label><select id="vaultFastSel"></select></div>
+      <div><label>🧠 默认慢脑</label><select id="vaultSlowSel"></select></div>
+    </div>
+    <div style="padding:10px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid var(--border);margin-bottom:10px;">
+      <div style="font-size:12px;font-weight:700;margin-bottom:6px;">➕ 添加模型（DeepSeek / OpenAI / Gemini 中转）</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+        <input id="vName" placeholder="预设名 (如 Flash快脑)" />
+        <select id="vTier"><option value="fast">⚡ 快脑 (实时游戏)</option><option value="slow">🧠 慢脑 (RPG/推理)</option></select>
+      </div>
+      <div style="margin-bottom:6px;"><input id="vUrl" placeholder="Base URL (如 https://api.deepseek.com/v1)" /></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+        <input id="vKey" type="password" placeholder="API Key (sk-...)" />
+        <input id="vModel" placeholder="Model ID (deepseek-flash)" />
+      </div>
+      <div id="vTestMsg" class="muted" style="min-height:16px;margin-bottom:6px;"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn" id="vTestBtn">🔌 测试连通</button>
+        <button class="btn gold" id="vSessionSaveBtn">⚡ 仅本会话启用 (不落盘)</button>
+        <button class="btn primary" id="vCloudSaveBtn">☁ 加密存云端 (需登录)</button>
+      </div>
+    </div>
+    <div id="vaultPresetList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+    <div style="display:flex;justify-content:flex-end;"><button class="btn" id="closeVaultBtn">完成</button></div>
+  </div>
+</div>
+
+<!-- New Character Modal (16 MBTI + Random Gacha + Prompt Forge + 4-Axis Personality + 6-Gene) -->
+<div class="modal-bg" id="newCharModal">
+  <div class="modal-card" style="max-width:600px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+      <h3 style="font-size:15px;">🧬 角色工坊 · 捏制或抽卡发布到广场</h3>
+      <button class="btn gold" id="ncRandomBtn">🎲 一键随机抽卡 (16型+4轴+6基因)</button>
+    </div>
+
+    <div style="padding:9px 10px;border-radius:12px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.24);margin-bottom:10px;">
+      <label style="color:#7dd3fc;">✨ 提示词快速生成（可输入性格、口癖、打法倾向，自动匹配 16 型 MBTI、4 轴性格与 6 维基因）</label>
+      <div style="display:flex;gap:6px;">
+        <input id="ncPromptInput" placeholder="例如：嘴毒心善的赛车老哥，平时很稳但连挨两次阴招必红温，极度护短队友" />
+        <button class="btn primary" id="ncForgePromptBtn" style="white-space:nowrap;">✨ 提示词生成</button>
+      </div>
+      <div id="ncForgeStatus" class="muted" style="font-size:11px;margin-top:4px;min-height:15px;"></div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr 78px;gap:8px;margin-bottom:8px;">
+      <div><label>角色名</label><input id="ncName" placeholder="例如：白夜" /></div>
+      <div>
+        <label>MBTI（全部 16 型，可随机或自选）</label>
+        <select id="ncMbti">
+          <option value="INTJ">INTJ · 建筑师 (冷静算计)</option>
+          <option value="INTP">INTP · 逻辑学家 (理性脑洞)</option>
+          <option value="ENTJ">ENTJ · 指挥官 (强势冲劲)</option>
+          <option value="ENTP">ENTP · 辩论家 (整活接梗)</option>
+          <option value="INFJ">INFJ · 提倡者 (温和记仇)</option>
+          <option value="INFP">INFP · 调停者 (佛系碎念)</option>
+          <option value="ENFJ">ENFJ · 主人公 (热心护短)</option>
+          <option value="ENFP">ENFP · 竞选者 (气氛话痨)</option>
+          <option value="ISTJ">ISTJ · 物流师 (严谨守序)</option>
+          <option value="ISFJ">ISFJ · 守卫者 (稳健护航)</option>
+          <option value="ESTJ">ESTJ · 总经理 (硬核直给)</option>
+          <option value="ESFJ">ESFJ · 执政官 (社交护队友)</option>
+          <option value="ISTP">ISTP · 鉴赏家 (沉默高手)</option>
+          <option value="ISFP">ISFP · 探险家 (随性冷幽默)</option>
+          <option value="ESTP">ESTP · 企业家 (火爆硬刚)</option>
+          <option value="ESFP">ESFP · 表演者 (显眼包乐天)</option>
+        </select>
+      </div>
+      <div><label>主题色</label><input id="ncColor" type="color" value="#38bdf8" style="height:34px;padding:2px;" /></div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+      <div><label>说话风格</label><input id="ncStyle" placeholder="例如：毒舌爱吐槽但关键时刻很靠谱" /></div>
+      <div><label>个性怪癖</label><input id="ncQuirk" placeholder="例如：见宝箱走不动道，顺风爱浪" /></div>
+    </div>
+
+    <details id="ncAxesDetails" style="padding:9px 11px;border-radius:12px;background:rgba(255,255,255,0.035);border:1px solid var(--border);margin-bottom:8px;">
+      <summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong style="font-size:12px;color:#e9d5ff;">⚙️ 高级性格微调（4 轴数值 · 已按当前 MBTI 锁定不冲突区间）</strong>
+        <span id="ncAxesCompactSummary" class="muted" style="font-size:11px;"></span>
+      </summary>
+      <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+          <span class="muted" style="font-size:10.5px;">MBTI 决定口吻原型与合法区间，4 轴作为唯一数值源驱动 AI 胆量、记仇、配合与发言率</span>
+          <button class="btn" id="ncSyncAxesByMbtiBtn" type="button" style="padding:2px 8px;font-size:10.5px;">🎲 按当前 MBTI 重随 4 轴</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:11px;">
+          <div>
+            <div style="display:flex;justify-content:space-between;"><span>⚔ 好斗度 <small id="ncAxAggRng" class="muted"></small></span><b id="ncAxAggVal">0</b></div>
+            <input type="range" id="ncAxAgg" min="-100" max="100" value="0" style="padding:0;" />
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;"><span>🤝 团队度 <small id="ncAxTeamRng" class="muted"></small></span><b id="ncAxTeamVal">20</b></div>
+            <input type="range" id="ncAxTeam" min="-100" max="100" value="20" style="padding:0;" />
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;"><span>🧊 冷静度 <small id="ncAxCompRng" class="muted"></small></span><b id="ncAxCompVal">10</b></div>
+            <input type="range" id="ncAxComp" min="-100" max="100" value="10" style="padding:0;" />
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;"><span>🎙 话痨度 <small id="ncAxTalkRng" class="muted"></small></span><b id="ncAxTalkVal">20</b></div>
+            <input type="range" id="ncAxTalk" min="-100" max="100" value="20" style="padding:0;" />
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <div style="padding:8px 11px;border-radius:12px;background:rgba(255,255,255,0.035);border:1px solid var(--border);margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+        <strong style="font-size:12px;color:#7dd3fc;">🧬 6 维物理基因（车重/极速/漂移/格斗血量/气运）</strong>
+        <button class="btn" id="ncRerollGenesBtn" style="padding:2px 8px;font-size:10.5px;">🎲 重掷基因</button>
+      </div>
+      <div id="ncGenesSummary" class="muted" style="font-size:11.5px;display:flex;gap:8px;flex-wrap:wrap;"></div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" id="closeNewCharBtn">取消</button>
+      <button class="btn primary" id="saveNewCharBtn">💾 发布到角色广场</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/js/portal-app.js"></script>
+</body>
+</html>

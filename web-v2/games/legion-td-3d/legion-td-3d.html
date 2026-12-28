@@ -1,0 +1,1683 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="/sdk/personality-core.js"></script>
+<script src="/sdk/arena-web-sdk.js"></script>
+<script src="/sdk/legacy-game-adapter.js"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 星穹军团 TD (4v4 排兵布阵 · 农民经济 · 团队发怪偷家 · 3D几何原形)</title>
+<style>
+  :root {
+    --bg: #050812;
+    --panel: rgba(11, 16, 30, 0.88);
+    --border: rgba(255, 255, 255, 0.13);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --blue: #38bdf8;
+    --red: #ff4560;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: var(--bg); color: var(--text); overflow: hidden; height: 100vh; width: 100vw;
+  }
+  #webglWrap { position: fixed; inset: 0; z-index: 1; }
+  #labelLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+
+  .lane-tag {
+    position: absolute; transform: translate(-50%, -100%);
+    text-align: center; pointer-events: none; white-space: nowrap;
+  }
+  .lane-name {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    background: rgba(7, 11, 22, 0.86); border: 1px solid rgba(255,255,255,0.22);
+    font-size: 10.5px; font-weight: 800; color: #fff;
+  }
+  .lane-bubble {
+    margin-bottom: 4px; padding: 4px 9px; border-radius: 9px; max-width: 210px;
+    white-space: normal; line-height: 1.3;
+    background: rgba(12, 18, 34, 0.96); border: 1.5px solid var(--gold);
+    font-size: 11px; font-weight: 700; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+  }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 8px 16px; background: rgba(6, 10, 20, 0.86); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, #0284c7, #a78bfa, #ff4560);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .brand h1 { font-size: 14px; }
+  .brand span { font-size: 10.5px; color: var(--muted); display: block; }
+  .controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.18); }
+  .btn.active { background: rgba(56, 189, 248, 0.25); border-color: var(--blue); color: #7dd3fc; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: transparent; }
+  .btn.gold { background: linear-gradient(135deg, #d97706, #ea580c); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.25); border-color: var(--green); color: #6ee7b7; }
+
+  /* 顶部双国王血条 & 波次时钟 */
+  .kings-bar {
+    position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 9;
+    display: grid; grid-template-columns: 240px 175px 240px; gap: 10px; align-items: center;
+    background: var(--panel); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px; padding: 7px 14px;
+    pointer-events: none;
+  }
+  .king-box { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; font-weight: 800; }
+  .king-box.red { align-items: flex-end; }
+  .hp-track { width: 100%; height: 10px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; }
+  .hp-blue { height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.15s; }
+  .hp-red  { height: 100%; background: linear-gradient(270deg, #e11d48, #ff4560); margin-left: auto; transition: width 0.15s; }
+  .wave-mid { text-align: center; }
+  .wave-mid .w-title { font-size: 13px; font-weight: 900; color: var(--gold); }
+  .wave-mid .w-sub { font-size: 10.5px; color: var(--muted); }
+
+  /* 左侧：人类/聚焦防线 指挥操作台 */
+  .hud-left {
+    position: fixed; top: 120px; left: 12px; bottom: 12px; width: 292px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .card {
+    background: var(--panel); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px; padding: 10px 11px;
+    pointer-events: auto;
+  }
+  .res-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; text-align: center; }
+  .res-pill { background: rgba(255,255,255,0.05); border-radius: 8px; padding: 5px 4px; font-size: 11px; }
+  .res-pill b { display: block; font-size: 14px; margin-top: 1px; }
+  .unit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+  .act-btn {
+    padding: 6px 7px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.05); color: #fff; font-size: 11px; text-align: left;
+    cursor: pointer; transition: all 0.14s;
+  }
+  .act-btn:hover { background: rgba(56,189,248,0.16); border-color: var(--blue); }
+  .act-btn.selected { background: rgba(56,189,248,0.28); border-color: var(--blue); }
+  .act-btn.send { border-color: rgba(255,69,96,0.35); }
+  .act-btn.send:hover { background: rgba(255,69,96,0.22); border-color: var(--red); }
+  .act-sub { display: block; font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+
+  /* 右侧：8人防线态势 + 队内/公屏开黑语音频道 */
+  .hud-right {
+    position: fixed; top: 120px; right: 12px; bottom: 12px; width: 345px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .lanes-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .lane-row {
+    display: grid; grid-template-columns: 20px 1fr auto auto; gap: 5px; align-items: center;
+    padding: 4px 7px; border-radius: 7px; background: rgba(255,255,255,0.04);
+    border-left: 3px solid var(--blue); font-size: 10.8px; cursor: pointer;
+  }
+  .lane-row.red { border-left-color: var(--red); }
+  .lane-row.focused { background: rgba(56, 189, 248, 0.2); }
+  .lane-row.leaked { background: rgba(255, 69, 96, 0.18); }
+
+  .chat-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .chat-box { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-right: 3px; }
+  .chat-msg {
+    padding: 6px 8px; border-radius: 9px; font-size: 11.2px; line-height: 1.38;
+    background: rgba(255,255,255,0.05); border-left: 3px solid var(--blue);
+  }
+  .chat-msg.red  { border-left-color: var(--red); background: rgba(255,69,96,0.10); }
+  .chat-msg.sys  { border-left-color: var(--gold); background: rgba(251,191,36,0.09); }
+  .chat-msg.send { border-left-color: var(--violet); background: rgba(167,139,250,0.12); }
+  .chat-head { font-size: 9.8px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 1px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.74); backdrop-filter: blur(8px);
+    display: none; place-items: center; z-index: 60;
+  }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 470px; background: #0e1526; border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea {
+    width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
+  }
+
+  .hud-left { overflow-y: auto; }
+  .hud-left::-webkit-scrollbar { width: 4px; }
+  .hud-left::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+  .obs-kv { display: grid; grid-template-columns: 62px 1fr; gap: 3px 6px; font-size: 10px; margin-top: 5px; line-height: 1.36; }
+  .obs-k { color: var(--muted); }
+  .obs-v { color: #f1f5f9; font-weight: 600; }
+  .obs-subhead { font-size: 9.8px; color: var(--blue); font-weight: 800; margin-top: 6px; border-top: 1px solid rgba(255,255,255,0.09); padding-top: 5px; }
+  .obs-list { font-size: 9.8px; color: #cbd5e1; margin-top: 2px; display: flex; flex-direction: column; gap: 2px; }
+  .tel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 6px; font-size: 9.5px; color: #cbd5e1; margin-top: 4px; }
+  .lang-badge { display: inline-block; font-size: 8.8px; padding: 0 4px; border-radius: 4px; background: rgba(167,139,250,0.25); color: #e9d5ff; margin-right: 4px; font-weight: 700; }
+  .quick-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .chip { font-size: 9.3px; padding: 3px 6px; border-radius: 999px; border: 1px solid rgba(56,189,248,0.35); background: rgba(56,189,248,0.10); color: #bae6fd; cursor: pointer; }
+  .chip:hover { background: rgba(56,189,248,0.28); }
+  .chat-input-row { display: flex; gap: 5px; margin-top: 5px; }
+  .chat-input-row input { flex: 1; background: rgba(5,8,16,0.9); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 999px; padding: 5px 10px; font-size: 11px; outline: none; }
+
+</style>
+</head>
+<body>
+<div id="webglWrap"></div>
+<div id="labelLayer"></div>
+
+<header>
+  <div class="brand">
+    <div class="logo">TD</div>
+    <div>
+      <h1>Agent Arena · 星穹军团 TD M5 (4v4 团队齐发承诺 · 漏怪追责 · M5决策面板)</h1>
+      <span>8条独立防线 · 金币造兵/农民采木/攒木发雇佣大怪/国王决战 · 3D几何原型 · 真实经济与团队配合博弈</span>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="btn active" id="humanBtn">🎮 人类手操 蓝1</button>
+    <button class="btn active" id="obsBtn">👁 M5面板: 开</button>
+    <button class="btn" id="fairBtn">🔓 开发者透视</button>
+    <button class="btn" id="camBtn">🎥 全局4v4视角</button>
+    <button class="btn" id="voiceBtn">🔇 语音开黑: 关</button>
+    <button class="btn gold" id="skipBuildBtn">⚡ 立即开波</button>
+    <button class="btn" id="briefBtn">📝 赛前提示词</button>
+    <button class="btn" id="llmBtn">🧠 接入LLM: 关</button>
+    <button class="btn primary" id="restartBtn">↺ 重开一局</button>
+  </div>
+</header>
+
+<div class="kings-bar">
+  <div class="king-box">
+    <div style="display:flex;justify-content:space-between;width:100%;">
+      <span style="color:var(--blue);">👑 蓝队国王 Lv.<span id="blueKingLv">1</span></span>
+      <span id="blueKingHpTxt">2500/2500</span>
+    </div>
+    <div class="hp-track"><div class="hp-blue" id="blueKingFill" style="width:100%"></div></div>
+  </div>
+  <div class="wave-mid">
+    <div class="w-title" id="waveTitle">第 1 波 · 筹备期</div>
+    <div class="w-sub" id="waveSub">剩余 14s ｜ 造兵与发怪</div>
+  </div>
+  <div class="king-box red">
+    <div style="display:flex;justify-content:space-between;width:100%;">
+      <span id="redKingHpTxt">2500/2500</span>
+      <span style="color:var(--red);">红队国王 Lv.<span id="redKingLv">1</span> 👑</span>
+    </div>
+    <div class="hp-track"><div class="hp-red" id="redKingFill" style="width:100%"></div></div>
+  </div>
+</div>
+
+<!-- 左侧：聚焦防线 & 人类操作台 -->
+<div class="hud-left">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+      <b id="focusTitle" style="color:var(--blue);">蓝1 · 星轨 (INTP)</b>
+      <span id="focusStrategyBadge" style="font-size:10px;color:var(--gold);font-weight:800;">⚖ 稳健运营</span>
+    </div>
+    <div class="res-grid">
+      <div class="res-pill">💰 金币<b id="resGold" style="color:var(--gold);">180</b></div>
+      <div class="res-pill">🪵 能源木<b id="resLumber" style="color:var(--green);">40</b></div>
+      <div class="res-pill">⛏ 农民/收<b id="resWorkers" style="color:var(--blue);">2 / +15</b></div>
+    </div>
+  </div>
+
+  <div class="card" id="observerCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11px;color:var(--blue);">👁 指挥官决策观察面板 (M5.0)</strong>
+      <span id="obsSourceTag" style="font-size:9.3px;color:var(--green);font-weight:800;">LOCAL</span>
+    </div>
+    <div id="obsBody"></div>
+    <div class="obs-subhead">📊 M5 全局控制权遥测</div>
+    <div class="tel-grid" id="obsTelemetry"></div>
+  </div>
+
+  <div class="card" id="buildPanel">
+    <div style="font-size:11.5px;font-weight:800;color:var(--blue);">🏗 造兵与经济（选兵后点自家网格放置，或点「智能摆位」）</div>
+    <div class="unit-grid" id="unitButtons"></div>
+    <div class="unit-grid" style="margin-top:6px;">
+      <button class="act-btn" onclick="humanAutoPlace()">✨ 智能放置选中兵<span class="act-sub">自动补前排/后排</span></button>
+      <button class="act-btn" onclick="humanUpgradeUnit()">⬆ 升级最弱兵种<span class="act-sub">花费 95G 升星</span></button>
+      <button class="act-btn" onclick="humanBuyWorker()">⛏ 招募采矿农民<span class="act-sub">50G · 加快产木</span></button>
+      <button class="act-btn" onclick="humanUpgradeKing()">👑 升级己方国王<span class="act-sub">35木 · 加攻回血</span></button>
+    </div>
+  </div>
+
+  <div class="card" id="sendPanel">
+    <div style="font-size:11.5px;font-weight:800;color:var(--red);">😈 雇佣发怪（消耗能源木，下波发往对面防线 + 永久加收入！）</div>
+    <div class="unit-grid" id="mercButtons"></div>
+    <div id="queuedMercTxt" style="font-size:10.5px;color:var(--gold);margin-top:6px;">下波待发雇佣怪：无</div>
+  </div>
+</div>
+
+<!-- 右侧：8 条防线排名 + 队内/公屏语音频道 -->
+<div class="hud-right">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12px;">⚔ 4v4 八线实时战况（点行切近景跟拍）</strong>
+      <span id="llmTelemetry" style="font-size:10px;color:#94a3b8;">LLM: 关</span>
+    </div>
+    <div class="lanes-list" id="lanesList"></div>
+  </div>
+
+  <div class="card chat-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12px;">🎙 4v4 队内协同 & 公屏互怼（攒木偷家 / 甩锅漏怪）</strong>
+      <span id="chatCount" style="font-size:10px;color:var(--gold);font-weight:700;">0 条</span>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+    <div class="quick-chips">
+      <button class="chip" onclick="sendHumanLegionRadio('REQUEST', '蓝队全体攒木！下一波一起发大怪把对面打穿！', 'SAVE_WAVE_SYNC')">💣 攒木齐发大怪</button>
+      <button class="chip" onclick="sendHumanLegionRadio('REQUEST', '国王掉血了！谁有35木快帮忙升级己方国王兜底！', 'UPGRADE_KING')">👑 请求升国王</button>
+      <button class="chip" onclick="sendHumanLegionRadio('REQUEST', '别再偷招农民了！先把前排兵补齐别漏怪！', 'STOP_GREED')">🛡 停贪农民补兵</button>
+      <button class="chip" onclick="sendHumanLegionRadio('SOCIAL', '刚才答应攒木齐发结果偷发小怪/贪农民漏怪的是谁？', 'CONFRONT')">💢 追责漏怪违约</button>
+    </div>
+    <div class="chat-input-row">
+      <input id="humanChatInput" placeholder="队内频道指挥协商（攒木齐发/升国王/停贪农民，Enter发送）..." />
+      <button class="btn primary" id="sendChatBtn">发送</button>
+    </div>
+  </div>
+</div>
+
+<!-- 赛前提示词弹窗 -->
+<div class="modal-bg" id="briefModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">📝 星穹军团 TD · 赛前战术目标</h3>
+    <div class="field">
+      <textarea id="briefInput" rows="4">你正在参加经典 4v4「军团战争」模式：每名玩家守一条防线，用金币摆兵、招农民产能源木，用木头给对面发雇佣大怪（同时涨自己收入）或升级国王。核心博弈：贪农民容易漏怪坑队友挨骂，和队友商量攒木在关键波次集体发大怪能把对面一波打穿直捣国王！请像真人开黑一样自然沟通与互相甩锅。</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" id="closeBriefBtn">取消</button>
+      <button class="btn primary" id="saveBriefBtn">保存并重开</button>
+    </div>
+  </div>
+</div>
+
+<!-- LLM 弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">🧠 接入真实大模型（驱动 8 位军团指挥官）</h3>
+    <div class="field"><label>Base URL</label><input id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key</label><input id="llmKey" type="password" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+if (typeof THREE === 'undefined') {
+  document.body.innerHTML = '<div style="padding:40px;color:#fff;">Three.js CDN 加载失败，请检查网络。</div>';
+  throw new Error('THREE_MISSING');
+}
+
+// =============================================================================
+// 1. 兵种、雇佣怪与 12 波进攻配置（100% 经典军团战争数值节奏）
+// =============================================================================
+const UNIT_DEFS = {
+  TANK:    { id: 'TANK',    name: '护盾铁卫', cost: 65,  hp: 340, dmg: 18, range: 2.3, cd: 38, spd: 0.085, splash: 0,   heal: 0,  role: '前排肉盾', shape: 'box',  color: 0x38bdf8 },
+  ARCHER:  { id: 'ARCHER',  name: '脉冲射手', cost: 75,  hp: 155, dmg: 28, range: 8.5, cd: 28, spd: 0.08,  splash: 0,   heal: 0,  role: '远程单体', shape: 'cyl',  color: 0x60a5fa },
+  MAGE:    { id: 'MAGE',    name: '雷霆法塔', cost: 110, hp: 165, dmg: 25, range: 8.0, cd: 44, spd: 0.075, splash: 3.4, heal: 0,  role: '范围AOE',  shape: 'oct',  color: 0xa78bfa },
+  HEALER:  { id: 'HEALER',  name: '圣光牧师', cost: 95,  hp: 190, dmg: 12, range: 7.5, cd: 42, spd: 0.08,  splash: 0,   heal: 34, role: '治疗前排', shape: 'cone', color: 0x34d399 },
+  BRUISER: { id: 'BRUISER', name: '攻城巨像', cost: 145, hp: 520, dmg: 38, range: 2.6, cd: 40, spd: 0.08,  splash: 2.2, heal: 0,  role: '重装战神', shape: 'big',  color: 0xfbbf24 },
+};
+
+const MERC_DEFS = {
+  RAIDER:  { id: 'RAIDER',  name: '突袭轻骑', cost: 20,  inc: 6,  hp: 170,  dmg: 16, spd: 0.11, scale: 0.85, color: 0xfb923c, desc: '+6收入 · 骚扰' },
+  KNIGHT:  { id: 'KNIGHT',  name: '破甲黑骑', cost: 45,  inc: 14, hp: 420,  dmg: 28, spd: 0.095,scale: 1.10, color: 0xf43f5e, desc: '+14收入 · 破前排' },
+  SHAMAN:  { id: 'SHAMAN',  name: '暗影萨满', cost: 80,  inc: 24, hp: 620,  dmg: 42, spd: 0.09, scale: 1.25, color: 0xc084fc, desc: '+24收入 · 高伤' },
+  COLOSSUS:{ id: 'COLOSSUS',name: '灭世巨兽', cost: 140, inc: 42, hp: 1450, dmg: 68, spd: 0.08, scale: 1.75, color: 0xff1e42, desc: '+42收入 · 偷家Boss' },
+};
+
+const WAVES = [
+  { wave: 1,  name: '机械工蜂群',   count: 5,  hp: 110, dmg: 11, reward: 12, color: 0x94a3b8 },
+  { wave: 2,  name: '疾风狼蛛',     count: 7,  hp: 155, dmg: 14, reward: 14, color: 0x38bdf8 },
+  { wave: 3,  name: '铁甲步兵团',   count: 8,  hp: 215, dmg: 18, reward: 16, color: 0xfbbf24 },
+  { wave: 4,  name: '暗影收割者',   count: 9,  hp: 280, dmg: 22, reward: 18, color: 0xa78bfa },
+  { wave: 5,  name: '🔥 熔岩巨魔波', count: 6,  hp: 460, dmg: 30, reward: 26, color: 0xf97316 },
+  { wave: 6,  name: '腐化龙骑兵',   count: 10, hp: 390, dmg: 28, reward: 22, color: 0xf472b6 },
+  { wave: 7,  name: '黑曜石重甲卫', count: 8,  hp: 590, dmg: 35, reward: 28, color: 0x64748b },
+  { wave: 8,  name: '虚空裂隙行者', count: 11, hp: 560, dmg: 38, reward: 26, color: 0xc084fc },
+  { wave: 9,  name: '毁灭泰坦先锋', count: 7,  hp: 880, dmg: 48, reward: 36, color: 0xef4444 },
+  { wave: 10, name: '👑 终极星穹Boss', count: 2, hp: 2800, dmg: 95, reward: 120, color: 0xff1e42 },
+];
+
+const STRATEGY_LABEL = {
+  BALANCED_DEF: '⚖ 稳健防线',
+  GREED_WORKERS:'⛏ 贪农民发育',
+  SAVE_ALL_IN:  '💣 攒木偷家',
+  INCOME_SPAM:  '📈 滚雪球收入',
+  UPGRADE_KING: '👑 死保国王',
+};
+
+// =============================================================================
+// 2. Three.js 场景：4v4 双阵营 8 条独立防线 + 中央隔断 + 2 座国王主堡（全基本 3D 几何体）
+// =============================================================================
+const wrap = document.getElementById('webglWrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x060a16);
+scene.fog = new THREE.FogExp2(0x060a16, 0.0055);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 500);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+wrap.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+sun.position.set(40, 80, 35);
+scene.add(sun);
+
+// 棋盘坐标布局：蓝队在左侧 (X: -48 .. -6)，红队在右侧 (X: +6 .. +48)
+// 每队 4 条防线沿 X 排开，怪从北端 (Z=-22) 刷新向南端 (Z=+18) 推进，漏怪汇集到国王处 (Z=+28)
+const LANE_X = [-42, -30, -18, -6, 6, 18, 30, 42];
+const SPAWN_Z = -22;
+const BUILD_Z_MIN = -10;
+const BUILD_Z_MAX = 12;
+const KING_Z = 27;
+const KING_POS = { ALPHA: new THREE.Vector3(-24, 0, KING_Z), BETA: new THREE.Vector3(24, 0, KING_Z) };
+
+// 构建基础 3D 竞技场地板、8 条防线道与中央分界墙
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(124, 84),
+  new THREE.MeshStandardMaterial({ color: 0x0c1324, roughness: 0.9 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(0, -0.05, 4);
+scene.add(ground);
+
+// 中央蓝红分界光墙
+const divider = new THREE.Mesh(
+  new THREE.BoxGeometry(0.6, 1.2, 66),
+  new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.45 })
+);
+divider.position.set(0, 0.6, 4);
+scene.add(divider);
+
+const clickablePads = []; // 人类玩家在 0 号防线点击放兵的网格交互面
+LANE_X.forEach((lx, idx) => {
+  const isBlue = idx < 4;
+  const laneFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(10.2, 48),
+    new THREE.MeshStandardMaterial({ color: isBlue ? 0x0f1c34 : 0x26121d, roughness: 0.85 })
+  );
+  laneFloor.rotation.x = -Math.PI / 2;
+  laneFloor.position.set(lx, 0.01, 2);
+  scene.add(laneFloor);
+
+  // 刷怪门框（几何光环）
+  const gate = new THREE.Mesh(
+    new THREE.TorusGeometry(2.6, 0.25, 8, 20),
+    new THREE.MeshBasicMaterial({ color: isBlue ? 0x38bdf8 : 0xff4560 })
+  );
+  gate.position.set(lx, 2.2, SPAWN_Z);
+  scene.add(gate);
+
+  // 4×5 建兵格线（仅在每条线建造区显示）
+  for (let gx = 0; gx < 4; gx++) {
+    for (let gz = 0; gz < 5; gz++) {
+      const cellX = lx - 3.3 + gx * 2.2;
+      const cellZ = -6 + gz * 3.2;
+      const tile = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.9, 2.7),
+        new THREE.MeshBasicMaterial({ color: isBlue ? 0x1e3a5f : 0x4c1d2c, transparent: true, opacity: 0.35 })
+      );
+      tile.rotation.x = -Math.PI / 2;
+      tile.position.set(cellX, 0.04, cellZ);
+      scene.add(tile);
+      if (idx === 0) {
+        tile.userData = { laneIdx: 0, gx, gz, x: cellX, z: cellZ };
+        clickablePads.push(tile);
+      }
+    }
+  }
+});
+
+// 蓝红国王 3D 几何体（菱形八面体核心 + 底座 + 旋转光环）
+function buildKingMesh(team) {
+  const g = new THREE.Group();
+  const col = team === 'ALPHA' ? 0x38bdf8 : 0xff4560;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.4, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+  base.position.y = 0.6;
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(2.4, 0), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45 }));
+  core.position.y = 3.8;
+  const crown = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 8, 24), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+  crown.rotation.x = Math.PI / 2; crown.position.y = 3.8;
+  g.add(base, core, crown);
+  g.position.copy(KING_POS[team]);
+  scene.add(g);
+  return { group: g, core, crown };
+}
+const kingMeshes = { ALPHA: buildKingMesh('ALPHA'), BETA: buildKingMesh('BETA') };
+
+// 基本 3D 几何体构建器（兵种 & 怪物，清晰一眼辨认）
+function createUnitMesh(unitType, team, level = 1) {
+  const def = UNIT_DEFS[unitType];
+  const g = new THREE.Group();
+  const teamCol = team === 'ALPHA' ? def.color : (unitType === 'HEALER' ? 0x34d399 : 0xff6b81);
+  const mat = new THREE.MeshStandardMaterial({ color: teamCol, roughness: 0.35, metalness: 0.3 });
+  const sc = 1 + (level - 1) * 0.22;
+
+  if (def.shape === 'box') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.5, 1.2), mat); body.position.y = 0.75;
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 0.28), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7 }));
+    shield.position.set(0, 0.75, -0.75);
+    g.add(body, shield);
+  } else if (def.shape === 'cyl') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 1.6, 10), mat); body.position.y = 0.8;
+    const barrel = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.1, 6), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+    barrel.rotation.x = -Math.PI / 2; barrel.position.set(0, 1.2, -0.7);
+    g.add(body, barrel);
+  } else if (def.shape === 'oct') {
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.82, 0), new THREE.MeshStandardMaterial({ color: teamCol, emissive: teamCol, emissiveIntensity: 0.4 }));
+    gem.position.y = 1.3;
+    g.add(gem);
+  } else if (def.shape === 'cone') {
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.7, 10), mat); body.position.y = 0.85;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.1, 6, 14), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+    halo.rotation.x = Math.PI / 2; halo.position.y = 1.85;
+    g.add(body, halo);
+  } else {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.0, 1.45), mat); body.position.y = 1.0;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.45, 0.8), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+    top.position.y = 1.85;
+    g.add(body, top);
+  }
+
+  // 升星金环
+  if (level >= 2) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.1, 6, 16), new THREE.MeshBasicMaterial({ color: level >= 3 ? 0xfbbf24 : 0x7dd3fc }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.12;
+    g.add(ring);
+  }
+  g.scale.setScalar(sc);
+  scene.add(g);
+  return g;
+}
+
+function createMobMesh(colorHex, scale = 1.0, isMerc = false) {
+  const g = new THREE.Group();
+  const geo = isMerc ? new THREE.DodecahedronGeometry(0.8 * scale, 0) : new THREE.ConeGeometry(0.62 * scale, 1.45 * scale, 5);
+  const mat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: isMerc ? colorHex : 0x000000, emissiveIntensity: isMerc ? 0.35 : 0, roughness: 0.4 });
+  const body = new THREE.Mesh(geo, mat);
+  body.position.y = 0.85 * scale;
+  g.add(body);
+  if (isMerc) {
+    const mark = new THREE.Mesh(new THREE.RingGeometry(0.85 * scale, 1.12 * scale, 14), new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide }));
+    mark.rotation.x = -Math.PI / 2; mark.position.y = 0.1;
+    g.add(mark);
+  }
+  scene.add(g);
+  return g;
+}
+
+// =============================================================================
+// 3. 游戏状态、双轨 LLM 决策与团队协同聊天引擎
+// =============================================================================
+let humanMode = true, camMode = 0, focusIdx = 0, selectedUnitType = 'TANK';
+let tick = 0, totalChats = 0, gameOver = false;
+let waveNum = 1, phase = 'BUILD', phaseTimer = 14 * 60;
+let kings = { ALPHA: { hp: 2500, maxHp: 2500, lv: 1, cd: 0 }, BETA: { hp: 2500, maxHp: 2500, lv: 1, cd: 0 } };
+let players = [], combatUnits = [], combatMobs = [], fxList = [], chatLog = [];
+  resetM5Tel();
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const llmStats = { ok: 0, fail: 0, lastMs: 0, inflight: 0 };
+let preMatchBriefing = '你正在参加经典 4v4「军团战争」模式：每名玩家守一条防线，用金币摆兵、招农民产能源木，用木头给对面发雇佣大怪（同时涨自己收入）或升级国王。核心博弈：贪农民容易漏怪坑队友挨骂，和队友商量攒木在关键波次集体发大怪能把对面一波打穿直捣国王！请像真人开黑一样自然沟通与互相甩锅。';
+
+function isLlmOn() { return Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model); }
+function updateLlmUi() {
+  const el = document.getElementById('llmTelemetry');
+  if (!el) return;
+  if (!isLlmOn()) { el.textContent = 'LLM: 关'; el.style.color = '#94a3b8'; }
+  else { el.textContent = `🧠 成功${llmStats.ok}/错${llmStats.fail} (${llmStats.lastMs}ms)`; el.style.color = '#34d399'; }
+}
+
+function addChat(who, mbti, team, text, tag, css = '') {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  const col = team === 'ALPHA' ? '#38bdf8' : (team === 'BETA' ? '#ff4560' : '#fbbf24');
+  chatLog.push({ who, mbti, col, text, tag, css: css || (team === 'BETA' ? 'red' : '') });
+  if (chatLog.length > 50) chatLog.shift();
+  document.getElementById('chatBox').innerHTML = chatLog.slice().reverse().map((m) => `
+    <div class="chat-msg ${m.css}">
+      <div class="chat-head"><span style="color:${m.col};font-weight:700;">${m.who}${m.mbti ? ` (${m.mbti})` : ''}</span><span>${m.tag}</span></div>
+      <div>${m.text}</div>
+    </div>
+  `).join('');
+  if (css !== 'sys') { const rm = mbti || 'INTP'; if (window.AGENT_ARENA_M5) window.AGENT_ARENA_M5.speakVoice(who, text, rm); else window.AGENT_ARENA_VOICE?.speak(who, text, rm); }
+}
+
+
+// =============================================================================
+// M5 统一状态机：PIANO共享认知 + CICERO主观判断 + 承诺账本 + M5.0遥测 + 队内无线电
+// =============================================================================
+const LANG_TAG = { INFO: '信息', REQUEST: '请求', COMMITMENT: '承诺', SOCIAL: '社交', EMOTION: '情绪', SILENCE: '沉默' };
+const SILENCE_LABEL = {
+  INTENTIONAL_SILENCE: '主动沉默', REQUEST_FAILED: '请求失败',
+  REQUEST_TIMEOUT: '响应超时', BUDGET_EXCEEDED: '预算上限', SCHEDULER_SUPPRESSED: '调度抑制',
+};
+
+let enableRelationships = true;
+let observerOpen = true, fairCompetitiveMode = false, commitSeq = 0, decSeq = 0;
+let commitments = [];
+const m5Tel = {
+  modelRequests: 0, validDecisions: 0, plansAdopted: 0, plansExecuted: 0,
+  tacticOverrides: 0, staleDecisions: 0, modelDegradations: 0,
+  proposalsReceived: 0, proposalsAccepted: 0, proposalsRejected: 0, proposalsCountered: 0,
+  commitmentsCreated: 0, commitmentsFulfilled: 0, commitmentsFailed: 0, commitmentsAbandoned: 0, commitmentsBetrayed: 0,
+  speechOpps: 0, intentionalSilences: 0, historyInfluenced: 0,
+  nonSpeech: { INTENTIONAL_SILENCE: 0, REQUEST_FAILED: 0, REQUEST_TIMEOUT: 0, BUDGET_EXCEEDED: 0, SCHEDULER_SUPPRESSED: 0 },
+};
+
+function resetM5Tel() {
+  commitments = []; commitSeq = 0; decSeq = 0;
+  Object.keys(m5Tel).forEach((k) => {
+    if (k === 'nonSpeech') Object.keys(m5Tel.nonSpeech).forEach((sk) => { m5Tel.nonSpeech[sk] = 0; });
+    else m5Tel[k] = 0;
+  });
+}
+
+function syncM5ToHub(eventKind, payload) {
+  try {
+    fetch('/api/m5/telemetry', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'legion-td-3d', eventKind, payload, summary: m5Tel }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function updateLegionJudgment(observer, subject, kind, eventId) {
+  if (!observer || !subject || observer === subject) return;
+  const map = observer.sharedState.judgments;
+  const cur = map[subject.rawName] || { subjectName: `${subject.laneLabel}·${subject.codename}`, reliability: 0, hostility: 0, summary: '正常同局指挥官', evidenceIds: [] };
+  if (kind === 'COMMITMENT_FULFILLED') {
+    cur.reliability = Math.min(100, cur.reliability + 26);
+    cur.summary = '执行团队攒木/保国王计划非常靠谱';
+  } else if (kind === 'COMMITMENT_BETRAYED') {
+    cur.reliability = Math.max(-100, cur.reliability - 46);
+    cur.hostility = Math.min(100, cur.hostility + 30);
+    cur.summary = '答应配合却偷发小怪/贪农民漏怪，不可轻信';
+  } else if (kind === 'GREED_LEAK') {
+    cur.reliability = Math.max(-100, cur.reliability - 28);
+    cur.summary = '爱贪农民导致防线崩盘漏怪坑队友';
+  } else if (kind === 'SAVED_KING') {
+    cur.reliability = Math.min(100, cur.reliability + 22);
+    cur.summary = '危急时刻出木升国王兜底，团队担当';
+  } else if (kind === 'BIG_SEND_ENEMY') {
+    cur.hostility = Math.min(100, cur.hostility + 34);
+    cur.summary = '专攒木头放灭世巨兽偷家，头号劲敌';
+  }
+  if (eventId && !cur.evidenceIds.includes(eventId)) cur.evidenceIds.push(eventId);
+  map[subject.rawName] = cur;
+}
+
+function createLegionCommitment(actor, promisedTo, type, target, msgId) {
+  commitSeq++;
+  const c = { commitmentId: `commit_${String(commitSeq).padStart(3, '0')}`, actor: actor.rawName, actorLabel: `${actor.laneLabel}·${actor.codename}`, promisedTo, type, target, status: 'ACCEPTED', sourceMessageId: msgId, createdAtTick: tick, outcomeNote: '' };
+  commitments.push(c);
+  actor.sharedState.activeCommitments.push(c);
+  m5Tel.commitmentsCreated++;
+  syncM5ToHub('commitment_created', c);
+  return c;
+}
+
+function resolveLegionCommitment(c, status, note) {
+  if (!c || ['FULFILLED', 'FAILED', 'ABANDONED', 'BETRAYED'].includes(c.status)) return;
+  c.status = status; c.outcomeNote = note || '';
+  if (status === 'FULFILLED') m5Tel.commitmentsFulfilled++;
+  else if (status === 'FAILED') m5Tel.commitmentsFailed++;
+  else if (status === 'ABANDONED') m5Tel.commitmentsAbandoned++;
+  else if (status === 'BETRAYED') m5Tel.commitmentsBetrayed++;
+  const actorObj = players.find((x) => x.rawName === c.actor);
+  if (actorObj) {
+    actorObj.sharedState.activeCommitments = actorObj.sharedState.activeCommitments.filter((x) => x.commitmentId !== c.commitmentId);
+    actorObj.sharedState.recentActionResults.push({ tick, action: c.type, target: c.target, succeeded: status === 'FULFILLED', detail: `${status}:${note}` });
+    if (actorObj.sharedState.recentActionResults.length > 6) actorObj.sharedState.recentActionResults.shift();
+  }
+  const jKind = status === 'FULFILLED' ? 'COMMITMENT_FULFILLED' : (status === 'BETRAYED' ? 'COMMITMENT_BETRAYED' : null);
+  if (jKind && actorObj) players.forEach((obs) => { if (obs !== actorObj && obs.team === actorObj.team) updateLegionJudgment(obs, actorObj, jKind, c.commitmentId); });
+  if (status === 'BETRAYED' && actorObj) {
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', actorObj.rawName, c.promisedTo, { move: `LTD_BETRAY_${c.type}` });
+    addChat('承诺追踪', '', 'SYS', `⚠ [${c.commitmentId}] ${actorObj.laneLabel}·${actorObj.codename} 违背「${c.type}」（${note}），队内信任骤降！`, '💔 违约', 'red');
+  } else if (status === 'FULFILLED' && actorObj) {
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_ASSISTED', actorObj.rawName, c.promisedTo, { move: `LTD_FULFILL_${c.type}` });
+    addChat('承诺兑现', '', actorObj.team, `✅ [${c.commitmentId}] ${actorObj.laneLabel}·${actorObj.codename} 兑现「${c.type}」（${note}）！`, '🤝 履约', 'send');
+  }
+  syncM5ToHub('commitment_resolved', c);
+}
+
+function computeLegionPredicates(p) {
+  const set = new Set();
+  set.add(phase === 'BUILD' ? 'BUILD_PHASE' : 'COMBAT_PHASE');
+  if (p.lumber >= 35) set.add('HAS_KING_LUMBER');
+  if (p.lumber >= 80) set.add('HAS_BIG_SEND_LUMBER');
+  if (kings[p.team].hp < 1800) set.add('KING_HURT');
+  if (p.leakedCount > 0) set.add('SELF_LEAKED');
+  return set;
+}
+
+function adoptLegionDecision(p, dec, source, latencyMs, historyRef, incomingSender = null) {
+  decSeq++;
+  const preds = computeLegionPredicates(p);
+  const validIf = Array.isArray(dec.plan?.validIf) ? dec.plan.validIf : [];
+  const abortIf = Array.isArray(dec.plan?.abortIf) ? dec.plan.abortIf : [];
+  for (const cond of validIf) {
+    if (!preds.has(cond)) { m5Tel.staleDecisions++; return false; }
+  }
+  for (const ab of abortIf) {
+    if (preds.has(ab)) { m5Tel.staleDecisions++; return false; }
+  }
+  m5Tel.validDecisions++; m5Tel.plansAdopted++;
+  if (historyRef) m5Tel.historyInfluenced++;
+
+  const strat = STRATEGY_LABEL[dec.plan?.strategy] ? dec.plan.strategy : 'BALANCED_DEF';
+  const rPol = dec.plan?.resourcePolicy || 'BALANCED';
+  p.strategy = strat;
+  const planObj = {
+    decisionId: dec.decisionId || `ldec_${decSeq}`,
+    goal: dec.goal || strat,
+    target: dec.target || 'ENEMY_KING',
+    strategy: strat,
+    resourcePolicy: rPol, // SAVE_LUMBER | SPEND_KING | SPEND_MERC | STOP_WORKERS | GREED_WORKERS | BALANCED
+    riskLevel: Number(dec.plan?.riskLevel ?? 0.5),
+    evidence: Array.isArray(dec.evidence) ? dec.evidence.slice(0, 4) : [],
+    validIf, abortIf, status: 'EXECUTING', executedOnce: false,
+  };
+  p.sharedState.currentGoal = planObj.goal;
+  p.sharedState.currentTask = `${STRATEGY_LABEL[strat]} [${rPol}]`;
+  p.sharedState.activePlan = planObj;
+  p.sharedState.lastDecisionSource = source;
+  p.sharedState.lastLatencyMs = latencyMs;
+  p.thought = planObj.evidence.join('；') || p.sharedState.currentTask;
+
+  const comm = dec.communication || { type: 'SILENCE', alignment: 'HONEST' };
+  m5Tel.speechOpps++;
+  if (comm.type === 'SILENCE' || !comm.message) {
+    const reason = comm.silenceReason || 'INTENTIONAL_SILENCE';
+    p.sharedState.lastSilenceReason = reason;
+    m5Tel.nonSpeech[reason] = (m5Tel.nonSpeech[reason] || 0) + 1;
+    if (reason === 'INTENTIONAL_SILENCE') m5Tel.intentionalSilences++;
+  } else {
+    p.sharedState.lastSilenceReason = null;
+    p.lastTalkTick = tick;
+    const alignBadge = comm.alignment === 'DECEPTIVE' ? '🎭 暗中违约' : (comm.alignment === 'STUBBORN_DENIAL' ? '😤 嘴硬' : (source === 'LLM_MODEL' ? `🧠 ${latencyMs}ms` : '⚡ M5'));
+    const msgId = `msg_${totalChats + 1}`;
+    p.bubble = String(comm.message).slice(0, 28); p.bubbleUntil = tick + 205;
+    addChat(`${p.laneLabel}·${p.codename}`, p.mbti, p.team, `<span class="lang-badge">${LANG_TAG[comm.type] || comm.type}</span>${String(comm.message).slice(0, 78)}`, alignBadge, comm.type === 'COMMITMENT' ? 'send' : '');
+    window.AGENT_ARENA_M5?.recordSeatSpoke('legion-td-3d', p.slotIndex);
+    if (comm.type === 'COMMITMENT' && comm.commitmentType) {
+      createLegionCommitment(p, incomingSender || '队友', comm.commitmentType, planObj.target, msgId);
+    }
+    if (window.AGENT_ARENA_M5 && !gameOver) {
+      window.AGENT_ARENA_M5.scheduleAiReplyChain({
+        gameId: 'legion-td-3d',
+        speaker: p,
+        comm,
+        candidates: players,
+        preferTeam: p.team,
+        chainDepth: dec.__chainDepth || 0,
+        visitedNames: dec.__visitedNames || [p.rawName],
+        maxDepth: 2,
+        onReply: (responder, replyCtx) => {
+          if (!gameOver) runCommanderBrain(responder, 'AI_PEER_CHAT', `${replyCtx.sender}刚说：${replyCtx.text}`, replyCtx);
+        },
+      });
+    }
+  }
+  if (dec.proposalResponse) {
+    m5Tel.proposalsReceived++;
+    if (dec.proposalResponse === 'ACCEPTED') m5Tel.proposalsAccepted++;
+    else if (dec.proposalResponse === 'REJECTED') m5Tel.proposalsRejected++;
+    else if (dec.proposalResponse === 'COUNTERED') m5Tel.proposalsCountered++;
+  }
+  return true;
+}
+
+window.sendHumanLegionRadio = function(langType, text, explicitIntent = null) {
+  if (gameOver) return;
+  const me = players[0];
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  addChat(`${me.laneLabel}·${me.codename}`, me.mbti, me.team, `<span class="lang-badge">${LANG_TAG[langType] || langType}</span>${clean}`, '🎙 玩家指挥');
+  let intent = explicitIntent;
+  if (!intent) {
+    if (/攒木|齐发|大怪|偷/.test(clean)) intent = 'SAVE_WAVE_SYNC';
+    else if (/国王|救|兜底/.test(clean)) intent = 'UPGRADE_KING';
+    else if (/农民|贪|补兵|漏/.test(clean)) intent = 'STOP_GREED';
+    else intent = 'CONFRONT';
+  }
+  const picked = window.AGENT_ARENA_M5
+    ? window.AGENT_ARENA_M5.selectResponders(players, { gameId: 'legion-td-3d', messageText: clean, senderRaw: me.rawName, preferTeam: me.team, maxResponders: 2 })
+    : players.filter((p) => !p.isHuman && p.team === me.team).slice(0, 2);
+  picked.forEach((p, idx) => {
+    setTimeout(() => { if (!gameOver) runCommanderBrain(p, 'PLAYER_RADIO', clean, { sender: me.codename, senderRaw: me.rawName, intent, text: clean, chainDepth: 0, visitedNames: [me.rawName] }); }, 180 + idx * 620);
+  });
+};
+
+function clearMeshes() {
+  combatUnits.forEach((u) => scene.remove(u.mesh));
+  combatMobs.forEach((m) => scene.remove(m.mesh));
+  fxList.forEach((f) => scene.remove(f.mesh));
+  players.forEach((p) => { p.roster.forEach((r) => scene.remove(r.previewMesh)); p.tagEl?.remove(); });
+  combatUnits = []; combatMobs = []; fxList = [];
+}
+
+function initMatch() {
+  clearMeshes();
+  tick = 0; totalChats = 0; gameOver = false;
+  waveNum = 1; phase = 'BUILD'; phaseTimer = 14 * 60;
+  kings = { ALPHA: { hp: 2500, maxHp: 2500, lv: 1, cd: 0 }, BETA: { hp: 2500, maxHp: 2500, lv: 1, cd: 0 } };
+  chatLog = [];
+  window.AGENT_ARENA_VOICE?.clear();
+
+  let defs = [
+    { codename: '星轨', mbti: 'INTP', style: '冷静算经济，爱提醒队友哪波攒木', greed: 0.45, saveBias: 0.65 },
+    { codename: '林岚', mbti: 'ISFJ', style: '稳健保国王，漏怪会立刻升国王救场', greed: 0.25, saveBias: 0.35 },
+    { codename: '阿火', mbti: 'ESTP', style: '极其爱贪农民和狂发大怪偷家，漏怪还嘴硬', greed: 0.85, saveBias: 0.75 },
+    { codename: '苏白', mbti: 'ENTP', style: '爱在公屏嘲讽对面漏怪，喜欢玩阴险偷鸡', greed: 0.60, saveBias: 0.70 },
+    { codename: '陈骁', mbti: 'ENTJ', style: '红队指挥官，强硬号召第3/5波齐发大怪', greed: 0.50, saveBias: 0.80 },
+    { codename: '陆沉', mbti: 'INTJ', style: '话少心黑，专攒140木发灭世巨兽', greed: 0.55, saveBias: 0.90 },
+    { codename: '小橘', mbti: 'ENFP', style: '爱滚雪球发小怪涨收入，公屏气氛组', greed: 0.70, saveBias: 0.25 },
+    { codename: '顾影', mbti: 'ISTP', style: '极致布阵从不漏怪，偶尔发一句“？”', greed: 0.30, saveBias: 0.55 },
+  ];
+
+  try {
+    const raw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (raw) {
+      const sess = JSON.parse(raw);
+      if (sess && sess.gameId === 'legion-td-3d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__ltdSynced) {
+          window.__ltdSynced = true;
+          humanMode = sess.slots[0]?.controllerType === 'HUMAN';
+          const hb = document.getElementById('humanBtn');
+          hb.classList.toggle('active', humanMode);
+          hb.textContent = humanMode ? '🎮 人类手操 蓝1' : '🤖 8 AI 4v4观战';
+        }
+        defs = Array.from({ length: 8 }, (_, i) => {
+          const sl = sess.slots[i % sess.slots.length];
+          const ch = sl.character || {};
+          const g = ch.genes || {};
+          const ax = ch.axes || {};
+          return {
+            codename: ch.codename || defs[i].codename,
+            mbti: ch.mbti || defs[i].mbti,
+            style: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || defs[i].style,
+            greed: Math.max(0.15, Math.min(0.95, 0.45 + ((ax.aggression || 0) / 200) + (((g.LCK || 60) - 60) / 100))),
+            saveBias: Math.max(0.15, Math.min(0.95, 0.50 + (((g.INT || 60) - 60) / 90))),
+          };
+        });
+      }
+    }
+  } catch {}
+
+  const labelLayer = document.getElementById('labelLayer');
+  players = defs.map((d, i) => {
+    const team = i < 4 ? 'ALPHA' : 'BETA';
+    const tagEl = document.createElement('div');
+    tagEl.className = 'lane-tag';
+    labelLayer.appendChild(tagEl);
+    return {
+      slotIndex: i,
+      team,
+      laneLabel: `${team === 'ALPHA' ? '蓝' : '红'}${(i % 4) + 1}`,
+      codename: (humanMode && i === 0) ? `${d.codename}(你)` : d.codename,
+      rawName: d.codename,
+      mbti: d.mbti,
+      style: d.style,
+      isHuman: humanMode && i === 0,
+      greed: d.greed,
+      saveBias: d.saveBias,
+      gold: 210,
+      lumber: 30,
+      workers: 2,
+      income: 15,
+      roster: [], // { uid, type, gx, gz, x, z, level, previewMesh }
+      queuedMercs: [], // 下波将发往对手的雇佣怪列表
+      leakedCount: 0,
+      totalLeaks: 0,
+      strategy: 'BALANCED_DEF',
+      thought: '准备第 1 波排兵布阵...',
+      bubble: '', bubbleUntil: 0,
+      lastTalkTick: -999,
+      thinkingAction: false, thinkingChat: false,
+      actionMem: [], chatMem: [],
+      sharedState: {
+        currentGoal: 'BALANCED_DEF', currentTask: '起手排兵布阵',
+        activePlan: { decisionId: `init_${i}`, goal: 'BALANCED_DEF', target: 'ENEMY_KING', strategy: 'BALANCED_DEF', resourcePolicy: 'BALANCED', riskLevel: 0.45, evidence: ['第1波开局布阵'], validIf: [], abortIf: [], status: 'EXECUTING', executedOnce: false },
+        judgments: {}, activeCommitments: [], recentMessages: [], recentActionResults: [],
+        lastDecisionSource: (humanMode && i === 0) ? 'HUMAN' : 'LOCAL_CONTROLLER',
+        lastLatencyMs: 0, lastSilenceReason: null, degradationCount: 0,
+      },
+      tagEl,
+    };
+  });
+
+  // 给 7 位 AI 预摆初始起手兵
+  players.forEach((p) => {
+    if (!p.isHuman) {
+      placeUnitForPlayer(p, 'TANK', 1, 1);
+      placeUnitForPlayer(p, 'ARCHER', 2, 3);
+    } else {
+      placeUnitForPlayer(p, 'TANK', 1, 1);
+    }
+  });
+
+  document.getElementById('chatBox').innerHTML = '';
+  addChat('战局裁判', '', 'SYS', '⚔ 星穹军团 TD (4v4) 开战！左侧蓝队 vs 右侧红队。筹备期造兵/招农民/发雇佣怪，击破敌方国王获胜！', '📢 开战', 'sys');
+  renderControls();
+  renderHud();
+  window.AGENT_ARENA_M5?.resetSession('legion-td-3d');
+  window.AGENT_ARENA_M5?.hydrateExperience('legion-td-3d', players, enableRelationships);
+  triggerWavePlanBrain();
+}
+
+function getCellWorldPos(laneIdx, gx, gz) {
+  return { x: LANE_X[laneIdx] - 3.3 + gx * 2.2, z: -6 + gz * 3.2 };
+}
+
+function placeUnitForPlayer(p, unitType, gx, gz) {
+  const def = UNIT_DEFS[unitType];
+  if (!def || p.gold < def.cost) return false;
+  if (p.roster.some((u) => u.gx === gx && u.gz === gz)) return false;
+  p.gold -= def.cost;
+  const pos = getCellWorldPos(p.slotIndex, gx, gz);
+  const mesh = createUnitMesh(unitType, p.team, 1);
+  mesh.position.set(pos.x, 0, pos.z);
+  p.roster.push({ uid: `${p.slotIndex}_${Date.now()}_${Math.random()}`, type: unitType, gx, gz, x: pos.x, z: pos.z, level: 1, previewMesh: mesh });
+  return true;
+}
+
+function autoPlaceUnit(p, unitType) {
+  const isFront = unitType === 'TANK' || unitType === 'BRUISER';
+  const zOrder = isFront ? [0, 1, 2, 3, 4] : [4, 3, 2, 1, 0];
+  const xOrder = [1, 2, 0, 3];
+  for (const gz of zOrder) {
+    for (const gx of xOrder) {
+      if (placeUnitForPlayer(p, unitType, gx, gz)) return true;
+    }
+  }
+  return false;
+}
+
+function upgradeWeakestUnit(p) {
+  const cand = p.roster.filter((u) => u.level < 3).sort((a, b) => a.level - b.level)[0];
+  if (!cand || p.gold < 95) return false;
+  p.gold -= 95;
+  cand.level++;
+  scene.remove(cand.previewMesh);
+  cand.previewMesh = createUnitMesh(cand.type, p.team, cand.level);
+  cand.previewMesh.position.set(cand.x, 0, cand.z);
+  return true;
+}
+
+function queueMercenary(p, mercId) {
+  const m = MERC_DEFS[mercId];
+  if (!m || p.lumber < m.cost) return false;
+  p.lumber -= m.cost;
+  p.income += m.inc;
+  p.queuedMercs.push(mercId);
+  if (p.sharedState?.activePlan && !p.sharedState.activePlan.executedOnce) { p.sharedState.activePlan.executedOnce = true; p.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  const saveC = p.sharedState?.activeCommitments?.find((c) => c.type === 'SAVE_WAVE_SYNC');
+  if (mercId === 'COLOSSUS' || mercId === 'SHAMAN') {
+    if (saveC) resolveLegionCommitment(saveC, 'FULFILLED', `发出了强力雇佣怪 ${m.name}`);
+    const opp = players[(p.slotIndex + 4) % 8];
+    updateLegionJudgment(opp, p, 'BIG_SEND_ENEMY', `send_${tick}`);
+    window.AGENT_ARENA_MIND?.reportEvent('TAUNT_RECEIVED', p.rawName, opp.rawName, { move: `SEND_${mercId}` });
+  } else if (mercId === 'RAIDER' && saveC) {
+    resolveLegionCommitment(saveC, 'BETRAYED', '嘴上说攒木发大怪却偷发20木小怪抢个人收入');
+  }
+  return true;
+}
+
+function upgradeTeamKing(p) {
+  if (p.lumber < 35) return false;
+  p.lumber -= 35;
+  const k = kings[p.team];
+  k.lv++;
+  k.maxHp += 260;
+  k.hp = Math.min(k.maxHp, k.hp + 340);
+  const mate = players.find((x) => x.team === p.team && x.slotIndex !== p.slotIndex);
+  if (mate) window.AGENT_ARENA_MIND?.reportEvent('ALLY_ASSISTED', p.rawName, mate.rawName, { move: 'UPGRADE_KING' });
+  players.forEach((obs) => { if (obs !== p && obs.team === p.team) updateLegionJudgment(obs, p, 'SAVED_KING', `king_${tick}`); });
+  const kc = p.sharedState?.activeCommitments?.find((c) => c.type === 'UPGRADE_KING');
+  if (kc) resolveLegionCommitment(kc, 'FULFILLED', `升级己方国王至 Lv.${k.lv}`);
+  if (p.sharedState?.activePlan && !p.sharedState.activePlan.executedOnce) { p.sharedState.activePlan.executedOnce = true; p.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++; }
+  addChat(p.codename, p.mbti, p.team, `我刚花35木升级了己方国王(Lv.${k.lv})，帮大家兜底！`, '👑升国王');
+  return true;
+}
+
+// =============================================================================
+// 4. AI 军团指挥官双轨大脑（运营经济 + 团队协同发怪 + 漏怪甩锅互怼）
+// =============================================================================
+async function runCommanderBrain(p, eventType, detail = '', incomingReq = null) {
+  if (p.isHuman || gameOver || p.thinkingAction) return;
+
+  if (window.AGENT_ARENA_M5) {
+    p.thinkingAction = true;
+    try {
+      const myK = kings[p.team], enK = kings[p.team === 'ALPHA' ? 'BETA' : 'ALPHA'];
+      const judTxt = Object.values(p.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}:${j.summary})`).join('；') || '暂无';
+      const recentChat = chatLog.slice(-5).map((m) => `${m.who}:${m.text.replace(/<[^>]+>/g, '')}`).join('\n');
+      const sysPrompt = [
+        `【目标】${preMatchBriefing}`,
+        `【身份】${p.laneLabel}「${p.rawName}」(${p.mbti} · ${p.style})。`,
+        `【CICERO对队友判断】${judTxt}`,
+        `请同时输出可执行运营计划与基于同一状态的协商语言（允许SILENCE主动沉默或DECEPTIVE假装配合暗中贪经济）。`,
+        `严格输出一行合法JSON：{"goal":"SAVE_WAVE_SYNC|UPGRADE_KING|BALANCED_DEF|GREED_WORKERS|INCOME_SPAM","target":"ENEMY_KING|ALLY_KING|OPP_LANE","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"strategy":"BALANCED_DEF|GREED_WORKERS|SAVE_ALL_IN|INCOME_SPAM|UPGRADE_KING","resourcePolicy":"SAVE_LUMBER|SPEND_KING|SPEND_MERC|STOP_WORKERS|GREED_WORKERS|BALANCED","riskLevel":0.5,"validIf":[],"abortIf":[]},"communication":{"type":"INFO|REQUEST|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|BLUFF|DECEPTIVE|STUBBORN_DENIAL","commitmentType":"SAVE_WAVE_SYNC|UPGRADE_KING|STOP_GREED|","message":"1~2句自然口语(SILENCE留空)"}}`,
+      ].join('\n');
+      const uMsg = `第${waveNum}/10波 | 金:${Math.round(p.gold)} 木:${Math.round(p.lumber)} 农民:${p.workers} 兵数:${p.roster.length} 上波漏怪:${p.leakedCount} | 我方国王:${Math.round(myK.hp)} 敌方国王:${Math.round(enK.hp)} | 事件:${eventType} ${detail}\n公屏:\n${recentChat}`;
+
+      const res = await window.AGENT_ARENA_M5.decide({
+        gameId: 'legion-td-3d',
+        seatIndex: p.slotIndex,
+        codename: p.rawName,
+        enableRelationships,
+        activePredicates: [...computeLegionPredicates(p)],
+        urgentSpeech: Boolean(incomingReq) || eventType === 'TEAMMATE_LEAK',
+        systemPrompt: sysPrompt,
+        userPrompt: uMsg,
+        modelOverride: isLlmOn() ? llmCfg : undefined,
+      });
+      if (res.handledByGateway) {
+        if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') { p.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED'; m5Tel.nonSpeech.BUDGET_EXCEEDED++; return; }
+        if (res.usedModel) m5Tel.modelRequests++;
+        if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
+        if (res.status === 'DEGRADED') { llmStats.fail++; m5Tel.modelDegradations++; p.sharedState.degradationCount++; const r = res.nonSpeechReason || 'REQUEST_FAILED'; p.sharedState.lastSilenceReason = r; m5Tel.nonSpeech[r] = (m5Tel.nonSpeech[r] || 0) + 1; updateLlmUi(); return; }
+        if (res.status === 'ADOPTED' && res.decision) {
+          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+          res.decision.__chainDepth = incomingReq?.chainDepth || 0;
+          res.decision.__visitedNames = incomingReq?.visitedNames || [p.rawName];
+          adoptLegionDecision(p, res.decision, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingReq?.sender);
+          return;
+        }
+        return;
+      }
+    } finally {
+      p.thinkingAction = false; updateLlmUi();
+    }
+  }
+
+  // M5 本地高性格分化决策（完整支持响应玩家齐发/升国王/停贪农民请求、假装攒木偷发小怪违约、主动沉默）
+  const myK = kings[p.team];
+  let dec, usedHist = false;
+
+  if (incomingReq) {
+    const j = p.sharedState.judgments[incomingReq.senderRaw];
+    usedHist = Boolean(j);
+    if (incomingReq.intent === 'SAVE_WAVE_SYNC') {
+      if (p.saveBias >= 0.55) {
+        dec = {
+          goal: 'SAVE_WAVE_SYNC', target: 'ENEMY_KING',
+          evidence: [`响应${incomingReq.sender}攒木齐发`, `当前能源木:${Math.round(p.lumber)}`],
+          proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'SAVE_ALL_IN', resourcePolicy: 'SAVE_LUMBER', riskLevel: 0.72, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'SAVE_WAVE_SYNC', message: `收到！我停发小怪，攒够木头下波跟你一起发大怪冲烂对面！` },
+        };
+      } else if (p.greed >= 0.68) {
+        dec = {
+          goal: 'INCOME_SPAM', target: 'OPP_LANE',
+          evidence: ['嘴上答应攒木，实际发小怪滚个人收入'],
+          proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'INCOME_SPAM', resourcePolicy: 'SPEND_MERC', riskLevel: 0.8, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SAVE_WAVE_SYNC', message: `行行行，我也攒木，下波一起偷对面！` },
+        };
+      } else {
+        dec = {
+          goal: 'BALANCED_DEF', target: 'ALLY_KING',
+          evidence: ['反提议先保稳防线再发大怪'], proposalResponse: 'COUNTERED',
+          plan: { strategy: 'BALANCED_DEF', resourcePolicy: 'BALANCED', riskLevel: 0.35, validIf: [], abortIf: [] },
+          communication: { type: 'INFO', alignment: 'HONEST', message: `先看这波别漏，我留点木头随时准备升国王兜底。` },
+        };
+      }
+    } else if (incomingReq.intent === 'UPGRADE_KING') {
+      if (p.greed <= 0.48 || myK.hp < 1500) {
+        dec = {
+          goal: 'UPGRADE_KING', target: 'ALLY_KING',
+          evidence: [`我方国王血量${Math.round(myK.hp)}`, `响应${incomingReq.sender}救国王`],
+          proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'UPGRADE_KING', resourcePolicy: 'SPEND_KING', riskLevel: 0.25, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'UPGRADE_KING', message: `交给我，攒够35木我立刻把国王升一级！` },
+        };
+      } else {
+        dec = {
+          goal: 'SAVE_WAVE_SYNC', target: 'ENEMY_KING',
+          evidence: ['拒绝升国王，坚持进攻偷家'], proposalResponse: 'REJECTED',
+          plan: { strategy: 'SAVE_ALL_IN', resourcePolicy: 'SAVE_LUMBER', riskLevel: 0.82, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `进攻就是最好的防守，我留木发巨兽直接打死对面国王！` },
+        };
+      }
+    } else if (incomingReq.intent === 'STOP_GREED') {
+      if (p.greed >= 0.72) {
+        dec = {
+          goal: 'GREED_WORKERS', target: 'SELF',
+          evidence: ['坚持高农民经济滚雪球'], proposalResponse: 'REJECTED',
+          plan: { strategy: 'GREED_WORKERS', resourcePolicy: 'GREED_WORKERS', riskLevel: 0.88, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `就多招一个农民怎么了？下波经济起来带你们飞！` },
+        };
+      } else {
+        dec = {
+          goal: 'BALANCED_DEF', target: 'SELF',
+          evidence: ['停招农民全额补兵守线'], proposalResponse: 'ACCEPTED',
+          plan: { strategy: 'BALANCED_DEF', resourcePolicy: 'STOP_WORKERS', riskLevel: 0.25, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'STOP_GREED', message: `好，我停招农民，金币全砸前排重甲保不漏怪！` },
+        };
+      }
+    } else {
+      const betrayed = commitments.find((c) => c.actor === p.rawName && c.status === 'BETRAYED');
+      dec = {
+        goal: 'BALANCED_DEF', target: 'ENEMY_KING', evidence: [betrayed ? '被质问违约' : '查看队内承诺记录'],
+        plan: { strategy: p.strategy, resourcePolicy: 'BALANCED', riskLevel: 0.5, validIf: [], abortIf: [] },
+        communication: betrayed
+          ? { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `顺手发个轻骑涨收入而已，下波我发灭世巨兽赔罪！` }
+          : (p.mbti.startsWith('E') ? { type: 'SOCIAL', alignment: 'HONEST', message: `点左侧M5观察面板看承诺记录，谁偷发小怪/贪农民一目了然！` } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' }),
+      };
+    }
+  } else if (eventType === 'TEAMMATE_LEAK') {
+    usedHist = true;
+    dec = {
+      goal: myK.hp < 1800 ? 'UPGRADE_KING' : 'BALANCED_DEF', target: 'ALLY_KING',
+      evidence: [`队友${detail}崩线漏怪`, `我方国王血量${Math.round(myK.hp)}`],
+      plan: { strategy: myK.hp < 1800 ? 'UPGRADE_KING' : 'BALANCED_DEF', resourcePolicy: myK.hp < 1800 ? 'SPEND_KING' : 'STOP_WORKERS', riskLevel: 0.3, validIf: [], abortIf: [] },
+      communication: tick - p.lastTalkTick > 180
+        ? { type: 'EMOTION', alignment: 'HONEST', message: `？${detail} 怎么漏了一地怪啊！别再偷招农民了，我马上补兵救国王！` }
+        : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+    };
+  } else {
+    let st = 'BALANCED_DEF', rPol = 'BALANCED';
+    if (myK.hp < 1500 && p.greed < 0.5) { st = 'UPGRADE_KING'; rPol = 'SPEND_KING'; }
+    else if (p.greed > 0.72 && waveNum <= 4) { st = 'GREED_WORKERS'; rPol = 'GREED_WORKERS'; }
+    else if (p.saveBias > 0.65 && (waveNum === 2 || waveNum === 4 || waveNum === 6)) { st = 'SAVE_ALL_IN'; rPol = 'SAVE_LUMBER'; }
+    else if (p.saveBias < 0.38) { st = 'INCOME_SPAM'; rPol = 'SPEND_MERC'; }
+
+    const willSpeak = eventType !== 'QUIET_TICK' && p.mbti.startsWith('E') && tick - p.lastTalkTick > 220;
+    dec = {
+      goal: st, target: st === 'UPGRADE_KING' ? 'ALLY_KING' : 'ENEMY_KING',
+      evidence: [`第${waveNum}波 金${Math.round(p.gold)} 木${Math.round(p.lumber)} 农${p.workers}`, `策略:${STRATEGY_LABEL[st]}`],
+      plan: { strategy: st, resourcePolicy: rPol, riskLevel: p.greed, validIf: ['BUILD_PHASE'], abortIf: [] },
+      communication: willSpeak
+        ? (st === 'SAVE_ALL_IN'
+            ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'SAVE_WAVE_SYNC', message: `兄弟们第${waveNum + 1}波一起攒木发大怪偷对面！别乱发小怪！` }
+            : { type: 'INFO', alignment: 'HONEST', message: st === 'GREED_WORKERS' ? `我再偷招个农民，应该漏不了……吧？` : `我补前排稳住这条线，有木头随时支援！` })
+        : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+    };
+  }
+  adoptLegionDecision(p, dec, 'LOCAL_CONTROLLER', 5, usedHist, incomingReq?.sender);
+}
+
+function triggerWavePlanBrain() {
+  players.forEach((p, idx) => {
+    if (!p.isHuman) {
+      setTimeout(() => {
+        if (!gameOver && phase === 'BUILD') {
+          runCommanderBrain(p, idx % 2 === (waveNum % 2) ? 'WAVE_PLAN' : 'QUIET_TICK', `第${waveNum}波筹备期`);
+        }
+      }, 200 + idx * 300);
+    }
+  });
+}
+
+function executeAiBuildTurn() {
+  for (const p of players) {
+    if (p.isHuman) continue;
+    const plan = p.sharedState.activePlan;
+    const rPol = plan?.resourcePolicy || 'BALANCED';
+
+    // M5.2 严格遵守 resourcePolicy 约束！
+    const workerCap = rPol === 'STOP_WORKERS' ? 0 : (rPol === 'GREED_WORKERS' ? 7 : 4);
+    if (p.workers < workerCap && p.gold >= 50 && (rPol === 'GREED_WORKERS' || p.roster.length >= waveNum + 1)) {
+      p.gold -= 50; p.workers++;
+    }
+    let guard = 0;
+    while (p.gold >= 65 && guard < 4) {
+      guard++;
+      if (p.roster.length >= 6 && p.gold >= 95 && Math.random() < 0.55) {
+        if (!upgradeWeakestUnit(p)) break;
+      } else {
+        const tankCnt = p.roster.filter((u) => u.type === 'TANK' || u.type === 'BRUISER').length;
+        let pick = 'ARCHER';
+        if (tankCnt < Math.ceil(p.roster.length * 0.42)) pick = p.gold >= 145 ? 'BRUISER' : 'TANK';
+        else if (p.gold >= 110 && Math.random() < 0.45) pick = 'MAGE';
+        else if (p.gold >= 95 && !p.roster.some((u) => u.type === 'HEALER')) pick = 'HEALER';
+        if (!autoPlaceUnit(p, pick)) break;
+      }
+    }
+    const stopC = p.sharedState.activeCommitments.find((c) => c.type === 'STOP_GREED');
+    if (stopC && rPol === 'STOP_WORKERS') resolveLegionCommitment(stopC, 'FULFILLED', '停止贪农民并将全部金币投入防线兵力');
+
+    // 能源木执行严格遵守 SPEND_KING / SAVE_LUMBER / SPEND_MERC
+    const myKing = kings[p.team];
+    if ((rPol === 'SPEND_KING' || p.strategy === 'UPGRADE_KING' || myKing.hp < 1200) && p.lumber >= 35) {
+      upgradeTeamKing(p);
+    } else if (rPol === 'SAVE_LUMBER' || p.strategy === 'SAVE_ALL_IN') {
+      if ((waveNum >= 3 && waveNum % 2 === 1 && p.lumber >= 80) || p.lumber >= 140) {
+        while (p.lumber >= 140) queueMercenary(p, 'COLOSSUS');
+        while (p.lumber >= 80) queueMercenary(p, 'SHAMAN');
+        while (p.lumber >= 45) queueMercenary(p, 'KNIGHT');
+      }
+    } else {
+      while (p.lumber >= 80) queueMercenary(p, 'SHAMAN');
+      while (p.lumber >= 45) queueMercenary(p, 'KNIGHT');
+      while (p.lumber >= 20) queueMercenary(p, 'RAIDER');
+    }
+  }
+}
+
+function startCombatPhase() {
+  if (gameOver) return;
+  executeAiBuildTurn();
+  phase = 'COMBAT';
+  phaseTimer = 0;
+
+  combatUnits.forEach((u) => scene.remove(u.mesh));
+  combatMobs.forEach((m) => scene.remove(m.mesh));
+  combatUnits = []; combatMobs = [];
+
+  const wDef = WAVES[Math.min(WAVES.length - 1, waveNum - 1)];
+  let totalMercSentBlue = 0, totalMercSentRed = 0;
+
+  // 1. 隐藏筹备预览模型，克隆可移动战斗兵种
+  players.forEach((p) => {
+    p.leakedCount = 0;
+    p.roster.forEach((r) => {
+      r.previewMesh.visible = false;
+      const def = UNIT_DEFS[r.type];
+      const lvMult = 1 + (r.level - 1) * 0.62;
+      const mesh = createUnitMesh(r.type, p.team, r.level);
+      mesh.position.set(r.x, 0, r.z);
+      combatUnits.push({
+        owner: p, team: p.team, laneIdx: p.slotIndex, type: r.type,
+        x: r.x, z: r.z, hp: def.hp * lvMult, maxHp: def.hp * lvMult,
+        dmg: def.dmg * lvMult, range: def.range, cdBase: def.cd, cd: Math.floor(Math.random() * 12),
+        spd: def.spd, splash: def.splash, heal: def.heal * lvMult, alive: true, mesh,
+      });
+    });
+
+    // 2. 刷新本波标准怪物
+    for (let k = 0; k < wDef.count; k++) {
+      const mx = LANE_X[p.slotIndex] + ((k % 3) - 1) * 2.1;
+      const mz = SPAWN_Z - Math.floor(k / 3) * 2.2;
+      const mesh = createMobMesh(wDef.color, waveNum === 10 ? 1.85 : 1.0, false);
+      mesh.position.set(mx, 0, mz);
+      combatMobs.push({
+        targetLane: p.slotIndex, targetTeam: p.team, fromPlayer: null,
+        x: mx, z: mz, hp: wDef.hp, maxHp: wDef.hp, dmg: wDef.dmg, spd: 0.088,
+        reward: wDef.reward, cd: 0, alive: true, leaked: false, isMerc: false, mesh,
+      });
+    }
+  });
+
+  // 3. 把每名玩家排队的雇佣怪发往对位敌人的防线！(蓝i -> 红i, 红i -> 蓝i)
+  players.forEach((sender) => {
+    const oppIdx = (sender.slotIndex + 4) % 8;
+    const opp = players[oppIdx];
+    sender.queuedMercs.forEach((mercId, idx) => {
+      const m = MERC_DEFS[mercId];
+      if (!m) return;
+      if (sender.team === 'ALPHA') totalMercSentBlue++; else totalMercSentRed++;
+      const mx = LANE_X[oppIdx] + ((idx % 3) - 1) * 2.4;
+      const mz = SPAWN_Z - 4.5 - Math.floor(idx / 3) * 2.6;
+      const mesh = createMobMesh(m.color, m.scale, true);
+      mesh.position.set(mx, 0, mz);
+      combatMobs.push({
+        targetLane: oppIdx, targetTeam: opp.team, fromPlayer: sender,
+        x: mx, z: mz, hp: m.hp, maxHp: m.hp, dmg: m.dmg, spd: m.spd,
+        reward: Math.round(m.cost * 0.4), cd: 0, alive: true, leaked: false, isMerc: true, mesh,
+      });
+    });
+    sender.queuedMercs = [];
+  });
+
+  addChat('波次战报', '', 'SYS', `⚔ 第 ${waveNum} 波「${wDef.name}」开打！蓝队发怪 ${totalMercSentBlue} 只 ｜ 红队发怪 ${totalMercSentRed} 只！`, `🌊 W${waveNum}`, 'sys');
+  renderHud();
+}
+
+function spawnLaserFx(x1, z1, x2, z2, colorHex) {
+  const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 1.1, z1), new THREE.Vector3(x2, 1.0, z2)]);
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: colorHex }));
+  scene.add(line);
+  fxList.push({ mesh: line, life: 7 });
+}
+
+function stepCombat() {
+  // 1. 战斗单位 AI（先清自家防线怪 -> 自家清完后自动去国王处协防队友漏怪！）
+  for (const u of combatUnits) {
+    if (!u.alive) continue;
+    if (u.cd > 0) u.cd--;
+
+    // 牧师优先奶自家防线残血友军
+    if (u.heal > 0 && u.cd <= 0) {
+      const hurt = combatUnits
+        .filter((o) => o.alive && o.team === u.team && o.hp < o.maxHp * 0.85 && Math.hypot(o.x - u.x, o.z - u.z) <= u.range + 2)
+        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (hurt) {
+        hurt.hp = Math.min(hurt.maxHp, hurt.hp + u.heal);
+        u.cd = u.cdBase;
+        spawnLaserFx(u.x, u.z, hurt.x, hurt.z, 0x34d399);
+        continue;
+      }
+    }
+
+    // 找目标：优先本防线活怪，本防线清空后支援本队国王区的漏怪！
+    let target = null, bestD = 1e9;
+    const laneMobs = combatMobs.filter((m) => m.alive && m.targetLane === u.laneIdx);
+    const pool = laneMobs.length > 0 ? laneMobs : combatMobs.filter((m) => m.alive && m.targetTeam === u.team && m.leaked);
+    for (const m of pool) {
+      const d = Math.hypot(m.x - u.x, m.z - u.z);
+      if (d < bestD) { bestD = d; target = m; }
+    }
+    if (!target) continue;
+
+    if (bestD > u.range) {
+      u.x += ((target.x - u.x) / bestD) * u.spd;
+      u.z += ((target.z - u.z) / bestD) * u.spd;
+      u.mesh.position.set(u.x, 0, u.z);
+    } else if (u.cd <= 0) {
+      u.cd = u.cdBase;
+      spawnLaserFx(u.x, u.z, target.x, target.z, u.team === 'ALPHA' ? 0x38bdf8 : 0xff4560);
+      if (u.splash > 0) {
+        combatMobs.forEach((m) => {
+          if (m.alive && m.targetTeam === u.team && Math.hypot(m.x - target.x, m.z - target.z) <= u.splash) {
+            damageTdMob(u.owner, m, u.dmg);
+          }
+        });
+      } else {
+        damageTdMob(u.owner, target, u.dmg);
+      }
+    }
+  }
+
+  // 2. 怪物 AI（打本防线兵 -> 本防线兵死光则标记漏怪并冲向敌方国王！）
+  for (const m of combatMobs) {
+    if (!m.alive) continue;
+    if (m.cd > 0) m.cd--;
+
+    const laneDefenders = combatUnits.filter((u) => u.alive && u.laneIdx === m.targetLane);
+    let targetUnit = null, bestD = 1e9;
+    const defPool = laneDefenders.length > 0 ? laneDefenders : combatUnits.filter((u) => u.alive && u.team === m.targetTeam && m.z > 14);
+    for (const u of defPool) {
+      const d = Math.hypot(u.x - m.x, u.z - m.z);
+      if (d < bestD) { bestD = d; targetUnit = u; }
+    }
+
+    if (laneDefenders.length === 0 && !m.leaked) {
+      m.leaked = true;
+      const leaker = players[m.targetLane];
+      leaker.leakedCount++;
+      leaker.totalLeaks++;
+      if (leaker.leakedCount === 1) {
+        const mate = players.find((x) => x.team === leaker.team && x.slotIndex !== leaker.slotIndex && !x.isHuman);
+        if (mate) {
+          if (leaker.workers >= 4) {
+            window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', leaker.rawName, mate.rawName, { move: 'GREED_LEAK' });
+            players.forEach((obs) => { if (obs !== leaker && obs.team === leaker.team) updateLegionJudgment(obs, leaker, 'GREED_LEAK', `leak_${waveNum}_${leaker.slotIndex}`); });
+          }
+          runCommanderBrain(mate, 'TEAMMATE_LEAK', leaker.codename);
+        }
+        const enemy = players.find((x) => x.team !== leaker.team && !x.isHuman);
+        if (enemy && Math.random() < 0.45) runCommanderBrain(enemy, 'ENEMY_LEAK', `${leaker.codename}防线崩了`);
+      }
+    }
+
+    if (targetUnit && bestD < 12) {
+      if (bestD > 2.0) {
+        m.x += ((targetUnit.x - m.x) / bestD) * m.spd;
+        m.z += ((targetUnit.z - m.z) / bestD) * m.spd;
+        m.mesh.position.set(m.x, 0, m.z);
+      } else if (m.cd <= 0) {
+        m.cd = 40;
+        targetUnit.hp -= m.dmg;
+        if (targetUnit.hp <= 0) { targetUnit.alive = false; scene.remove(targetUnit.mesh); }
+      }
+    } else {
+      // 朝本方阵营国王推进并攻击国王
+      const kp = KING_POS[m.targetTeam];
+      const dx = kp.x - m.x, dz = kp.z - m.z, d = Math.hypot(dx, dz) || 1;
+      if (d > 4.2) {
+        m.x += (dx / d) * m.spd * 1.1;
+        m.z += (dz / d) * m.spd * 1.1;
+        m.mesh.position.set(m.x, 0, m.z);
+      } else if (m.cd <= 0) {
+        m.cd = 42;
+        const king = kings[m.targetTeam];
+        king.hp = Math.max(0, king.hp - m.dmg);
+        spawnLaserFx(m.x, m.z, kp.x, kp.z, 0xfbbf24);
+        if (king.hp <= 0) {
+          finishLegionMatch(m.targetTeam === 'ALPHA' ? 'BETA' : 'ALPHA');
+          return;
+        }
+      }
+    }
+  }
+
+  // 3. 双国王反击自卫
+  ['ALPHA', 'BETA'].forEach((tm) => {
+    const k = kings[tm];
+    if (k.cd > 0) { k.cd--; return; }
+    const kp = KING_POS[tm];
+    const threat = combatMobs.find((m) => m.alive && m.targetTeam === tm && Math.hypot(m.x - kp.x, m.z - kp.z) < 12);
+    if (threat) {
+      k.cd = 32;
+      spawnLaserFx(kp.x, kp.z, threat.x, threat.z, 0xfbbf24);
+      threat.hp -= (45 + k.lv * 18);
+      if (threat.hp <= 0) { threat.alive = false; scene.remove(threat.mesh); }
+    }
+  });
+
+  // 4. 波次清场判定 -> 结算收入 + 全员兵种满血复位回原阵型 -> 下一波筹备期！
+  if (combatMobs.every((m) => !m.alive)) {
+    combatUnits.forEach((u) => scene.remove(u.mesh));
+    combatUnits = []; combatMobs = [];
+    players.forEach((p) => {
+      p.gold += 85 + waveNum * 18 + p.income;
+      p.roster.forEach((r) => { r.previewMesh.visible = true; });
+    });
+
+    if (waveNum >= WAVES.length) {
+      const winner = kings.ALPHA.hp >= kings.BETA.hp ? 'ALPHA' : 'BETA';
+      finishLegionMatch(winner);
+      return;
+    }
+
+    waveNum++;
+    phase = 'BUILD';
+    phaseTimer = 15 * 60;
+    addChat('回合结算', '', 'SYS', `✅ 第 ${waveNum - 1} 波结束！全员兵种满血复位并结算金币收入，进入第 ${waveNum} 波筹备期！`, '💰 结算', 'sys');
+    triggerWavePlanBrain();
+  }
+}
+
+function damageTdMob(killer, mob, dmg) {
+  mob.hp -= dmg;
+  if (mob.hp <= 0 && mob.alive) {
+    mob.alive = false;
+    scene.remove(mob.mesh);
+    killer.gold += mob.reward;
+  }
+}
+
+function finishLegionMatch(winnerTeam) {
+  gameOver = true;
+  const label = winnerTeam === 'ALPHA' ? '🏆 蓝队 (ALPHA) 击破红队国王，赢得星穹军团 TD 胜利！' : '🏆 红队 (BETA) 击破蓝队国王，赢得星穹军团 TD 胜利！';
+  addChat('终局战报', '', winnerTeam, label, '🏆 胜利', 'sys');
+  window.AGENT_ARENA_LEAGUE?.reportResult(
+    `ltd_${players[0].rawName}`, llmCfg.model || 'local-ltd',
+    `ltd_${players[4].rawName}`, llmCfg.model || 'local-ltd',
+    winnerTeam === 'ALPHA' ? 'A' : 'B'
+  );
+  renderHud();
+}
+
+// =============================================================================
+// 6. 交互控制、射线点击摆兵与主循环
+// =============================================================================
+const raycaster = new THREE.Raycaster();
+const mouseVec = new THREE.Vector2();
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!humanMode || phase !== 'BUILD' || gameOver) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouseVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouseVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouseVec, camera);
+  const hits = raycaster.intersectObjects(clickablePads);
+  if (hits.length > 0) {
+    const d = hits[0].object.userData;
+    if (placeUnitForPlayer(players[0], selectedUnitType, d.gx, d.gz)) renderHud();
+  }
+});
+
+window.selectUnitBtn = (id) => { selectedUnitType = id; renderControls(); };
+window.humanAutoPlace = () => { if (phase === 'BUILD' && !gameOver) { autoPlaceUnit(players[humanMode ? 0 : focusIdx], selectedUnitType); renderHud(); } };
+window.humanUpgradeUnit = () => { if (phase === 'BUILD' && !gameOver) { upgradeWeakestUnit(players[humanMode ? 0 : focusIdx]); renderHud(); } };
+window.humanBuyWorker = () => {
+  const p = players[humanMode ? 0 : focusIdx];
+  if (p && p.gold >= 50 && !gameOver) { p.gold -= 50; p.workers++; renderHud(); }
+};
+window.humanUpgradeKing = () => { const p = players[humanMode ? 0 : focusIdx]; if (p && !gameOver) { upgradeTeamKing(p); renderHud(); } };
+window.humanSendMerc = (mercId) => {
+  const p = players[humanMode ? 0 : focusIdx];
+  if (p && !gameOver && queueMercenary(p, mercId)) renderHud();
+};
+window.focusLane = (idx) => { focusIdx = idx; renderHud(); };
+
+// 外部 MCP 接管钩子
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const p = players[dec.slotIndex];
+  if (!p || gameOver) return;
+  adoptLegionDecision(p, {
+    decisionId: dec.decisionId || `mcp_l_${tick}`,
+    goal: dec.goal || dec.tactic || 'BALANCED_DEF',
+    target: dec.target || 'ENEMY_KING',
+    evidence: dec.evidence || ['MCP外部接管'],
+    plan: dec.plan || { strategy: dec.tactic || 'BALANCED_DEF', resourcePolicy: dec.resourcePolicy || 'BALANCED', riskLevel: 0.5, validIf: [], abortIf: [] },
+    communication: dec.speak && dec.text ? { type: 'SOCIAL', alignment: 'HONEST', message: dec.text } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+  }, 'EXTERNAL_AGENT', 0, false);
+  renderHud();
+};
+
+function renderControls() {
+  document.getElementById('unitButtons').innerHTML = Object.values(UNIT_DEFS).map((u) => `
+    <button class="act-btn ${selectedUnitType === u.id ? 'selected' : ''}" onclick="selectUnitBtn('${u.id}')">
+      <b>${u.name}</b> (${u.cost}G)<span class="act-sub">${u.role} · 攻${u.dmg}</span>
+    </button>
+  `).join('');
+  document.getElementById('mercButtons').innerHTML = Object.values(MERC_DEFS).map((m) => `
+    <button class="act-btn send" onclick="humanSendMerc('${m.id}')">
+      <b>${m.name}</b> (${m.cost}木)<span class="act-sub">${m.desc}</span>
+    </button>
+  `).join('');
+}
+
+function renderHud() {
+  document.getElementById('blueKingLv').textContent = kings.ALPHA.lv;
+  document.getElementById('blueKingHpTxt').textContent = `${Math.round(kings.ALPHA.hp)}/${kings.ALPHA.maxHp}`;
+  document.getElementById('blueKingFill').style.width = `${(kings.ALPHA.hp / kings.ALPHA.maxHp) * 100}%`;
+  document.getElementById('redKingLv').textContent = kings.BETA.lv;
+  document.getElementById('redKingHpTxt').textContent = `${Math.round(kings.BETA.hp)}/${kings.BETA.maxHp}`;
+  document.getElementById('redKingFill').style.width = `${(kings.BETA.hp / kings.BETA.maxHp) * 100}%`;
+
+  const wDef = WAVES[Math.min(WAVES.length - 1, waveNum - 1)];
+  document.getElementById('waveTitle').textContent = gameOver ? '🏆 比赛结束' : `第 ${waveNum} / 10 波 · ${phase === 'BUILD' ? '筹备期' : '激战中'}`;
+  document.getElementById('waveSub').textContent = phase === 'BUILD'
+    ? `${Math.ceil(phaseTimer / 60)}s 后开波 ｜ ${wDef.name}`
+    : `场上剩余怪物：${combatMobs.filter((m) => m.alive).length}`;
+
+  const f = players[focusIdx] || players[0];
+  if (f) {
+    document.getElementById('focusTitle').textContent = `${f.laneLabel} · ${f.codename} (${f.mbti})`;
+    document.getElementById('focusTitle').style.color = f.team === 'ALPHA' ? '#38bdf8' : '#ff4560';
+    document.getElementById('focusStrategyBadge').textContent = STRATEGY_LABEL[f.strategy] || '⚖运营';
+    document.getElementById('resGold').textContent = Math.round(f.gold);
+    document.getElementById('resLumber').textContent = Math.round(f.lumber);
+    document.getElementById('resWorkers').textContent = `${f.workers} / +${f.income}`;
+    renderLegionObserverPanel(f);
+    document.getElementById('queuedMercTxt').textContent = `下波待发雇佣怪：${f.queuedMercs.length ? f.queuedMercs.map((id) => MERC_DEFS[id].name).join('、') : '无'}`;
+  }
+
+  document.getElementById('lanesList').innerHTML = players.map((p, i) => `
+    <div class="lane-row ${p.team === 'BETA' ? 'red' : ''} ${i === focusIdx ? 'focused' : ''} ${p.leakedCount > 0 ? 'leaked' : ''}" onclick="focusLane(${i})">
+      <b>${p.laneLabel}</b>
+      <span>${p.codename} <span style="color:var(--muted);font-size:9.5px;">兵${p.roster.length} 农${p.workers}</span></span>
+      <span style="color:var(--green);font-size:10px;">🪵${Math.round(p.lumber)}</span>
+      <span style="color:${p.leakedCount > 0 ? '#ff4560' : '#fbbf24'};font-size:10px;">${p.leakedCount > 0 ? `漏${p.leakedCount}` : `+${p.income}收`}</span>
+    </div>
+  `).join('');
+}
+
+const camPosSmooth = new THREE.Vector3(0, 62, 54);
+const camLookSmooth = new THREE.Vector3(0, 0, 4);
+
+function updateCameraAndTags() {
+  let targetPos, targetLook;
+  if (camMode === 0) { // 全局 4v4 鸟瞰
+    targetPos = new THREE.Vector3(0, 62, 54);
+    targetLook = new THREE.Vector3(0, 0, 4);
+  } else if (camMode === 1) { // 聚焦防线近景
+    const lx = LANE_X[focusIdx] || -42;
+    targetPos = new THREE.Vector3(lx, 26, 26);
+    targetLook = new THREE.Vector3(lx, 0, 0);
+  } else { // 双国王决战视角
+    targetPos = new THREE.Vector3(0, 34, 58);
+    targetLook = new THREE.Vector3(0, 1, 24);
+  }
+  camPosSmooth.lerp(targetPos, 0.12);
+  camLookSmooth.lerp(targetLook, 0.14);
+  camera.position.copy(camPosSmooth);
+  camera.lookAt(camLookSmooth);
+
+  const tmp = new THREE.Vector3();
+  players.forEach((p) => {
+    tmp.set(LANE_X[p.slotIndex], 3.2, -14).project(camera);
+    if (tmp.z > 1) { p.tagEl.style.display = 'none'; return; }
+    p.tagEl.style.display = 'block';
+    p.tagEl.style.left = `${(tmp.x * 0.5 + 0.5) * window.innerWidth}px`;
+    p.tagEl.style.top = `${(-tmp.y * 0.5 + 0.5) * window.innerHeight}px`;
+    const bHtml = (p.bubble && tick < p.bubbleUntil) ? `<div class="lane-bubble">${p.bubble}</div>` : '';
+    p.tagEl.innerHTML = `${bHtml}<div class="lane-name" style="border-color:${p.team === 'ALPHA' ? '#38bdf8' : '#ff4560'};">${p.laneLabel} ${p.codename}</div>`;
+  });
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (!gameOver) {
+    tick++;
+    // 农民每秒持续产木头
+    if (tick % 60 === 0) {
+      players.forEach((p) => { p.lumber += p.workers * 1.4; });
+    }
+    if (phase === 'BUILD') {
+      phaseTimer--;
+      if (phaseTimer <= 0) startCombatPhase();
+    } else {
+      stepCombat();
+    }
+  }
+
+  kingMeshes.ALPHA.core.rotation.y += 0.02;
+  kingMeshes.BETA.core.rotation.y -= 0.02;
+  for (let i = fxList.length - 1; i >= 0; i--) {
+    fxList[i].life--;
+    if (fxList[i].life <= 0) { scene.remove(fxList[i].mesh); fxList.splice(i, 1); }
+  }
+
+  updateCameraAndTags();
+  if (tick % 8 === 0) renderHud();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+document.getElementById('humanBtn').addEventListener('click', (e) => {
+  humanMode = !humanMode; e.target.classList.toggle('active', humanMode);
+  e.target.textContent = humanMode ? '🎮 人类手操 蓝1' : '🤖 8 AI 4v4观战';
+  initMatch();
+});
+document.getElementById('camBtn').addEventListener('click', (e) => {
+  camMode = (camMode + 1) % 3;
+  e.target.textContent = camMode === 0 ? '🎥 全局4v4视角' : (camMode === 1 ? '🎥 聚焦防线近景' : '🎥 国王决战视角');
+});
+document.getElementById('voiceBtn').addEventListener('click', (e) => {
+  const on = window.AGENT_ARENA_VOICE ? window.AGENT_ARENA_VOICE.toggle() : false;
+  e.target.classList.toggle('active', on);
+  e.target.textContent = on ? '🔊 语音开黑: 开' : '🔇 语音开黑: 关';
+});
+document.getElementById('skipBuildBtn').addEventListener('click', () => { if (phase === 'BUILD' && !gameOver) startCombatPhase(); });
+document.getElementById('restartBtn').addEventListener('click', initMatch);
+
+document.getElementById('briefBtn').addEventListener('click', () => {
+  document.getElementById('briefInput').value = preMatchBriefing;
+  document.getElementById('briefModal').classList.add('show');
+});
+document.getElementById('closeBriefBtn').addEventListener('click', () => document.getElementById('briefModal').classList.remove('show'));
+document.getElementById('saveBriefBtn').addEventListener('click', () => {
+  const v = document.getElementById('briefInput').value.trim();
+  if (v) preMatchBriefing = v;
+  document.getElementById('briefModal').classList.remove('show');
+  initMatch();
+});
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  llmStats.ok = 0; llmStats.fail = 0;
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (isLlmOn()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 9)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 接入LLM: 关'; }
+  updateLlmUi();
+});
+
+
+function pct(a, b) { return b > 0 ? `${Math.round((a / b) * 100)}%` : '0%'; }
+function renderLegionObserverPanel(f) {
+  const card = document.getElementById('observerCard');
+  if (!card) return;
+  card.style.display = observerOpen ? 'block' : 'none';
+  if (!observerOpen || !f) return;
+  const st = f.sharedState, pl = st.activePlan;
+  document.getElementById('obsSourceTag').textContent = st.lastDecisionSource;
+  if (fairCompetitiveMode && !f.isHuman && f.team === 'BETA' && !gameOver) {
+    document.getElementById('obsBody').innerHTML = `<div style="font-size:10px;color:#fbbf24;margin-top:5px;">🔒 公平竞技模式已隐藏敌方 ${f.laneLabel}·${f.codename} 的实时计划与能源木策略。</div>`;
+  } else {
+    const ev = (pl?.evidence || []).map((e) => `<div>· ${e}</div>`).join('') || '<div>· 常规经济巡检</div>';
+    const jl = Object.values(st.judgments).slice(0, 3).map((j) => `<div>· <b>${j.subjectName}</b> (可靠${j.reliability}): ${j.summary}</div>`).join('') || '<div>· 尚无漏怪或违约记录</div>';
+    const cl = commitments.filter((c) => c.actor === f.rawName).slice(-3).map((c) => `<div>· [${c.commitmentId}] ${c.type} → <b>${c.status}</b></div>`).join('') || '<div>· 暂无团队承诺</div>';
+    document.getElementById('obsBody').innerHTML = `
+      <div class="obs-kv">
+        <span class="obs-k">目标/策略</span><span class="obs-v">${st.currentGoal} [${pl?.resourcePolicy || 'BALANCED'}]</span>
+        <span class="obs-k">耗时/状态</span><span class="obs-v">${st.lastLatencyMs}ms ｜ ${pl?.status || 'IDLE'}${st.lastSilenceReason ? ` ｜ 🔇${SILENCE_LABEL[st.lastSilenceReason]}` : ''}</span>
+      </div>
+      <div class="obs-subhead">🔍 依据</div><div class="obs-list">${ev}</div>
+      <div class="obs-subhead">🤝 承诺追踪</div><div class="obs-list">${cl}</div>
+      <div class="obs-subhead">🧭 CICERO 主观判断</div><div class="obs-list">${jl}</div>
+    `;
+  }
+  const cRes = m5Tel.commitmentsFulfilled + m5Tel.commitmentsFailed + m5Tel.commitmentsAbandoned + m5Tel.commitmentsBetrayed;
+  document.getElementById('obsTelemetry').innerHTML = `
+    <div>有效决策: <b>${m5Tel.validDecisions}</b></div>
+    <div>采纳/执行: <b>${pct(m5Tel.plansAdopted, m5Tel.validDecisions)}/${pct(m5Tel.plansExecuted, m5Tel.plansAdopted)}</b></div>
+    <div>提议接受: <b>${pct(m5Tel.proposalsAccepted, m5Tel.proposalsReceived)}</b></div>
+    <div>承诺履约: <b>${pct(m5Tel.commitmentsFulfilled, cRes)}</b>(违${m5Tel.commitmentsBetrayed})</div>
+    <div>过期/降级: <b>${m5Tel.staleDecisions}/${m5Tel.modelDegradations}</b></div>
+    <div>主动沉默: <b>${pct(m5Tel.intentionalSilences, m5Tel.speechOpps)}</b></div>
+  `;
+}
+
+document.getElementById('obsBtn')?.addEventListener('click', (e) => {
+  observerOpen = !observerOpen; e.target.classList.toggle('active', observerOpen);
+  e.target.textContent = observerOpen ? '👁 M5面板: 开' : '👁 M5面板: 关';
+  renderHud();
+});
+document.getElementById('fairBtn')?.addEventListener('click', (e) => {
+  fairCompetitiveMode = !fairCompetitiveMode; e.target.classList.toggle('active', fairCompetitiveMode);
+  e.target.textContent = fairCompetitiveMode ? '🔒 竞技隐藏敌方' : '🔓 开发者透视';
+  renderHud();
+});
+document.getElementById('sendChatBtn')?.addEventListener('click', () => {
+  const inp = document.getElementById('humanChatInput');
+  if (inp.value.trim()) { sendHumanLegionRadio('REQUEST', inp.value.trim()); inp.value = ''; }
+});
+document.getElementById('humanChatInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.value.trim()) { sendHumanLegionRadio('REQUEST', e.target.value.trim()); e.target.value = ''; }
+});
+
+initMatch();
+animate();
+</script>
+</body>
+</html>

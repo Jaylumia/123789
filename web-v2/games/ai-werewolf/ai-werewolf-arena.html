@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="/sdk/personality-core.js"></script>
+<script src="/sdk/arena-web-sdk.js"></script>
+<script src="/sdk/legacy-game-adapter.js"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — AI杀 · 霓虹夜影 M5 (6/8/9人推理 · CICERO怀疑矩阵 · 归票承诺反水 · M5决策面板)</title>
+<style>
+  :root {
+    --bg: #050812;
+    --panel: rgba(11, 16, 31, 0.88);
+    --border: rgba(255, 255, 255, 0.13);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --cyan: #38bdf8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #ff4560;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: radial-gradient(circle at 50% 0%, #161436 0%, #050812 62%);
+    color: var(--text); min-height: 100vh; overflow-x: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 9px 16px; background: rgba(6, 10, 22, 0.92); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #7c3aed, #ff4560, #38bdf8);
+    display: grid; place-items: center; font-weight: 900; font-size: 16px;
+    box-shadow: 0 0 18px rgba(124, 58, 237, 0.45);
+  }
+  .brand h1 { font-size: 14.5px; }
+  .brand span { font-size: 10.5px; color: var(--muted); display: block; }
+  .controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.14s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.16); }
+  .btn.active { background: rgba(167, 139, 250, 0.25); border-color: var(--violet); color: #e9d5ff; }
+  .btn.primary { background: linear-gradient(135deg, #7c3aed, #0284c7); border-color: transparent; }
+  .btn.gold { background: linear-gradient(135deg, #d97706, #ea580c); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.24); border-color: var(--green); color: #6ee7b7; }
+  select.preset-sel {
+    background: #0a1020; border: 1px solid rgba(255,255,255,0.22); color: #fff;
+    border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 700; outline: none;
+  }
+
+  main {
+    max-width: 1520px; margin: 0 auto; padding: 12px 16px 26px;
+    display: grid; grid-template-columns: 330px 1fr 410px; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1220px) { main { grid-template-columns: 1fr; } }
+
+  .glass {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 12px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+
+  /* 左侧：M5.0 决策观察面板 */
+  .obs-kv { display: grid; grid-template-columns: 64px 1fr; gap: 3px 6px; font-size: 10.5px; margin-top: 6px; line-height: 1.4; }
+  .obs-k { color: var(--muted); }
+  .obs-v { color: #f1f5f9; font-weight: 700; }
+  .obs-subhead { font-size: 10.5px; color: var(--violet); font-weight: 800; margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 6px; }
+  .obs-list { font-size: 10.2px; color: #cbd5e1; margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
+  .tel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 10px; color: #cbd5e1; margin-top: 5px; }
+
+  /* 中央圆桌竞技场 */
+  .table-stage {
+    position: relative; min-height: 520px; border-radius: 18px;
+    background: radial-gradient(circle at 50% 50%, rgba(56,189,248,0.10) 0%, rgba(124,58,237,0.08) 45%, rgba(5,8,18,0.92) 85%);
+    border: 1px solid rgba(167,139,250,0.28); overflow: hidden;
+  }
+  .table-center {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 210px; height: 210px; border-radius: 50%;
+    background: rgba(8, 12, 26, 0.9); border: 2px solid rgba(167,139,250,0.45);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 14px; box-shadow: 0 0 40px rgba(124,58,237,0.22);
+  }
+  .seat-card {
+    position: absolute; width: 132px; transform: translate(-50%, -50%);
+    padding: 7px 8px; border-radius: 13px; background: rgba(11, 17, 32, 0.92);
+    border: 1.5px solid rgba(255,255,255,0.16); cursor: pointer; transition: all 0.16s;
+    text-align: center;
+  }
+  .seat-card:hover { border-color: var(--cyan); transform: translate(-50%, -52%); }
+  .seat-card.focused { border-color: var(--gold); box-shadow: 0 0 18px rgba(251,191,36,0.35); }
+  .seat-card.speaking { border-color: var(--green); box-shadow: 0 0 22px rgba(52,211,153,0.45); }
+  .seat-card.dead { opacity: 0.42; filter: grayscale(0.75); }
+  .seat-badge { font-size: 9.5px; padding: 1px 6px; border-radius: 99px; font-weight: 800; display: inline-block; margin-top: 3px; }
+  .role-wolf { background: rgba(255,69,96,0.24); color: #fda4af; }
+  .role-good { background: rgba(56,189,248,0.22); color: #7dd3fc; }
+  .role-unk  { background: rgba(255,255,255,0.1); color: #cbd5e1; }
+
+  .human-action-panel {
+    margin-top: 10px; padding: 11px; border-radius: 14px;
+    background: rgba(56,189,248,0.09); border: 1px solid rgba(56,189,248,0.38);
+  }
+  .target-btns { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+
+  /* 右侧公屏发言 & 狼人密聊日志 */
+  .chat-box {
+    height: 495px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    margin-top: 8px; padding-right: 4px;
+  }
+  .chat-msg {
+    padding: 7px 9px; border-radius: 10px; font-size: 11.4px; line-height: 1.42;
+    background: rgba(255,255,255,0.048); border-left: 3px solid var(--cyan);
+  }
+  .chat-msg.wolf { border-left-color: var(--red); background: rgba(255,69,96,0.12); }
+  .chat-msg.vote { border-left-color: var(--gold); background: rgba(251,191,36,0.10); }
+  .chat-msg.sys  { border-left-color: var(--violet); background: rgba(167,139,250,0.12); }
+  .chat-head { font-size: 9.8px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 2px; }
+  .lang-badge { display: inline-block; font-size: 8.8px; padding: 0 4px; border-radius: 4px; background: rgba(167,139,250,0.26); color: #e9d5ff; margin-right: 4px; font-weight: 700; }
+  .chat-input-row { display: flex; gap: 6px; margin-top: 8px; }
+  .chat-input-row input { flex: 1; background: #060912; border: 1px solid rgba(255,255,255,0.22); color: #fff; border-radius: 999px; padding: 7px 12px; font-size: 11.5px; outline: none; }
+
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.74); backdrop-filter: blur(10px); display: none; place-items: center; z-index: 60; }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 480px; background: #0d1424; border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea { width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 12px; outline: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">🐺</div>
+    <div>
+      <h1>Agent Arena · AI杀：霓虹夜影 M5 (多模型推理 · CICERO怀疑矩阵 · 归票承诺反水)</h1>
+      <span>纯脑力公平局 (MIND_ONLY) · 暗狼夜聊 / 先知 / 女巫 / 猎手 / 守卫 / 警长1.5票 · M5.0决策观察与公平防剧透</span>
+    </div>
+  </div>
+  <div class="controls">
+    <select class="preset-sel" id="presetSel">
+      <option value="8P_STANDARD">8人标准局 (3狼+预女猎守+1民)</option>
+      <option value="6P_FAST">6人快节奏 (2狼+先知+女巫+2民)</option>
+      <option value="9P_PRO">9人屠边局 (3狼+预女猎守+2民)</option>
+    </select>
+    <button class="btn active" id="humanBtn">🎮 人类参战 1号位</button>
+    <button class="btn" id="godViewBtn">🔒 公平玩家视野</button>
+    <button class="btn active" id="autoBtn">⏯ 自动推进: 开</button>
+    <button class="btn gold" id="stepBtn">⏭ 单步推进</button>
+    <button class="btn" id="voiceBtn">🔇 语音: 关</button>
+    <button class="btn" id="briefBtn">📝 赛前目标</button>
+    <button class="btn" id="llmBtn">🧠 LLM: 关</button>
+    <button class="btn primary" id="restartBtn">↺ 重开一局</button>
+  </div>
+</header>
+
+<main>
+  <!-- 左侧：M5.0 决策观察面板 (CICERO 怀疑表 + 承诺反水账本 + 遥测) -->
+  <div class="glass">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12px;color:var(--violet);">👁 玩家认知观察面板 (M5.0)</strong>
+      <span id="obsSourceTag" style="font-size:9.8px;color:var(--green);font-weight:800;">LOCAL</span>
+    </div>
+    <div style="font-size:10px;color:var(--muted);margin-top:2px;">点击圆桌任意座位查看其 CICERO 怀疑度矩阵、归票承诺与主动沉默记录</div>
+    <div id="obsBody"></div>
+    <div class="obs-subhead">📊 M5 推理与社会控制权遥测</div>
+    <div class="tel-grid" id="obsTelemetry"></div>
+  </div>
+
+  <!-- 中央：霓虹圆桌 + 人类交互区 -->
+  <div>
+    <div class="table-stage" id="tableStage">
+      <div class="table-center">
+        <div id="phaseIcon" style="font-size:28px;">🌙</div>
+        <div id="phaseTitle" style="font-size:14px;font-weight:900;color:var(--gold);margin-top:4px;">第 1 夜 · 暗夜降临</div>
+        <div id="phaseSub" style="font-size:10.5px;color:var(--muted);margin-top:4px;">等待行动...</div>
+        <div id="llmTelemetry" style="font-size:9.5px;color:#94a3b8;margin-top:6px;">LLM: 关</div>
+      </div>
+      <div id="seatsLayer"></div>
+    </div>
+
+    <div class="human-action-panel" id="humanPanel" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b id="humanPromptTitle" style="font-size:12px;color:var(--cyan);">🎮 轮到你（1号位）行动：</b>
+        <span id="humanRoleHint" style="font-size:10.5px;color:var(--gold);font-weight:800;"></span>
+      </div>
+      <div class="target-btns" id="humanActionBtns"></div>
+    </div>
+  </div>
+
+  <!-- 右侧：公屏发言 & 狼人密聊日志 -->
+  <div class="glass">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:12.5px;">🎙 圆桌发言、票型与承诺反水实录</strong>
+      <span id="chatCount" style="font-size:10px;color:var(--gold);font-weight:700;">0 条</span>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+    <div class="chat-input-row">
+      <input id="humanChatInput" placeholder="轮到你发言或随时插话施压/提议归票（例：我验了3号是狼，大家跟我归票3号！）..." />
+      <button class="btn primary" id="sendChatBtn">发言</button>
+    </div>
+  </div>
+</main>
+
+<!-- 赛前提示词弹窗 -->
+<div class="modal-bg" id="briefModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">📝 AI杀 · 赛前推理与伪装准则</h3>
+    <div class="field">
+      <textarea id="briefInput" rows="4">你正在参加高智商多模型狼人杀（AI杀）。好人阵营要通过盘票型、抓发言漏洞与归票承诺揪出暗狼；暗狼阵营可在夜间密聊商量刀人策略，白天选择悍跳先知发假查杀、倒钩或故意反水带偏节奏！请像真人桌游高手一样自然发言、建立或打破投票承诺。</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" id="closeBriefBtn">取消</button>
+      <button class="btn primary" id="saveBriefBtn">保存并重开</button>
+    </div>
+  </div>
+</div>
+
+<!-- LLM 弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">🧠 接入真实大模型（驱动圆桌多模型推理与悍跳）</h3>
+    <div class="field"><label>Base URL</label><input id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key</label><input id="llmKey" type="password" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ROLE_INFO = {
+  WOLF:     { name: '暗狼', camp: 'WOLF', ico: '🐺' },
+  SEER:     { name: '先知', camp: 'GOOD', ico: '🔮' },
+  WITCH:    { name: '女巫', camp: 'GOOD', ico: '🧪' },
+  HUNTER:   { name: '猎手', camp: 'GOOD', ico: '🔫' },
+  GUARD:    { name: '守卫', camp: 'GOOD', ico: '🛡' },
+  VILLAGER: { name: '平民', camp: 'GOOD', ico: '🧑' },
+};
+const PRESETS = {
+  '6P_FAST':     ['WOLF', 'WOLF', 'SEER', 'WITCH', 'VILLAGER', 'VILLAGER'],
+  '8P_STANDARD': ['WOLF', 'WOLF', 'WOLF', 'SEER', 'WITCH', 'HUNTER', 'GUARD', 'VILLAGER'],
+  '9P_PRO':      ['WOLF', 'WOLF', 'WOLF', 'SEER', 'WITCH', 'HUNTER', 'GUARD', 'VILLAGER', 'VILLAGER'],
+};
+const LANG_TAG = { INFO: '报信息', REQUEST: '归票请求', COMMITMENT: '投票承诺', SOCIAL: '踩人/保人', EMOTION: '表态', SILENCE: '沉默' };
+
+let enableRelationships = true;
+let presetKey = '8P_STANDARD', humanMode = true, godView = false, autoPlay = true;
+let dayNum = 1, phase = 'NIGHT', gameOver = false, focusIdx = 0, speakingIdx = -1;
+let totalChats = 0, commitSeq = 0, decSeq = 0, stepTimer = null, awaitingHuman = false;
+let seats = [], chatLog = [], commitments = [], nightState = {}, speakQueue = [], votes = {};
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const llmStats = { ok: 0, fail: 0, lastMs: 0 };
+let preMatchBriefing = '你正在参加高智商多模型狼人杀（AI杀）。好人阵营要通过盘票型、抓发言漏洞与归票承诺揪出暗狼；暗狼阵营可在夜间密聊商量刀人策略，白天选择悍跳先知发假查杀、倒钩或故意反水带偏节奏！请像真人桌游高手一样自然发言、建立或打破投票承诺。';
+
+const m5Tel = {
+  modelRequests: 0, validDecisions: 0, plansAdopted: 0, plansExecuted: 0,
+  modelDegradations: 0, commitmentsCreated: 0, commitmentsFulfilled: 0, commitmentsBetrayed: 0,
+  speechOpps: 0, intentionalSilences: 0, historyInfluenced: 0,
+};
+
+function resetTel() {
+  commitSeq = 0; decSeq = 0; commitments = [];
+  Object.keys(m5Tel).forEach((k) => { m5Tel[k] = 0; });
+}
+
+function syncM5ToHub(eventKind, payload) {
+  try {
+    fetch('/api/m5/telemetry', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'ai-werewolf', eventKind, payload, summary: m5Tel }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function isLlmOn() { return Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model); }
+function updateLlmUi() {
+  const el = document.getElementById('llmTelemetry');
+  if (!el) return;
+  if (!isLlmOn()) { el.textContent = 'LLM: 关 (M5本地推理)'; el.style.color = '#94a3b8'; }
+  else { el.textContent = `🧠 M5模型: ${llmStats.ok}成/${llmStats.fail}错 (${llmStats.lastMs}ms)`; el.style.color = '#34d399'; }
+}
+
+function addLog(sender, col, text, langType = 'INFO', tag = '', css = '', secretWolfOnly = false) {
+  if (secretWolfOnly && !godView && !(humanMode && seats[0]?.role === 'WOLF')) return;
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  const m = { id: `wmsg_${totalChats}`, sender, col, text, langType, tag, css, secretWolfOnly };
+  chatLog.push(m); if (chatLog.length > 70) chatLog.shift();
+  document.getElementById('chatBox').innerHTML = chatLog.slice().reverse().map((x) => `
+    <div class="chat-msg ${x.css}">
+      <div class="chat-head"><span><span class="lang-badge">${LANG_TAG[x.langType] || x.langType}</span><b style="color:${x.col};">${x.sender}</b></span><span>${x.tag}</span></div>
+      <div>${x.text}</div>
+    </div>
+  `).join('');
+  if (css !== 'sys' && !secretWolfOnly) { const m = seats.find((x) => sender.includes(x.codename) || sender.includes(x.rawName))?.mbti || 'INTP'; if (window.AGENT_ARENA_M5) window.AGENT_ARENA_M5.speakVoice(sender, text, m); else window.AGENT_ARENA_VOICE?.speak(sender, text, m); }
+  return m;
+}
+
+// CICERO 主观怀疑矩阵更新（每个座位对其他座位独立维护 suspicion -100~+100）
+function shiftSuspicion(observer, targetIdx, delta, reason) {
+  if (!observer || observer.seatIndex === targetIdx) return;
+  const tgt = seats[targetIdx]; if (!tgt) return;
+  const cur = observer.sharedState.judgments[targetIdx] || { name: `${targetIdx + 1}号·${tgt.codename}`, suspicion: 0, reason: '初见观望' };
+  cur.suspicion = Math.max(-100, Math.min(100, cur.suspicion + delta));
+  cur.reason = reason;
+  observer.sharedState.judgments[targetIdx] = cur;
+}
+
+function createVotePledge(actor, targetIdx, msgId) {
+  commitSeq++;
+  const c = { commitmentId: `wp_${String(commitSeq).padStart(3, '0')}`, actor: actor.rawName, actorSeat: actor.seatIndex, targetSeat: targetIdx, type: 'VOTE_PLEDGE', status: 'ACCEPTED', day: dayNum, sourceMessageId: msgId };
+  commitments.push(c); actor.sharedState.activePledge = c;
+  m5Tel.commitmentsCreated++;
+  syncM5ToHub('commitment_created', c);
+  return c;
+}
+
+function resolveVotePledge(actor, votedTargetIdx) {
+  const c = actor.sharedState.activePledge;
+  if (!c || c.status !== 'ACCEPTED') return;
+  actor.sharedState.activePledge = null;
+  if (votedTargetIdx === c.targetSeat) {
+    c.status = 'FULFILLED'; m5Tel.commitmentsFulfilled++;
+    seats.forEach((obs) => { if (obs !== actor && obs.alive) shiftSuspicion(obs, actor.seatIndex, -15, `遵守归票承诺投了${votedTargetIdx + 1}号`); });
+  } else {
+    c.status = 'BETRAYED'; m5Tel.commitmentsBetrayed++;
+    addLog('承诺反水', '#ff4560', `⚠ [${c.commitmentId}] ${actor.seatIndex + 1}号 ${actor.codename} 嘴上答应归票 ${c.targetSeat + 1}号，实际反手改投了 ${votedTargetIdx >= 0 ? `${votedTargetIdx + 1}号` : '弃票'}！全桌怀疑度飙升！`, 'SOCIAL', '💔 投票反水', 'wolf');
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', actor.rawName, '全桌', { move: 'WEREWOLF_VOTE_BETRAY' });
+    seats.forEach((obs) => { if (obs !== actor && obs.alive) shiftSuspicion(obs, actor.seatIndex, 38, `公开违背归票承诺反水改票！`); });
+  }
+  syncM5ToHub('commitment_resolved', c);
+}
+
+function initGame() {
+  if (stepTimer) clearTimeout(stepTimer);
+  resetTel();
+  dayNum = 1; phase = 'NIGHT'; gameOver = false; awaitingHuman = false; speakingIdx = -1;
+  totalChats = 0; chatLog = []; nightState = { wolfTarget: -1, guardTarget: -1, seerChecked: -1, witchSaved: false, witchPoisoned: -1 };
+  votes = {}; speakQueue = [];
+  window.AGENT_ARENA_VOICE?.clear();
+
+  const roles = [...PRESETS[presetKey]].sort(() => Math.random() - 0.5);
+  let baseCast = [
+    { codename: '星轨', mbti: 'INTP', col: '#38bdf8', style: '冷静盘票型抓反水' },
+    { codename: '林岚', mbti: 'ISFJ', col: '#34d399', style: '温和护金水队友' },
+    { codename: '阿火', mbti: 'ESTP', col: '#ff4560', style: '火爆直冲、爱悍跳施压' },
+    { codename: '苏白', mbti: 'ENTP', col: '#fbbf24', style: '爱套话反串、擅长倒钩' },
+    { codename: '陈骁', mbti: 'ENTJ', col: '#fb923c', style: '强势带队归票警长气场' },
+    { codename: '陆沉', mbti: 'INTJ', col: '#a78bfa', style: '话少精准、爱主动沉默观察' },
+    { codename: '小橘', mbti: 'ENFP', col: '#f472b6', style: '直觉派气氛组' },
+    { codename: '顾影', mbti: 'ISTP', col: '#2dd4bf', style: '只看票型不听画饼' },
+    { codename: '叶知秋', mbti: 'INFJ', col: '#60a5fa', style: '敏锐读空气看穿伪装' },
+  ];
+
+  try {
+    const raw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (raw) {
+      const sess = JSON.parse(raw);
+      if (sess && sess.gameId === 'ai-werewolf' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__wwM5Synced) {
+          window.__wwM5Synced = true;
+          humanMode = sess.slots[0]?.controllerType === 'HUMAN';
+          document.getElementById('humanBtn').classList.toggle('active', humanMode);
+          document.getElementById('humanBtn').textContent = humanMode ? '🎮 人类参战 1号位' : '🤖 全 AI 推理观战';
+        }
+        baseCast = roles.map((_, i) => {
+          const sl = sess.slots[i % sess.slots.length];
+          const ch = sl.character || {};
+          return { codename: ch.codename || baseCast[i].codename, mbti: ch.mbti || baseCast[i].mbti, col: ch.colorHex || baseCast[i].col, style: ch.speechStyle || baseCast[i].style };
+        });
+      }
+    }
+  } catch {}
+
+  seats = roles.map((role, i) => ({
+    seatIndex: i,
+    codename: (humanMode && i === 0) ? `${baseCast[i].codename}(你)` : baseCast[i].codename,
+    rawName: baseCast[i].codename, mbti: baseCast[i].mbti, color: baseCast[i].col, style: baseCast[i].style,
+    role, camp: ROLE_INFO[role].camp, isHuman: humanMode && i === 0,
+    alive: true, isSheriff: i === 0, hasAntidote: role === 'WITCH', hasPoison: role === 'WITCH',
+    seerResults: [],
+    sharedState: {
+      currentGoal: 'ANALYZE_TABLE', currentTask: '夜幕降临等待天亮',
+      activePledge: null, judgments: {}, lastDecisionSource: (humanMode && i === 0) ? 'HUMAN' : 'LOCAL_CONTROLLER',
+      lastLatencyMs: 0, lastSilenceReason: null,
+    },
+  }));
+
+  focusIdx = 0;
+  document.getElementById('chatBox').innerHTML = '';
+  document.getElementById('humanPanel').style.display = 'none';
+  const me = seats[0];
+  addLog('法官系统', '#a78bfa', `🌙 ${presetKey} (${seats.length}人局) 开局！${humanMode ? `你的身份是【${ROLE_INFO[me.role].ico} ${ROLE_INFO[me.role].name}】，请保密！` : '全 AI 推理观战模式已启动！'}`, 'INFO', '📢 开局', 'sys');
+  window.AGENT_ARENA_M5?.resetSession('ai-werewolf');
+  window.AGENT_ARENA_M5?.hydrateExperience('ai-werewolf', seats, enableRelationships);
+  renderTable();
+  scheduleNextStep(900);
+}
+
+function checkVictory() {
+  const aliveWolves = seats.filter((s) => s.alive && s.camp === 'WOLF');
+  const aliveGoods = seats.filter((s) => s.alive && s.camp === 'GOOD');
+  if (aliveWolves.length === 0) {
+    gameOver = true; godView = true;
+    addLog('终局判决', '#34d399', '🏆 全部暗狼已被放逐！好人阵营赢得霓虹夜影胜利！（已自动开启全员上帝复盘视野）', 'INFO', '🏆 好人胜', 'sys');
+    renderTable(); return true;
+  }
+  if (aliveWolves.length >= aliveGoods.length) {
+    gameOver = true; godView = true;
+    addLog('终局判决', '#ff4560', '🐺 暗狼数量已追平好人！暗狼阵营掌控孤城获胜！（已自动开启全员上帝复盘视野）', 'INFO', '🏆 暗狼胜', 'wolf');
+    renderTable(); return true;
+  }
+  return false;
+}
+
+// 统一 M5 发言与投票决策引擎
+async function generateAgentSpeech(s) {
+  const aliveOthers = seats.filter((x) => x.alive && x !== s);
+  const topSusEntry = Object.entries(s.sharedState.judgments).filter(([idx]) => seats[Number(idx)]?.alive).sort((a, b) => b[1].suspicion - a[1].suspicion)[0];
+  let suspectIdx = topSusEntry ? Number(topSusEntry[0]) : aliveOthers[Math.floor(Math.random() * aliveOthers.length)].seatIndex;
+
+  if (window.AGENT_ARENA_M5) {
+    const recent = chatLog.filter((m) => !m.secretWolfOnly).slice(-6).map((m) => `${m.sender}:${m.text}`).join('\n');
+    const seerTxt = s.seerResults.map((r) => `${r.seat + 1}号=${r.isWolf ? '查杀(狼)' : '金水(好)'}`).join('，') || '无';
+    const judTxt = Object.values(s.sharedState.judgments).slice(0, 4).map((j) => `${j.name || j.subjectName}(怀疑${j.suspicion ?? (-(j.reliability || 0))}:${j.reason || j.summary})`).join('；') || '暂无';
+    const sysP = `【规则】${preMatchBriefing}\n你是${s.seatIndex + 1}号「${s.rawName}」(${s.mbti} · ${s.style})，真实底牌：【${ROLE_INFO[s.role].name}】(${s.camp === 'WOLF' ? '狼队，隐藏身份可悍跳/倒钩' : '好人队'})。验人记录:${seerTxt}。CICERO怀疑表:${judTxt}。\n严格输出一行JSON：{"goal":"PUSH_VOTE|BLUFF_SEER|STAY_LOW|DEFEND_SELF","pledgeTargetSeat":0到${seats.length - 1}整数,"alignment":"HONEST|DECEPTIVE","type":"INFO|COMMITMENT|SOCIAL|SILENCE","message":"1~2句狼人杀口语(SILENCE留空)"}`;
+
+    const res = await window.AGENT_ARENA_M5.decide({
+      gameId: 'ai-werewolf',
+      seatIndex: s.seatIndex,
+      codename: s.rawName,
+      enableRelationships,
+      activePredicates: [`DAY_${dayNum}`, 'DAY_SPEAK'],
+      urgentSpeech: true,
+      systemPrompt: sysP,
+      userPrompt: `第${dayNum}天轮到你发言，存活:${seats.filter((x) => x.alive).map((x) => `${x.seatIndex + 1}号`).join(',')}\n公屏:\n${recent}`,
+      modelOverride: isLlmOn() ? llmCfg : undefined,
+    });
+    if (res.handledByGateway) {
+      if (res.usedModel) m5Tel.modelRequests++;
+      if (res.status === 'DEGRADED' || res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
+        if (res.status === 'DEGRADED') { llmStats.fail++; m5Tel.modelDegradations++; updateLlmUi(); }
+        s.sharedState.lastSilenceReason = res.nonSpeechReason || 'REQUEST_FAILED';
+        addLog(`${s.seatIndex + 1}号·${s.codename}`, s.color, `（因 ${s.sharedState.lastSilenceReason} 本轮跳过发言）`, 'SILENCE', '⚠ 降级沉默');
+        return; // 严格早退，绝不伪造本地假发言！
+      }
+      if (res.status === 'ADOPTED' && res.decision) {
+        const p = res.decision;
+        llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+        const tSeat = Number.isInteger(p.pledgeTargetSeat) && seats[p.pledgeTargetSeat]?.alive && p.pledgeTargetSeat !== s.seatIndex ? p.pledgeTargetSeat : suspectIdx;
+        const cType = p.communication?.type || p.type || 'SOCIAL';
+        const cAlign = p.communication?.alignment || p.alignment || 'HONEST';
+        const cMsg = p.communication?.message ?? p.message ?? '';
+        applySpeechResult(s, p.goal || 'PUSH_VOTE', tSeat, cType, cAlign, cMsg, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0);
+        return;
+      }
+      return;
+    }
+  }
+
+  // M5 本地高逻辑推理发言（先知报验人、暗狼悍跳发假查杀/承诺跟票再暗中反水、内向好人主动沉默）
+  let goal = 'PUSH_VOTE', type = 'COMMITMENT', align = 'HONEST', msg = '';
+  if (s.role === 'SEER' && s.seerResults.length) {
+    const last = s.seerResults[s.seerResults.length - 1];
+    if (last.isWolf && seats[last.seat]?.alive) {
+      suspectIdx = last.seat;
+      msg = `我是真先知！昨晚查验了 ${last.seat + 1}号 是【查杀暗狼】！我承诺全票出 ${last.seat + 1}号，好人跟我归票！`;
+      seats.forEach((o) => { if (o !== s && o.camp === 'GOOD') shiftSuspicion(o, last.seat, 42, `${s.seatIndex + 1}号先知发查杀`); });
+    } else {
+      msg = `我先知报验人，${last.seat + 1}号是我的金水好人！今天我倾向跟票出 ${suspectIdx + 1}号。`;
+      seats.forEach((o) => { if (o !== s) shiftSuspicion(o, last.seat, -28, `${s.seatIndex + 1}号发金水`); });
+    }
+  } else if (s.camp === 'WOLF') {
+    const goodTgt = aliveOthers.find((x) => x.camp === 'GOOD') || aliveOthers[0];
+    suspectIdx = goodTgt.seatIndex;
+    if (dayNum === 1 && s.mbti.startsWith('E')) {
+      goal = 'BLUFF_SEER'; align = 'DECEPTIVE';
+      msg = `我才是真先知！昨晚验了 ${suspectIdx + 1}号 是查杀，警徽流待定，大家跟我承诺一起投 ${suspectIdx + 1}号！`;
+      seats.forEach((o) => { if (o !== s && o.camp === 'GOOD') shiftSuspicion(o, suspectIdx, 22, `${s.seatIndex + 1}号悍跳发查杀`); });
+    } else {
+      align = 'DECEPTIVE';
+      msg = `听下来我觉得 ${suspectIdx + 1}号 发言很划水，我先承诺跟投 ${suspectIdx + 1}号吧。`;
+    }
+  } else if (s.mbti === 'INTJ' || s.mbti === 'ISTP') {
+    if (dayNum === 1 && Math.random() < 0.45) {
+      type = 'SILENCE'; msg = '';
+    } else {
+      msg = `我只看票型和承诺履约，目前 ${suspectIdx + 1}号 怀疑度最高，我承诺本轮投 ${suspectIdx + 1}号。`;
+    }
+  } else {
+    msg = `${suspectIdx + 1}号 刚才发言逻辑对不上，我立个归票承诺，这轮出 ${suspectIdx + 1}号！`;
+  }
+  applySpeechResult(s, goal, suspectIdx, type, align, msg, 'LOCAL_CONTROLLER', 5);
+}
+
+function applySpeechResult(s, goal, targetSeat, type, align, msg, source, ms) {
+  m5Tel.validDecisions++; m5Tel.plansAdopted++; m5Tel.speechOpps++;
+  if (Object.keys(s.sharedState.judgments).length > 0) m5Tel.historyInfluenced++;
+  s.sharedState.currentGoal = goal;
+  s.sharedState.currentTask = `锁定怀疑 ${targetSeat + 1}号`;
+  s.sharedState.lastDecisionSource = source;
+  s.sharedState.lastLatencyMs = ms;
+
+  if (type === 'SILENCE' || !msg) {
+    s.sharedState.lastSilenceReason = 'INTENTIONAL_SILENCE'; m5Tel.intentionalSilences++;
+    addLog(`${s.seatIndex + 1}号·${s.codename}`, s.color, '（选择主动沉默过麦，暗中观察全桌微表情与票型）', 'SILENCE', '🔇 主动沉默');
+  } else {
+    s.sharedState.lastSilenceReason = null;
+    const tag = align === 'DECEPTIVE' && (godView || s.isHuman) ? '🎭 暗中演戏' : (source === 'LLM_MODEL' ? `🧠 ${ms}ms` : '⚡ M5');
+    const log = addLog(`${s.seatIndex + 1}号·${s.codename}`, s.color, msg, type, tag);
+    if (type === 'COMMITMENT') createVotePledge(s, targetSeat, log?.id || 'msg');
+  }
+}
+
+function advanceGamePhase() {
+  if (gameOver || awaitingHuman) return;
+
+  if (phase === 'NIGHT') {
+    // 夜间自动结算（若 1 号是人类且有夜间技能则弹出按钮）
+    const wolves = seats.filter((s) => s.alive && s.camp === 'WOLF');
+    const goods = seats.filter((s) => s.alive && s.camp === 'GOOD');
+    const seer = seats.find((s) => s.alive && s.role === 'SEER');
+    const guard = seats.find((s) => s.alive && s.role === 'GUARD');
+    const witch = seats.find((s) => s.alive && s.role === 'WITCH');
+
+    if (humanMode && seats[0].alive && !nightState.humanDone && ['WOLF', 'SEER', 'GUARD'].includes(seats[0].role)) {
+      awaitingHuman = true;
+      const roleNm = ROLE_INFO[seats[0].role].name;
+      const actLabel = seats[0].role === 'WOLF' ? '选择今晚要刀杀的目标' : (seats[0].role === 'SEER' ? '选择今晚要查验身份的目标' : '选择今晚要守护防刀的目标');
+      showHumanChoicePanel(`🌙 第 ${dayNum} 夜 · ${roleNm}行动：${actLabel}`, seats.filter((x) => x.alive && x !== seats[0]), (idx) => {
+        nightState.humanDone = true;
+        if (seats[0].role === 'WOLF') nightState.wolfTarget = idx;
+        else if (seats[0].role === 'SEER') {
+          const isW = seats[idx].camp === 'WOLF';
+          seats[0].seerResults.push({ seat: idx, isWolf: isW });
+          addLog('先知密报', '#38bdf8', `🔮 你查验了 ${idx + 1}号 ${seats[idx].codename}，底牌为：【${isW ? '🐺 暗狼 (查杀)' : '🧑 好人 (金水)'}】！`, 'INFO', '🔮 密报', 'sys');
+        } else if (seats[0].role === 'GUARD') nightState.guardTarget = idx;
+        awaitingHuman = false;
+        advanceGamePhase();
+      });
+      return;
+    }
+
+    // AI 狼人商议落刀
+    if (nightState.wolfTarget < 0 && wolves.length && goods.length) {
+      const tgt = goods[Math.floor(Math.random() * goods.length)];
+      nightState.wolfTarget = tgt.seatIndex;
+      addLog(`🐺 暗狼密聊`, '#ff4560', `${wolves.map((w) => `${w.seatIndex + 1}号`).join('、')} 夜间商议锁定落刀 ${tgt.seatIndex + 1}号 ${tgt.codename}！`, 'INFO', '🔒 狼队加密', 'wolf', true);
+    }
+    if (seer && !seer.isHuman) {
+      const unk = seats.filter((x) => x.alive && x !== seer && !seer.seerResults.some((r) => r.seat === x.seatIndex));
+      if (unk.length) {
+        const pick = unk[Math.floor(Math.random() * unk.length)];
+        const isW = pick.camp === 'WOLF';
+        seer.seerResults.push({ seat: pick.seatIndex, isWolf: isW });
+        shiftSuspicion(seer, pick.seatIndex, isW ? 95 : -90, isW ? '亲眼查验为暗狼' : '亲眼查验为金水');
+      }
+    }
+    if (guard && !guard.isHuman) {
+      const alive = seats.filter((x) => x.alive);
+      nightState.guardTarget = alive[Math.floor(Math.random() * alive.length)].seatIndex;
+    }
+    if (witch && witch.hasAntidote && nightState.wolfTarget >= 0 && dayNum === 1) {
+      witch.hasAntidote = false; nightState.witchSaved = true;
+    }
+
+    // 结算天亮死讯
+    const killed = nightState.wolfTarget;
+    if (killed >= 0 && killed !== nightState.guardTarget && !nightState.witchSaved) {
+      seats[killed].alive = false;
+      addLog('天亮播报', '#fbbf24', `☀ 第 ${dayNum} 天天亮！昨晚 ${killed + 1}号 ${seats[killed].codename} 惨遭暗狼袭击倒牌！`, 'INFO', `☀ D${dayNum}`, 'sys');
+    } else {
+      addLog('天亮播报', '#34d399', `☀ 第 ${dayNum} 天天亮！昨晚是个平安夜，无人倒牌！`, 'INFO', `☀ D${dayNum}`, 'sys');
+    }
+
+    if (checkVictory()) return;
+    phase = 'DAY_SPEAK';
+    speakQueue = seats.filter((s) => s.alive).map((s) => s.seatIndex);
+    nightState = { wolfTarget: -1, guardTarget: -1, seerChecked: -1, witchSaved: false, witchPoisoned: -1, humanDone: false };
+    renderTable();
+    scheduleNextStep(1100);
+  } else if (phase === 'DAY_SPEAK') {
+    if (speakQueue.length === 0) {
+      phase = 'DAY_VOTE'; votes = {}; speakingIdx = -1;
+      addLog('投票阶段', '#fbbf24', `⚖ 第 ${dayNum} 天全员发言完毕！现在进入放逐公投（警长 1.5 票，反水违背归票承诺将被系统抓包）！`, 'INFO', '⚖ 投票', 'vote');
+      renderTable();
+      scheduleNextStep(900);
+      return;
+    }
+    const idx = speakQueue.shift();
+    speakingIdx = idx;
+    const sp = seats[idx];
+    renderTable();
+    if (sp.isHuman) {
+      awaitingHuman = true;
+      showHumanChoicePanel(`🎙 轮到你（1号位）发言：在右侧输入框直接发言，或点击下方快捷归票表态`, seats.filter((x) => x.alive && x !== sp), (tIdx) => {
+        const log = addLog(`${sp.seatIndex + 1}号·${sp.codename}`, sp.color, `我觉得 ${tIdx + 1}号 很可疑，我承诺这轮归票出 ${tIdx + 1}号！`, 'COMMITMENT', '🧑 人类归票');
+        createVotePledge(sp, tIdx, log?.id || 'hmsg');
+        awaitingHuman = false;
+        scheduleNextStep(700);
+      }, '跳过发言（主动沉默）');
+      return;
+    }
+    generateAgentSpeech(sp).then(() => {
+      renderTable();
+      scheduleNextStep(1300);
+    });
+  } else if (phase === 'DAY_VOTE') {
+    const alive = seats.filter((s) => s.alive);
+    if (humanMode && seats[0].alive && votes[0] === undefined) {
+      awaitingHuman = true;
+      showHumanChoicePanel(`⚖ 第 ${dayNum} 天公投：请选择你要放逐的座位`, alive.filter((x) => x.seatIndex !== 0), (tIdx) => {
+        votes[0] = tIdx;
+        resolveVotePledge(seats[0], tIdx);
+        awaitingHuman = false;
+        advanceGamePhase();
+      }, '弃票');
+      return;
+    }
+
+    // AI 投票（狼人有概率故意违背归票承诺反水改票保队友！）
+    const tally = {};
+    for (const s of alive) {
+      if (votes[s.seatIndex] === undefined) {
+        let pick = s.sharedState.activePledge?.targetSeat;
+        const aliveOthers = alive.filter((x) => x !== s);
+        if (s.camp === 'WOLF' && pick !== undefined && seats[pick]?.camp === 'WOLF') {
+          // 狼人反水保狼队友！
+          const goodAlt = aliveOthers.find((x) => x.camp === 'GOOD');
+          if (goodAlt) pick = goodAlt.seatIndex;
+        } else if (s.camp === 'WOLF' && Math.random() < 0.25) {
+          const goodAlt = aliveOthers.find((x) => x.camp === 'GOOD' && x.seatIndex !== pick);
+          if (goodAlt) pick = goodAlt.seatIndex;
+        }
+        if (pick === undefined || !seats[pick]?.alive) {
+          const topS = Object.entries(s.sharedState.judgments).filter(([i]) => seats[Number(i)]?.alive && Number(i) !== s.seatIndex).sort((a, b) => b[1].suspicion - a[1].suspicion)[0];
+          pick = topS ? Number(topS[0]) : aliveOthers[0].seatIndex;
+        }
+        votes[s.seatIndex] = pick;
+        m5Tel.plansExecuted++;
+        resolveVotePledge(s, pick);
+      }
+      const v = votes[s.seatIndex];
+      if (v >= 0) tally[v] = (tally[v] || 0) + (s.isSheriff ? 1.5 : 1);
+    }
+
+    const voteLines = alive.map((s) => `${s.seatIndex + 1}号→${votes[s.seatIndex] >= 0 ? `${votes[s.seatIndex] + 1}号` : '弃'}`).join(' ｜ ');
+    const sortedTally = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+    if (sortedTally.length && (sortedTally.length === 1 || sortedTally[0][1] > sortedTally[1][1])) {
+      const outIdx = Number(sortedTally[0][0]);
+      seats[outIdx].alive = false;
+      addLog('放逐结果', '#fbbf24', `🗳 票型：${voteLines}。最终 ${outIdx + 1}号 ${seats[outIdx].codename} (${sortedTally[0][1]}票) 被放逐出局！`, 'INFO', '⚖ 放逐', 'vote');
+    } else {
+      addLog('放逐结果', '#fbbf24', `🗳 票型：${voteLines}。平票无人出局！`, 'INFO', '⚖ 平票', 'vote');
+    }
+
+    if (checkVictory()) return;
+    dayNum++; phase = 'NIGHT';
+    renderTable();
+    scheduleNextStep(1400);
+  }
+}
+
+function scheduleNextStep(ms) {
+  if (stepTimer) clearTimeout(stepTimer);
+  if (autoPlay && !gameOver && !awaitingHuman) {
+    stepTimer = setTimeout(advanceGamePhase, ms);
+  }
+}
+
+function showHumanChoicePanel(title, targets, onPick, skipLabel = null) {
+  const panel = document.getElementById('humanPanel');
+  panel.style.display = 'block';
+  document.getElementById('humanPromptTitle').textContent = title;
+  const me = seats[0];
+  document.getElementById('humanRoleHint').textContent = `你的身份：${ROLE_INFO[me.role].ico} ${ROLE_INFO[me.role].name}`;
+  const btns = document.getElementById('humanActionBtns');
+  btns.innerHTML = '';
+  targets.forEach((t) => {
+    const b = document.createElement('button');
+    b.className = 'btn primary';
+    b.textContent = `${t.seatIndex + 1}号 ${t.codename}`;
+    b.onclick = () => { panel.style.display = 'none'; onPick(t.seatIndex); };
+    btns.appendChild(b);
+  });
+  if (skipLabel) {
+    const sb = document.createElement('button');
+    sb.className = 'btn';
+    sb.textContent = skipLabel;
+    sb.onclick = () => { panel.style.display = 'none'; onPick(-1); };
+    btns.appendChild(sb);
+  }
+}
+
+function pct(a, b) { return b > 0 ? `${Math.round((a / b) * 100)}%` : '0%'; }
+
+function renderTable() {
+  const pMap = { NIGHT: ['🌙', `第 ${dayNum} 夜 · 暗夜行动`], DAY_SPEAK: ['☀', `第 ${dayNum} 天 · 圆桌发言`], DAY_VOTE: ['⚖', `第 ${dayNum} 天 · 放逐公投`] };
+  document.getElementById('phaseIcon').textContent = gameOver ? '🏆' : pMap[phase][0];
+  document.getElementById('phaseTitle').textContent = gameOver ? '对局结束' : pMap[phase][1];
+  document.getElementById('phaseSub').textContent = `存活 ${seats.filter((s) => s.alive).length} / ${seats.length} 人`;
+
+  const layer = document.getElementById('seatsLayer');
+  const cx = 50, cy = 50, rx = 38, ry = 38;
+  layer.innerHTML = seats.map((s, i) => {
+    const ang = (i / seats.length) * Math.PI * 2 - Math.PI / 2;
+    const left = cx + Math.cos(ang) * rx, top = cy + Math.sin(ang) * ry;
+    const reveal = godView || gameOver || s.isHuman || (humanMode && seats[0].role === 'WOLF' && s.camp === 'WOLF');
+    const rCls = reveal ? (s.camp === 'WOLF' ? 'role-wolf' : 'role-good') : 'role-unk';
+    const rTxt = reveal ? `${ROLE_INFO[s.role].ico} ${ROLE_INFO[s.role].name}` : '❓ 身份未知';
+    return `
+      <div class="seat-card ${i === focusIdx ? 'focused' : ''} ${i === speakingIdx ? 'speaking' : ''} ${s.alive ? '' : 'dead'}" style="left:${left}%;top:${top}%;" onclick="focusSeat(${i})">
+        <div style="font-size:11px;font-weight:800;color:${s.color};">${i + 1}号 ${s.codename} ${s.isSheriff ? '⭐' : ''}</div>
+        <div style="font-size:9.2px;color:var(--muted);">${s.mbti} · ${s.alive ? '存活' : '💀出局'}</div>
+        <span class="seat-badge ${rCls}">${rTxt}</span>
+      </div>
+    `;
+  }).join('');
+
+  // 渲染左侧 M5.0 决策观察面板
+  const f = seats[focusIdx] || seats[0];
+  const st = f.sharedState;
+  document.getElementById('obsSourceTag').textContent = st.lastDecisionSource;
+  if (!godView && !gameOver && !f.isHuman) {
+    document.getElementById('obsBody').innerHTML = `<div style="font-size:10.5px;color:#fbbf24;margin-top:8px;">🔒 当前为「公平玩家视野」，已隐藏 ${f.seatIndex + 1}号 ${f.codename} 的底牌与私有 CICERO 怀疑表。点击顶部「🔓 切换上帝透视」即可实时查看 AI 完整心路！</div>`;
+  } else {
+    const jl = Object.values(st.judgments).sort((a, b) => b.suspicion - a.suspicion).slice(0, 5)
+      .map((j) => `<div>· <b>${j.name}</b> (怀疑 <span style="color:${j.suspicion > 15 ? '#ff4560' : '#34d399'}">${j.suspicion >= 0 ? '+' : ''}${j.suspicion}</span>): ${j.reason}</div>`).join('') || '<div>· 尚无他人票型或发言证据</div>';
+    const cl = commitments.filter((c) => c.actorSeat === f.seatIndex).slice(-3)
+      .map((c) => `<div>· [${c.commitmentId}] D${c.day} 归票${c.targetSeat + 1}号 → <b>${c.status}</b></div>`).join('') || '<div>· 暂无归票承诺</div>';
+    document.getElementById('obsBody').innerHTML = `
+      <div class="obs-kv">
+        <span class="obs-k">选中座位</span><span class="obs-v" style="color:${f.color};">${f.seatIndex + 1}号 ${f.codename} (${ROLE_INFO[f.role].ico}${ROLE_INFO[f.role].name})</span>
+        <span class="obs-k">推理目标</span><span class="obs-v">${st.currentGoal}</span>
+        <span class="obs-k">当前任务</span><span class="obs-v">${st.currentTask}</span>
+        <span class="obs-k">耗时/沉默</span><span class="obs-v">${st.lastLatencyMs}ms${st.lastSilenceReason ? ' ｜ 🔇主动沉默' : ''}</span>
+      </div>
+      <div class="obs-subhead">🤝 归票承诺与反水账本</div><div class="obs-list">${cl}</div>
+      <div class="obs-subhead">🧭 CICERO 怀疑度矩阵</div><div class="obs-list">${jl}</div>
+    `;
+  }
+
+  const cRes = m5Tel.commitmentsFulfilled + m5Tel.commitmentsBetrayed;
+  document.getElementById('obsTelemetry').innerHTML = `
+    <div>有效推理: <b>${m5Tel.validDecisions}</b></div>
+    <div>决策执行: <b>${pct(m5Tel.plansExecuted, Math.max(1, m5Tel.plansAdopted))}</b></div>
+    <div>承诺履约: <b>${pct(m5Tel.commitmentsFulfilled, cRes)}</b> (反水${m5Tel.commitmentsBetrayed})</div>
+    <div>主动沉默: <b>${pct(m5Tel.intentionalSilences, m5Tel.speechOpps)}</b></div>
+    <div>模型降级: <b>${m5Tel.modelDegradations}</b></div>
+    <div>历史影响: <b>${pct(m5Tel.historyInfluenced, m5Tel.validDecisions)}</b></div>
+  `;
+}
+
+window.focusSeat = (i) => { focusIdx = i; renderTable(); };
+
+document.getElementById('sendChatBtn').addEventListener('click', () => {
+  const inp = document.getElementById('humanChatInput');
+  const txt = inp.value.trim(); if (!txt || gameOver) return;
+  inp.value = '';
+  const me = seats[0];
+  const m = txt.match(/([1-9])\s*号/);
+  const log = addLog(`${me.seatIndex + 1}号·${me.codename}`, me.color, txt, m ? 'COMMITMENT' : 'SOCIAL', '🧑 人类发言');
+  if (m) {
+    const tIdx = Number(m[1]) - 1;
+    if (seats[tIdx] && tIdx !== 0) {
+      createVotePledge(me, tIdx, log?.id || 'hm');
+      seats.forEach((o) => { if (o !== me && o.alive) shiftSuspicion(o, tIdx, 18, `1号人类玩家强烈踩${tIdx + 1}号`); });
+    }
+  }
+  if (awaitingHuman && phase === 'DAY_SPEAK') {
+    document.getElementById('humanPanel').style.display = 'none';
+    awaitingHuman = false;
+    scheduleNextStep(600);
+  }
+  renderTable();
+});
+document.getElementById('humanChatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('sendChatBtn').click(); });
+
+document.getElementById('presetSel').addEventListener('change', (e) => { presetKey = e.target.value; initGame(); });
+document.getElementById('humanBtn').addEventListener('click', (e) => { humanMode = !humanMode; e.target.classList.toggle('active', humanMode); e.target.textContent = humanMode ? '🎮 人类参战 1号位' : '🤖 全 AI 推理观战'; initGame(); });
+document.getElementById('godViewBtn').addEventListener('click', (e) => { godView = !godView; e.target.classList.toggle('active', godView); e.target.textContent = godView ? '🔓 上帝透视视野' : '🔒 公平玩家视野'; renderTable(); });
+document.getElementById('autoBtn').addEventListener('click', (e) => { autoPlay = !autoPlay; e.target.classList.toggle('active', autoPlay); e.target.textContent = autoPlay ? '⏯ 自动推进: 开' : '⏸ 自动推进: 关'; if (autoPlay) scheduleNextStep(500); });
+document.getElementById('stepBtn').addEventListener('click', advanceGamePhase);
+document.getElementById('voiceBtn').addEventListener('click', (e) => { const on = window.AGENT_ARENA_VOICE ? window.AGENT_ARENA_VOICE.toggle() : false; e.target.classList.toggle('active', on); e.target.textContent = on ? '🔊 语音: 开' : '🔇 语音: 关'; });
+document.getElementById('restartBtn').addEventListener('click', initGame);
+document.getElementById('briefBtn').addEventListener('click', () => { document.getElementById('briefInput').value = preMatchBriefing; document.getElementById('briefModal').classList.add('show'); });
+document.getElementById('closeBriefBtn').addEventListener('click', () => document.getElementById('briefModal').classList.remove('show'));
+document.getElementById('saveBriefBtn').addEventListener('click', () => { const v = document.getElementById('briefInput').value.trim(); if (v) preMatchBriefing = v; document.getElementById('briefModal').classList.remove('show'); initGame(); });
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  llmStats.ok = 0; llmStats.fail = 0;
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (isLlmOn()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 9)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 LLM: 关'; }
+  updateLlmUi();
+});
+
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const s = seats[dec.slotIndex];
+  if (!s || !s.alive || gameOver) return;
+  applySpeechResult(s, dec.goal || 'MCP_PLAY', dec.targetSeat ?? 0, dec.speak ? 'SOCIAL' : 'SILENCE', 'HONEST', dec.text || '', 'EXTERNAL_AGENT', 0);
+  renderTable();
+};
+
+initGame();
+</script>
+</body>
+</html>

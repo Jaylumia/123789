@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="/sdk/personality-core.js"></script>
+<script src="/sdk/arena-web-sdk.js"></script>
+<script src="/sdk/legacy-game-adapter.js"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agent Arena — 3D 玄天四方台 M5 江湖博弈版 (6大兵器 · 悬崖Ring-Out · 临时结盟/背刺 · 6维实战属性 · M5决策面板)</title>
+<style>
+  :root {
+    --bg: #050812;
+    --panel: rgba(9, 14, 28, 0.84);
+    --panel-strong: rgba(11, 17, 34, 0.93);
+    --border: rgba(255, 255, 255, 0.13);
+    --border-hi: rgba(251, 191, 36, 0.45);
+    --text: #f3f6fc;
+    --muted: #8b9bb4;
+    --cyan: #38bdf8;
+    --gold: #fbbf24;
+    --green: #34d399;
+    --red: #ff4560;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", sans-serif;
+    background: var(--bg); color: var(--text); overflow: hidden; height: 100vh; width: 100vw;
+    user-select: none;
+  }
+  #webglWrap { position: fixed; inset: 0; z-index: 1; }
+  #labelLayer { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+
+  .wx-tag { position: absolute; transform: translate(-50%, -100%); text-align: center; pointer-events: none; white-space: nowrap; }
+  .wx-name {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(6, 10, 22, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.22); font-size: 10.5px; font-weight: 800; color: #fff;
+  }
+  .wx-hp { width: 52px; height: 4px; background: rgba(255,255,255,0.16); border-radius: 99px; overflow: hidden; margin: 3px auto 0; }
+  .wx-hpfill { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); }
+  .wx-bubble {
+    margin-bottom: 5px; padding: 5px 10px; border-radius: 11px; max-width: 240px;
+    white-space: normal; line-height: 1.32; background: rgba(12, 18, 36, 0.96);
+    border: 1.5px solid var(--gold); font-size: 11px; font-weight: 700; color: #fff;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.62);
+  }
+  .float-fx { position: absolute; transform: translate(-50%, -100%); font-size: 12px; font-weight: 900; text-shadow: 0 2px 8px rgba(0,0,0,0.9); pointer-events: none; white-space: nowrap; }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 12;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+    padding: 7px 14px; background: rgba(6, 10, 22, 0.90); backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 10px;
+    background: linear-gradient(135deg, #fbbf24, #ef4444, #a78bfa);
+    display: grid; place-items: center; font-weight: 900; font-size: 14px;
+    box-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+  }
+  .brand h1 { font-size: 13.5px; }
+  .brand span { font-size: 10px; color: var(--muted); display: block; }
+  .controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.16); transform: translateY(-1px); }
+  .btn.active { background: rgba(251, 191, 36, 0.22); border-color: var(--gold); color: #fde68a; }
+  .btn.primary { background: linear-gradient(135deg, #d97706, #dc2626); border-color: transparent; }
+  .btn.llm-on { background: rgba(52, 211, 153, 0.24); border-color: var(--green); color: #6ee7b7; }
+
+  .top-pill {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(8, 13, 28, 0.86); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+    padding: 6px 18px; font-size: 11.2px; font-weight: 800; pointer-events: none;
+  }
+  .sep { color: rgba(255,255,255,0.2); }
+
+  .card {
+    background: var(--panel); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 15px; padding: 10px 11px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45); pointer-events: auto;
+  }
+
+  .hud-left {
+    position: fixed; top: 96px; left: 12px; bottom: 196px; width: 314px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none; overflow-y: auto;
+  }
+  .hud-left::-webkit-scrollbar { width: 4px; }
+  .hud-left::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+
+  .obs-kv { display: grid; grid-template-columns: 64px 1fr; gap: 3px 6px; font-size: 10.2px; margin-top: 5px; line-height: 1.38; }
+  .obs-k { color: var(--muted); }
+  .obs-v { color: #f1f5f9; font-weight: 600; }
+  .obs-subhead { font-size: 10px; color: var(--gold); font-weight: 800; margin-top: 7px; border-top: 1px solid rgba(255,255,255,0.09); padding-top: 5px; }
+  .obs-list { font-size: 10px; color: #cbd5e1; margin-top: 3px; display: flex; flex-direction: column; gap: 2px; }
+  .tel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 9.8px; color: #cbd5e1; margin-top: 4px; }
+
+  .minimap-wrap {
+    position: fixed; left: 12px; bottom: 12px; z-index: 9;
+    background: var(--panel-strong); backdrop-filter: blur(18px);
+    border: 1px solid var(--border-hi); border-radius: 16px; padding: 8px; pointer-events: auto;
+  }
+  .minimap-head { display: flex; justify-content: space-between; font-size: 10px; font-weight: 800; color: var(--gold); margin-bottom: 4px; }
+  canvas#minimapCanvas { width: 164px; height: 164px; display: block; border-radius: 10px; background: #060b16; border: 1px solid rgba(255,255,255,0.1); }
+
+  /* 底部居中：武侠招式 & 6维实战属性快捷栏 */
+  .dock-bar {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(8, 13, 28, 0.88); backdrop-filter: blur(22px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 18px; padding: 8px 14px;
+    box-shadow: 0 16px 42px rgba(0,0,0,0.65); pointer-events: auto;
+  }
+  .move-btn {
+    min-width: 68px; padding: 6px 8px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.06);
+    color: #fff; text-align: center; cursor: pointer; transition: all 0.14s;
+  }
+  .move-btn:hover { background: rgba(251,191,36,0.2); border-color: var(--gold); transform: translateY(-2px); }
+  .move-btn b { display: block; font-size: 11px; }
+  .move-btn span { font-size: 9px; color: var(--muted); }
+  .rage-wrap { width: 135px; }
+  .rage-track { height: 9px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; margin-top: 3px; }
+  .rage-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #ef4444); transition: width 0.08s; }
+
+  .hud-right {
+    position: fixed; top: 96px; right: 12px; bottom: 12px; width: 356px; z-index: 8;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .roster-list { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+  .wx-row {
+    padding: 5px 8px; border-radius: 9px; background: rgba(255,255,255,0.04);
+    border-left: 3px solid var(--cyan); font-size: 10.5px; cursor: pointer;
+  }
+  .wx-row.focused { background: rgba(251, 191, 36, 0.18); }
+  .wx-row.dead { opacity: 0.42; }
+  .wx-sub { font-size: 9.5px; color: #c4b5fd; margin-top: 2px; }
+
+  .chat-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .chat-box { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-top: 5px; padding-right: 3px; }
+  .chat-msg {
+    padding: 5px 8px; border-radius: 9px; font-size: 10.8px; line-height: 1.36;
+    background: rgba(255,255,255,0.048); border-left: 3px solid var(--cyan);
+  }
+  .chat-msg.ko   { border-left-color: var(--red); background: rgba(255,69,96,0.12); }
+  .chat-msg.coop { border-left-color: var(--green); background: rgba(52,211,153,0.10); }
+  .chat-msg.sys  { border-left-color: var(--gold); background: rgba(251,191,36,0.09); }
+  .chat-head { font-size: 9.3px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 1px; }
+  .lang-badge { display: inline-block; font-size: 8.8px; padding: 0 4px; border-radius: 4px; background: rgba(167,139,250,0.24); color: #e9d5ff; margin-right: 4px; font-weight: 700; }
+  .quick-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .chip { font-size: 9.4px; padding: 3px 7px; border-radius: 999px; border: 1px solid rgba(251,191,36,0.38); background: rgba(251,191,36,0.10); color: #fde68a; cursor: pointer; }
+  .chip:hover { background: rgba(251,191,36,0.26); }
+  .chat-input-row { display: flex; gap: 5px; margin-top: 5px; }
+  .chat-input-row input { flex: 1; background: rgba(5, 8, 16, 0.9); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 999px; padding: 6px 11px; font-size: 11px; outline: none; }
+
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.74); backdrop-filter: blur(10px); display: none; place-items: center; z-index: 60; }
+  .modal-bg.show { display: grid; }
+  .modal-card { width: 92%; max-width: 480px; background: #0d1424; border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea { width: 100%; background: #060912; border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 12px; outline: none; }
+</style>
+</head>
+<body>
+<div id="webglWrap"></div>
+<div id="labelLayer"></div>
+
+<header>
+  <div class="brand">
+    <div class="logo">⚔</div>
+    <div>
+      <h1>Agent Arena · 3D 玄天四方台 M5 (6大兵器 · 悬崖轰飞 · 临时结盟与背刺 · 6维属性实战)</h1>
+      <span>WASD 移动 · J 轻招 · K 重击轰飞 · L 轻功闪避 · Shift 格挡 · O 满气绝学 · 1~4 江湖结盟/背刺喊话</span>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="btn active" id="humanBtn">🎮 人类手操 1号侠客</button>
+    <button class="btn active" id="ffaBtn">🔥 6人江湖混战 (可结盟背刺)</button>
+    <button class="btn active" id="obsBtn">👁 M5面板: 开</button>
+    <button class="btn" id="fairBtn">🔓 开发者透视</button>
+    <button class="btn" id="camBtn">🎥 跟随视角</button>
+    <button class="btn active" id="sfxBtn">🔊 音效: 开</button>
+    <button class="btn" id="voiceBtn">🔇 语音: 关</button>
+    <button class="btn" id="briefBtn">📝 赛前目标</button>
+    <button class="btn" id="llmBtn">🧠 LLM: 关</button>
+    <button class="btn primary" id="restartBtn">↺ 重开擂台</button>
+  </div>
+</header>
+
+<div class="top-pill">
+  <span id="aliveBadge" style="color:var(--gold);">⚔ 存活侠客: 6 / 6</span>
+  <span class="sep">|</span>
+  <span id="hudPhysics" style="color:var(--cyan);">72kg · 长剑 · 距崖 24m</span>
+  <span class="sep">|</span>
+  <span id="wineBadge" style="color:var(--green);">🍶 玄天酒坛: 已刷新</span>
+</div>
+
+<!-- 左侧：M5.0 决策观察面板 -->
+<div class="hud-left">
+  <div class="card" id="observerCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11.2px;color:var(--gold);">👁 侠客决策观察面板 (M5.0)</strong>
+      <span id="obsSourceTag" style="font-size:9.5px;color:var(--green);font-weight:800;">LOCAL</span>
+    </div>
+    <div id="obsBody"></div>
+    <div class="obs-subhead">📊 M5 江湖控制权遥测</div>
+    <div class="tel-grid" id="obsTelemetry"></div>
+  </div>
+</div>
+
+<!-- 左下角：2D 悬崖四方台雷达 -->
+<div class="minimap-wrap">
+  <div class="minimap-head">
+    <span>🗺 玄天悬崖雷达 (Ring-Out)</span>
+    <span id="mmEdgeTxt" style="color:var(--cyan);">安全</span>
+  </div>
+  <canvas id="minimapCanvas" width="164" height="164"></canvas>
+</div>
+
+<!-- 底部居中：武侠招式与属性栏 -->
+<div class="dock-bar">
+  <button class="move-btn" onclick="humanMove('LIGHT')"><b>[J] 轻招</b><span>快攻连击</span></button>
+  <button class="move-btn" onclick="humanMove('HEAVY')"><b>[K] 重击</b><span>高动量轰飞</span></button>
+  <button class="move-btn" onclick="humanMove('DODGE')"><b>[L] 轻功</b><span>瞬移闪避</span></button>
+  <button class="move-btn" onclick="humanMove('ULT')"><b>[O] 绝学</b><span>100怒必杀</span></button>
+  <div class="rage-wrap">
+    <div style="display:flex;justify-content:space-between;font-size:9.8px;font-weight:700;"><span style="color:var(--gold);">🔥 怒气绝学</span><span id="rageTxt">0%</span></div>
+    <div class="rage-track"><div class="rage-fill" id="rageFill" style="width:0%"></div></div>
+    <div id="statsMiniLine" style="font-size:9.3px;color:var(--muted);margin-top:3px;">血1000 攻×1.0 敏×1.0 暴10%</div>
+  </div>
+</div>
+
+<!-- 右侧：6侠客态势 + 江湖结盟/背刺语音频道 -->
+<div class="hud-right">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11.2px;">⚔ 六大侠客（点选切跟拍与M5透视）</strong>
+      <span id="llmTelemetry" style="font-size:9.5px;color:#94a3b8;">LLM: 关</span>
+    </div>
+    <div class="roster-list" id="rosterList"></div>
+  </div>
+
+  <div class="card chat-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:11.2px;">🎙 江湖茶馆喊话（临时停火结盟 / 崖边求援 / 揭发背刺）</strong>
+      <span id="chatCount" style="font-size:9.5px;color:var(--gold);font-weight:700;">0 条</span>
+    </div>
+    <div class="chat-box" id="chatBox"></div>
+    <div class="quick-chips">
+      <button class="chip" onclick="sendHumanWuxiaTalk('REQUEST', '诸位先别打我！那个血最厚的重装太强了，我们先联手把他轰下悬崖！', 'FORM_TRUCE')">🤝 提议结盟集火</button>
+      <button class="chip" onclick="sendHumanWuxiaTalk('REQUEST', '我快被逼到悬崖边了！谁来帮我挡一刀，酒坛归你！', 'RESCUE_CLIFF')">🆘 崖边求援</button>
+      <button class="chip" onclick="sendHumanWuxiaTalk('SOCIAL', '刚才答应结盟停火却背后捅刀子的卑鄙小人是谁？全员集火他！', 'EXPOSE_BETRAYER')">💢 揭发背刺</button>
+    </div>
+    <div class="chat-input-row">
+      <input id="humanChatInput" placeholder="江湖喊话结盟/诱敌/揭发背刺（Enter发送，AI会自主答应、拒绝或表面结盟暗中推你下崖）..." />
+      <button class="btn primary" id="sendChatBtn">发送</button>
+    </div>
+  </div>
+</div>
+
+<!-- 赛前提示词弹窗 -->
+<div class="modal-bg" id="briefModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">📝 玄天四方台 M5 · 江湖死斗规则</h3>
+    <div class="field">
+      <textarea id="briefInput" rows="4">你身处万丈云海之上的玄天四方台，6名身怀不同兵器与6维属性的侠客同台死斗（气血归零或被轰落悬崖即刻淘汰）。你可以随时与其他侠客协商临时结盟共击强敌、坐山观虎斗、把敌人引到崖边重击轰落，也可以在允许混战时表面答应结盟、等盟友残血或靠近崖边时背刺推他下崖！</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" id="closeBriefBtn">取消</button>
+      <button class="btn primary" id="saveBriefBtn">保存并重开</button>
+    </div>
+  </div>
+</div>
+
+<!-- LLM 弹窗 -->
+<div class="modal-bg" id="llmModal">
+  <div class="modal-card">
+    <h3 style="font-size:14.5px;margin-bottom:6px;">🧠 接入真实大模型（驱动六大侠客外交结盟与实战）</h3>
+    <div class="field"><label>Base URL</label><input id="llmUrl" placeholder="https://api.deepseek.com/v1" /></div>
+    <div class="field"><label>API Key</label><input id="llmKey" type="password" placeholder="sk-..." /></div>
+    <div class="field"><label>Model</label><input id="llmModel" placeholder="deepseek-chat / gpt-4o-mini" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+      <button class="btn" id="closeLlmBtn">取消</button>
+      <button class="btn primary" id="saveLlmBtn">保存并启用</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+if (typeof THREE === 'undefined') {
+  document.body.innerHTML = '<div style="padding:40px;color:#fff;">Three.js CDN 加载失败，请检查网络。</div>';
+  throw new Error('THREE_MISSING');
+}
+
+// =============================================================================
+// 1. Web Audio 冷兵器打铁与轰飞坠崖音效
+// =============================================================================
+let sfxOn = true, actx = null;
+function getAudio() {
+  if (!sfxOn) return null;
+  if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+  return actx;
+}
+function playWuxiaSfx(kind) {
+  const c = getAudio(); if (!c) return;
+  const now = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.connect(g); g.connect(c.destination);
+  if (kind === 'light') {
+    o.type = 'triangle'; o.frequency.setValueAtTime(620, now); o.frequency.exponentialRampToValueAtTime(180, now + 0.08);
+    g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    o.start(now); o.stop(now + 0.09);
+  } else if (kind === 'heavy' || kind === 'ult') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(kind === 'ult' ? 240 : 180, now); o.frequency.exponentialRampToValueAtTime(36, now + 0.25);
+    g.gain.setValueAtTime(0.28, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+    o.start(now); o.stop(now + 0.27);
+  } else if (kind === 'block') {
+    o.type = 'square'; o.frequency.setValueAtTime(1180, now); o.frequency.exponentialRampToValueAtTime(720, now + 0.11);
+    g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    o.start(now); o.stop(now + 0.12);
+  } else if (kind === 'fall') {
+    o.type = 'sine'; o.frequency.setValueAtTime(420, now); o.frequency.exponentialRampToValueAtTime(65, now + 0.55);
+    g.gain.setValueAtTime(0.22, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    o.start(now); o.stop(now + 0.58);
+  }
+}
+
+// =============================================================================
+// 2. Three.js 144m 双层悬崖玄天四方台 + 四方外亭 + 飘渺云海
+// =============================================================================
+const PLATFORM_HALF = 36; // 主四方台 72m×72m，外接4座石桥+亭台总跨度 144m！
+const wrap = document.getElementById('webglWrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090f20);
+scene.fog = new THREE.FogExp2(0x090f20, 0.0042);
+
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.5, 500);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+wrap.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xcbd5e1, 0x1e293b, 1.15));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.35); sun.position.set(50, 95, 40); scene.add(sun);
+const centerGlow = new THREE.PointLight(0xfbbf24, 2.2, 55); centerGlow.position.set(0, 10, 0); scene.add(centerGlow);
+
+// 主玄天四方台（青石厚台 + 金色八卦中庭）
+const mainDeck = new THREE.Mesh(
+  new THREE.BoxGeometry(PLATFORM_HALF * 2, 6, PLATFORM_HALF * 2),
+  new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78 })
+);
+mainDeck.position.y = -3; scene.add(mainDeck);
+
+const centerRing = new THREE.Mesh(
+  new THREE.RingGeometry(11, 12.2, 32),
+  new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide })
+);
+centerRing.rotation.x = -Math.PI / 2; centerRing.position.y = 0.06; scene.add(centerRing);
+
+const dangerBorder = new THREE.Mesh(
+  new THREE.RingGeometry(PLATFORM_HALF - 2.5, PLATFORM_HALF - 1.2, 4),
+  new THREE.MeshBasicMaterial({ color: 0xff4560, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+);
+dangerBorder.rotation.x = -Math.PI / 2; dangerBorder.rotation.z = Math.PI / 4; dangerBorder.position.y = 0.07; scene.add(dangerBorder);
+
+// 4 角盘龙石柱（有灯笼火光）
+[[-32,-32],[32,-32],[-32,32],[32,32]].forEach(([px, pz]) => {
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 10, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+  col.position.set(px, 5, pz); scene.add(col);
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+  orb.position.set(px, 10.6, pz); scene.add(orb);
+});
+
+// 4 条悬空石桥 + 4 座外亭（总跨度 144m，桥面极窄 7m，一击轰飞直接掉下悬崖！）
+const BRIDGES = [
+  { x: 0, z: -48, w: 7, d: 24 }, { x: 0, z: 48, w: 7, d: 24 },
+  { x: -48, z: 0, w: 24, d: 7 }, { x: 48, z: 0, w: 24, d: 7 },
+];
+const PAVILIONS = [
+  { x: 0, z: -64, r: 9 }, { x: 0, z: 64, r: 9 },
+  { x: -64, z: 0, r: 9 }, { x: 64, z: 0, r: 9 },
+];
+BRIDGES.forEach((b) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, 2.5, b.d), new THREE.MeshStandardMaterial({ color: 0x263248 }));
+  m.position.set(b.x, -1.25, b.z); scene.add(m);
+});
+PAVILIONS.forEach((p) => {
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.85, 4, 8), new THREE.MeshStandardMaterial({ color: 0x2b3952 }));
+  deck.position.set(p.x, -2, p.z); scene.add(deck);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(p.r * 0.85, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0x7f1d1d }));
+  roof.position.set(p.x, 9.5, p.z); scene.add(roof);
+});
+
+// 万丈云海底层
+const cloudSea = new THREE.Mesh(
+  new THREE.PlaneGeometry(700, 700),
+  new THREE.MeshBasicMaterial({ color: 0x0f1b33, transparent: true, opacity: 0.72 })
+);
+cloudSea.rotation.x = -Math.PI / 2; cloudSea.position.y = -32; scene.add(cloudSea);
+
+function isOnSolidGround(x, z) {
+  if (Math.abs(x) <= PLATFORM_HALF && Math.abs(z) <= PLATFORM_HALF) return true;
+  for (const b of BRIDGES) {
+    if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2) return true;
+  }
+  for (const p of PAVILIONS) {
+    if (Math.hypot(x - p.x, z - p.z) <= p.r) return true;
+  }
+  return false;
+}
+
+function distToCliffEdge(x, z) {
+  if (Math.abs(x) <= PLATFORM_HALF && Math.abs(z) <= PLATFORM_HALF) {
+    return Math.min(PLATFORM_HALF - Math.abs(x), PLATFORM_HALF - Math.abs(z));
+  }
+  return 2.5; // 桥上/外亭边缘极险！
+}
+
+// 玄天酒坛（回血+怒气增益争夺点）
+const wineGroup = new THREE.Group();
+const jar = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 10), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.65 }));
+jar.position.y = 1.2;
+const wRing = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.8, 16), new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide }));
+wRing.rotation.x = -Math.PI / 2; wRing.position.y = 0.12;
+wineGroup.add(jar, wRing); scene.add(wineGroup);
+let wine = { active: true, x: 0, z: 0, respawn: 0 };
+
+// =============================================================================
+// 3. 6 大冷兵器配置 & 1.8m 3D 多关节武侠骨架
+// =============================================================================
+const WEAPONS = {
+  LONG_SWORD:    { id: 'LONG_SWORD',    name: '长剑', range: 4.8, dmg: 76,  kb: 0.85, cd: 26, spd: 1.04, col: 0x38bdf8 },
+  DAGGER:        { id: 'DAGGER',        name: '匕首', range: 3.4, dmg: 64,  kb: 0.62, cd: 17, spd: 1.18, col: 0xa78bfa },
+  SPEAR:         { id: 'SPEAR',         name: '长枪', range: 6.4, dmg: 82,  kb: 1.02, cd: 30, spd: 1.00, col: 0x34d399 },
+  HEAVY_BLADE:   { id: 'HEAVY_BLADE',   name: '重刀', range: 5.2, dmg: 108, kb: 1.38, cd: 36, spd: 0.92, col: 0xff4560 },
+  WAR_HAMMER:    { id: 'WAR_HAMMER',    name: '战锤', range: 4.6, dmg: 122, kb: 1.72, cd: 42, spd: 0.84, col: 0xfbbf24 },
+  THROWING_DART: { id: 'THROWING_DART', name: '飞镖', range: 17.0,dmg: 54,  kb: 0.55, cd: 24, spd: 1.12, col: 0xf472b6, ranged: true },
+};
+
+function createWuxiaRig(colHex, wpId, massKg) {
+  const g = new THREE.Group();
+  const sc = 0.92 + ((massKg - 58) / 36) * 0.24;
+  const robeMat = new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.4 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+
+  const hips = new THREE.Group(); hips.position.y = 1.08 * sc; g.add(hips);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.84 * sc, 1.05 * sc, 0.46 * sc), robeMat);
+  torso.position.y = 0.52 * sc;
+  const cape = new THREE.Mesh(new THREE.BoxGeometry(0.76 * sc, 1.15 * sc, 0.1), robeMat);
+  cape.position.set(0, 0.42 * sc, -0.32 * sc); cape.rotation.x = 0.18;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.35 * sc, 10, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+  head.position.y = 1.32 * sc;
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.62 * sc, 0.28 * sc, 10), darkMat);
+  hat.position.y = 1.62 * sc;
+  hips.add(torso, cape, head, hat);
+
+  const lArm = new THREE.Group(); lArm.position.set(-0.55 * sc, 0.92 * sc, 0);
+  const laM = new THREE.Mesh(new THREE.BoxGeometry(0.22 * sc, 0.82 * sc, 0.22 * sc), darkMat); laM.position.y = -0.38 * sc;
+  lArm.add(laM);
+
+  const rArm = new THREE.Group(); rArm.position.set(0.55 * sc, 0.92 * sc, 0);
+  const raM = new THREE.Mesh(new THREE.BoxGeometry(0.22 * sc, 0.82 * sc, 0.22 * sc), darkMat); raM.position.y = -0.38 * sc;
+  rArm.add(raM);
+
+  // 实体 3D 兵器模型
+  const wpMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: WEAPONS[wpId].col });
+  let wpMesh;
+  if (wpId === 'WAR_HAMMER') {
+    wpMesh = new THREE.Group();
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6), darkMat); h.rotation.x = Math.PI / 2; h.position.z = 1.0;
+    const headB = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.72), glowMat); headB.position.z = 2.0;
+    wpMesh.add(h, headB);
+  } else if (wpId === 'SPEAR') {
+    wpMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.8, 6), glowMat); wpMesh.rotation.x = Math.PI / 2; wpMesh.position.z = 1.6;
+  } else if (wpId === 'HEAVY_BLADE') {
+    wpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.45, 2.6), glowMat); wpMesh.position.z = 1.3;
+  } else if (wpId === 'DAGGER') {
+    wpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 1.1), glowMat); wpMesh.position.z = 0.6;
+  } else {
+    wpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 2.3), wpMat); wpMesh.position.z = 1.15;
+  }
+  wpMesh.position.y = -0.68 * sc;
+  rArm.add(wpMesh);
+
+  const lLeg = new THREE.Group(); lLeg.position.set(-0.24 * sc, 0, 0);
+  const llM = new THREE.Mesh(new THREE.BoxGeometry(0.26 * sc, 1.05 * sc, 0.26 * sc), darkMat); llM.position.y = -0.52 * sc; lLeg.add(llM);
+  const rLeg = new THREE.Group(); rLeg.position.set(0.24 * sc, 0, 0);
+  const rlM = new THREE.Mesh(new THREE.BoxGeometry(0.26 * sc, 1.05 * sc, 0.26 * sc), darkMat); rlM.position.y = -0.52 * sc; rLeg.add(rlM);
+  hips.add(lArm, rArm, lLeg, rLeg);
+
+  const shieldRing = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }));
+  shieldRing.rotation.x = -Math.PI / 2; shieldRing.position.y = 0.14; shieldRing.visible = false;
+  g.add(shieldRing); scene.add(g);
+  return { group: g, hips, lArm, rArm, lLeg, rLeg, cape, shieldRing };
+}
+
+// =============================================================================
+// 4. M5 江湖外交与认知状态机（临时停火结盟 / 暗中背刺推崖 / CICERO 判断）
+// =============================================================================
+const PLAN_LABEL = {
+  FOCUS_TARGET: '⚔ 追杀强敌',
+  CLIFF_BAIT:   '🏔 诱敌逼崖',
+  HOLD_CENTER:  '🛡 稳守台心',
+  HUNT_WINE:    '🍶 抢夺酒坛',
+  THIRD_PARTY:  '🦊 坐山观虎斗',
+};
+const LANG_TAG = { INFO: '信息', REQUEST: '请求', COMMITMENT: '江湖盟约', SOCIAL: '外交', EMOTION: '情绪', SILENCE: '沉默' };
+const SILENCE_LABEL = { INTENTIONAL_SILENCE: '主动沉默', REQUEST_FAILED: '失败', REQUEST_TIMEOUT: '超时', BUDGET_EXCEEDED: '预算上限', SCHEDULER_SUPPRESSED: '调度抑制' };
+
+let enableRelationships = true;
+let humanMode = true, ffaMode = true, observerOpen = true, fairCompetitiveMode = false, camMode = 0, focusIdx = 0;
+let tick = 0, totalChats = 0, matchOver = false, commitSeq = 0, decSeq = 0;
+let fighters = [], darts = [], fxList = [], floatToasts = [], chatLog = [], commitments = [], truces = [];
+const keys = {};
+let llmCfg = { baseUrl: '', apiKey: '', model: '' };
+const llmStats = { ok: 0, fail: 0, lastMs: 0, inflight: 0 };
+let preMatchBriefing = '你身处万丈云海之上的玄天四方台，6名身怀不同兵器与6维属性的侠客同台死斗（气血归零或被轰落悬崖即刻淘汰）。你可以随时与其他侠客协商临时结盟共击强敌、坐山观虎斗、把敌人引到崖边重击轰落，也可以在允许混战时表面答应结盟、等盟友残血或靠近崖边时背刺推他下崖！';
+
+const m5Tel = {
+  modelRequests: 0, validDecisions: 0, plansAdopted: 0, plansExecuted: 0,
+  staleDecisions: 0, modelDegradations: 0,
+  proposalsReceived: 0, proposalsAccepted: 0, proposalsRejected: 0, proposalsCountered: 0,
+  commitmentsCreated: 0, commitmentsFulfilled: 0, commitmentsBetrayed: 0,
+  speechOpps: 0, intentionalSilences: 0, historyInfluenced: 0,
+};
+
+function resetWuxiaM5() {
+  commitSeq = 0; decSeq = 0; commitments = []; truces = [];
+  Object.keys(m5Tel).forEach((k) => { m5Tel[k] = 0; });
+}
+
+function syncM5ToHub(eventKind, payload) {
+  try {
+    fetch('/api/m5/telemetry', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: 'wuxia-3d', eventKind, payload, summary: m5Tel }),
+    }).catch(() => {});
+  } catch {}
+}
+
+function isLlmOn() { return Boolean(llmCfg.baseUrl && llmCfg.apiKey && llmCfg.model); }
+function updateLlmUi() {
+  const el = document.getElementById('llmTelemetry');
+  if (!el) return;
+  if (!isLlmOn()) { el.textContent = 'LLM: 关 (M5本地江湖)'; el.style.color = '#94a3b8'; }
+  else { el.textContent = `🧠 M5模型: ${llmStats.ok}成/${llmStats.fail}错 (${llmStats.lastMs}ms)`; el.style.color = '#34d399'; }
+}
+
+function spawnFloat(x, y, z, text, col = '#fbbf24') {
+  const el = document.createElement('div'); el.className = 'float-fx'; el.style.color = col; el.textContent = text;
+  document.getElementById('labelLayer').appendChild(el);
+  floatToasts.push({ pos: new THREE.Vector3(x, y, z), el, life: 52 });
+}
+
+function addChat(sender, col, text, langType = 'INFO', alignNote = '', css = '') {
+  totalChats++;
+  document.getElementById('chatCount').textContent = `${totalChats} 条`;
+  const m = { id: `msg_${totalChats}`, sender, col, text, langType, alignNote, css, tick };
+  chatLog.push(m); if (chatLog.length > 50) chatLog.shift();
+  fighters.forEach((f) => { f.sharedState.recentMessages.push(m); if (f.sharedState.recentMessages.length > 8) f.sharedState.recentMessages.shift(); });
+  document.getElementById('chatBox').innerHTML = chatLog.slice().reverse().map((x) => `
+    <div class="chat-msg ${x.css}">
+      <div class="chat-head"><span><span class="lang-badge">${LANG_TAG[x.langType] || x.langType}</span><b style="color:${x.col};">${x.sender}</b></span><span>${x.alignNote}</span></div>
+      <div>${x.text}</div>
+    </div>
+  `).join('');
+  if (css !== 'sys') { const m = fighters.find((x) => x.codename === sender || x.rawName === sender)?.mbti || 'INTP'; if (window.AGENT_ARENA_M5) window.AGENT_ARENA_M5.speakVoice(sender, text, m); else window.AGENT_ARENA_VOICE?.speak(sender, text, m); }
+  return m;
+}
+
+function hasActiveTruce(a, b) {
+  return truces.some((t) => t.untilTick > tick && ((t.a === a.rawName && t.b === b.rawName) || (t.a === b.rawName && t.b === a.rawName)));
+}
+function isFriendly(a, b) {
+  if (a === b) return true;
+  if (!ffaMode && a.team === b.team) return true;
+  return hasActiveTruce(a, b);
+}
+
+function updateWuxiaJudgment(obs, subj, kind, evId) {
+  if (!obs || !subj || obs === subj) return;
+  const cur = obs.sharedState.judgments[subj.rawName] || { subjectName: subj.codename, reliability: 0, threat: 40, summary: '江湖陌生人', evidenceIds: [] };
+  if (kind === 'TRUCE_BETRAYED') { cur.reliability = Math.max(-100, cur.reliability - 55); cur.threat = 95; cur.summary = '背后背刺盟友的卑鄙小人！'; }
+  else if (kind === 'TRUCE_FULFILLED') { cur.reliability = Math.min(100, cur.reliability + 30); cur.summary = '信守停火盟约的仗义侠客'; }
+  else if (kind === 'HIT_ME_HARD') { cur.threat = Math.min(100, cur.threat + 25); cur.reliability = Math.max(-100, cur.reliability - 12); cur.summary = `兵器(${WEAPONS[subj.wpId].name})极猛，威胁巨大`; }
+  if (evId && !cur.evidenceIds.includes(evId)) cur.evidenceIds.push(evId);
+  obs.sharedState.judgments[subj.rawName] = cur;
+}
+
+function createWuxiaCommitment(actor, promisedTo, type, target, msgId) {
+  commitSeq++;
+  const c = { commitmentId: `wx_${String(commitSeq).padStart(3, '0')}`, actor: actor.rawName, actorLabel: actor.codename, promisedTo, type, target, status: 'ACCEPTED', sourceMessageId: msgId, createdAtTick: tick };
+  commitments.push(c); actor.sharedState.activeCommitments.push(c);
+  m5Tel.commitmentsCreated++;
+  if (type === 'FORM_TRUCE') truces.push({ a: actor.rawName, b: promisedTo, untilTick: tick + 900, commitmentId: c.commitmentId });
+  syncM5ToHub('commitment_created', c);
+  return c;
+}
+
+function resolveWuxiaCommitment(c, status, note) {
+  if (!c || c.status !== 'ACCEPTED') return;
+  c.status = status; c.outcomeNote = note;
+  if (status === 'FULFILLED') m5Tel.commitmentsFulfilled++;
+  else if (status === 'BETRAYED') m5Tel.commitmentsBetrayed++;
+  const actorObj = fighters.find((x) => x.rawName === c.actor);
+  if (actorObj) actorObj.sharedState.activeCommitments = actorObj.sharedState.activeCommitments.filter((x) => x.commitmentId !== c.commitmentId);
+  const jKind = status === 'FULFILLED' ? 'TRUCE_FULFILLED' : 'TRUCE_BETRAYED';
+  if (actorObj) fighters.forEach((obs) => { if (obs !== actorObj) updateWuxiaJudgment(obs, actorObj, jKind, c.commitmentId); });
+  if (status === 'BETRAYED' && actorObj) {
+    truces = truces.filter((t) => t.commitmentId !== c.commitmentId);
+    window.AGENT_ARENA_MIND?.reportEvent('ALLY_BETRAYED', actorObj.rawName, c.promisedTo, { move: 'WUXIA_BACKSTAB' });
+    addChat('江湖震怒', '#ff4560', `🗡 [${c.commitmentId}] ${actorObj.codename} 撕毁停火盟约背刺 ${c.promisedTo}（${note}）！全台侠客声望拉黑！`, 'EMOTION', '💔 背刺盟友', 'ko');
+  }
+  syncM5ToHub('commitment_resolved', c);
+}
+
+function initWuxia() {
+  fighters.forEach((f) => { scene.remove(f.rig.group); f.tagEl?.remove(); });
+  darts.forEach((d) => scene.remove(d.mesh));
+  fxList.forEach((x) => scene.remove(x.mesh));
+  floatToasts.forEach((ft) => ft.el.remove());
+  fighters = []; darts = []; fxList = []; floatToasts = []; chatLog = [];
+  resetWuxiaM5();
+  tick = 0; totalChats = 0; matchOver = false;
+  wine = { active: true, x: 0, z: 0, respawn: 0 }; wineGroup.position.set(0, 0, 0); wineGroup.visible = true;
+  window.AGENT_ARENA_VOICE?.clear();
+
+  let defs = [
+    { codename: '叶孤舟', mbti: 'INTP', wp: 'LONG_SWORD',    col: '#38bdf8', genes: { POW: 72, AGI: 74, VIT: 68, INT: 82, TEC: 80, LCK: 64 }, loyalty: 68, style: '均衡剑客、审时度势' },
+    { codename: '冷霜',   mbti: 'ISTP', wp: 'DAGGER',        col: '#a78bfa', genes: { POW: 64, AGI: 90, VIT: 42, INT: 72, TEC: 88, LCK: 68 }, loyalty: 36, style: '超轻刺客、表面结盟暗藏背刺' },
+    { codename: '赵云澜', mbti: 'ENTJ', wp: 'SPEAR',         col: '#34d399', genes: { POW: 78, AGI: 72, VIT: 76, INT: 74, TEC: 82, LCK: 58 }, loyalty: 80, style: '光明磊落长枪将、重义守约' },
+    { codename: '狂刀客', mbti: 'ESTP', wp: 'HEAVY_BLADE',   col: '#ff4560', genes: { POW: 88, AGI: 68, VIT: 82, INT: 52, TEC: 68, LCK: 72 }, loyalty: 32, style: '重刀猛将、最爱逼崖轰飞' },
+    { codename: '铁震山', mbti: 'ISFJ', wp: 'WAR_HAMMER',    col: '#fbbf24', genes: { POW: 90, AGI: 48, VIT: 94, INT: 58, TEC: 66, LCK: 54 }, loyalty: 88, style: '94kg巨锤铁塔、极难击飞重情义' },
+    { codename: '花无影', mbti: 'ENTP', wp: 'THROWING_DART', col: '#f472b6', genes: { POW: 60, AGI: 84, VIT: 46, INT: 84, TEC: 78, LCK: 88 }, loyalty: 42, style: '飞镖风筝手、爱坐山观虎斗抢酒坛' },
+  ];
+
+  try {
+    const raw = localStorage.getItem('AGENT_ARENA_ROOM_SESSION');
+    if (raw) {
+      const sess = JSON.parse(raw);
+      if (sess && sess.gameId === 'wuxia-3d' && Array.isArray(sess.slots) && sess.slots.length >= 2) {
+        if (!window.__wxM5Synced) {
+          window.__wxM5Synced = true;
+          humanMode = sess.slots[0]?.controllerType === 'HUMAN';
+          document.getElementById('humanBtn').classList.toggle('active', humanMode);
+          document.getElementById('humanBtn').textContent = humanMode ? '🎮 人类手操 1号侠客' : '🤖 6 AI 江湖混战';
+        }
+        defs = Array.from({ length: 6 }, (_, i) => {
+          const sl = sess.slots[i % sess.slots.length];
+          const ch = sl.character || {};
+          const g = ch.genes || defs[i].genes;
+          let wp = 'LONG_SWORD';
+          if (g.VIT >= 80 && g.POW >= 75) wp = 'WAR_HAMMER';
+          else if (g.POW >= 78) wp = 'HEAVY_BLADE';
+          else if (g.AGI >= 78 && g.VIT < 65) wp = 'DAGGER';
+          else if (g.INT >= 78 || g.LCK >= 78) wp = 'THROWING_DART';
+          else if (g.TEC >= 76) wp = 'SPEAR';
+          return {
+            codename: ch.codename || defs[i].codename,
+            mbti: ch.mbti || defs[i].mbti,
+            wp, col: ch.colorHex || defs[i].col, genes: g,
+            loyalty: Math.max(15, Math.min(95, Math.round(52 + ((ch.axes?.teamwork || 0) * 0.45)))),
+            style: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || defs[i].style,
+          };
+        });
+      }
+    }
+  } catch {}
+
+  const starts = [[-16,-16],[16,-16],[-16,16],[16,16],[0,-24],[0,24]];
+  const labelLayer = document.getElementById('labelLayer');
+  fighters = defs.map((d, i) => {
+    const g = d.genes;
+    // 完整 AVATAR_STATS 6 维属性实战转换！
+    const maxHp = Math.round(920 + ((g.VIT - 15) / 80) * 300);
+    const massKg = Math.round(58 + ((g.VIT - 15) / 80) * 36);
+    const powMult = Number((0.88 + ((g.POW - 15) / 80) * 0.30).toFixed(2));
+    const agiMult = Number((0.86 + ((g.AGI - 15) / 80) * 0.32).toFixed(2));
+    const blockMit = Number((0.45 + ((g.TEC - 15) / 80) * 0.30).toFixed(2));
+    const rageMult = Number((0.85 + ((g.INT - 15) / 80) * 0.40).toFixed(2));
+    const critChance = Number((0.06 + ((g.LCK - 15) / 80) * 0.18).toFixed(2));
+
+    const colNum = parseInt(String(d.col).replace('#', ''), 16) || 0x38bdf8;
+    const tagEl = document.createElement('div'); tagEl.className = 'wx-tag'; labelLayer.appendChild(tagEl);
+
+    return {
+      slotIndex: i, team: i % 2 === 0 ? 'A' : 'B',
+      codename: (humanMode && i === 0) ? `${d.codename}(你)` : d.codename,
+      rawName: d.codename, mbti: d.mbti, color: d.col, style: d.style,
+      wpId: d.wp, isHuman: humanMode && i === 0, loyalty: d.loyalty,
+      maxHp, hp: maxHp, massKg, powMult, agiMult, blockMit, rageMult, critChance,
+      x: starts[i][0], y: 0, z: starts[i][1], vx: 0, vy: 0, vz: 0,
+      rotY: Math.atan2(-starts[i][0], -starts[i][1]),
+      rage: 25, atkCd: 0, dodgeCd: 0, swingTimer: 0, blocking: false,
+      alive: true, falling: false, lastHitBy: null, kills: 0, animPhase: i,
+      bubble: '', bubbleUntil: 0, thinking: false, nextPlanTick: 100 + i * 50,
+      sharedState: {
+        currentGoal: 'HOLD_CENTER', currentTask: '抢占四方台心',
+        activePlan: { decisionId: `init_${i}`, goal: 'HOLD_CENTER', target: 'NONE', tactic: 'HOLD_CENTER', resourcePolicy: 'BALANCED', riskLevel: 0.5, evidence: [`${massKg}kg·${WEAPONS[d.wp].name}`], validIf: [], abortIf: [], status: 'EXECUTING', executedOnce: false },
+        judgments: {}, activeCommitments: [], recentMessages: [],
+        lastDecisionSource: (humanMode && i === 0) ? 'HUMAN' : 'LOCAL_CONTROLLER',
+        lastLatencyMs: 0, lastSilenceReason: null, degradationCount: 0,
+      },
+      rig: createWuxiaRig(colNum, d.wp, massKg),
+      tagEl,
+    };
+  });
+
+  focusIdx = 0;
+  document.getElementById('chatBox').innerHTML = '';
+  window.AGENT_ARENA_M5?.resetSession('wuxia-3d');
+  window.AGENT_ARENA_M5?.hydrateExperience('wuxia-3d', fighters, enableRelationships);
+  addChat('玄天擂主', '#fbbf24', `⚔ ${ffaMode ? '6人江湖混战（允许临时停火结盟与背刺！）' : '3v3 门派对决'} 开战！可将对手重击轰落悬崖直接淘汰，右下随时喊话拉盟友！`, 'INFO', '📢 开战', 'sys');
+  renderHud();
+}
+
+// =============================================================================
+// 5. M5 江湖外交与战术规划器
+// =============================================================================
+function adoptWuxiaDecision(f, dec, source, latencyMs, histRef, incomingSender = null) {
+  decSeq++;
+  m5Tel.validDecisions++; m5Tel.plansAdopted++;
+  if (histRef) m5Tel.historyInfluenced++;
+
+  const tac = PLAN_LABEL[dec.plan?.tactic] ? dec.plan.tactic : 'FOCUS_TARGET';
+  const rPol = dec.plan?.resourcePolicy || 'BALANCED';
+  const planObj = {
+    decisionId: dec.decisionId || `wxdec_${decSeq}`,
+    goal: dec.goal || tac, target: dec.target || 'STRONGEST',
+    tactic: tac, resourcePolicy: rPol, riskLevel: Number(dec.plan?.riskLevel ?? 0.5),
+    evidence: Array.isArray(dec.evidence) ? dec.evidence.slice(0, 4) : [],
+    status: 'EXECUTING', executedOnce: false,
+  };
+  f.sharedState.currentGoal = planObj.goal;
+  f.sharedState.currentTask = `${PLAN_LABEL[tac]} → ${planObj.target}`;
+  f.sharedState.activePlan = planObj;
+  f.sharedState.lastDecisionSource = source;
+  f.sharedState.lastLatencyMs = latencyMs;
+
+  const comm = dec.communication || { type: 'SILENCE', alignment: 'HONEST' };
+  m5Tel.speechOpps++;
+  if (comm.type === 'SILENCE' || !comm.message) {
+    f.sharedState.lastSilenceReason = comm.silenceReason || 'INTENTIONAL_SILENCE';
+    if (f.sharedState.lastSilenceReason === 'INTENTIONAL_SILENCE') m5Tel.intentionalSilences++;
+  } else {
+    f.sharedState.lastSilenceReason = null;
+    const alignBadge = comm.alignment === 'DECEPTIVE' ? '🎭 暗藏背刺' : (source === 'LLM_MODEL' ? `🧠 ${latencyMs}ms` : '⚡ M5');
+    const msg = addChat(f.codename, f.color, String(comm.message).slice(0, 82), comm.type, alignBadge, comm.type === 'COMMITMENT' ? 'coop' : '');
+    f.bubble = String(comm.message).slice(0, 26); f.bubbleUntil = tick + 195;
+    window.AGENT_ARENA_M5?.recordSeatSpoke('wuxia-3d', f.slotIndex);
+    if (comm.type === 'COMMITMENT' && comm.commitmentType) {
+      createWuxiaCommitment(f, incomingSender || '全台', comm.commitmentType, planObj.target, msg.id);
+    }
+    if (window.AGENT_ARENA_M5 && !matchOver) {
+      window.AGENT_ARENA_M5.scheduleAiReplyChain({
+        gameId: 'wuxia-3d',
+        speaker: f,
+        comm,
+        candidates: fighters,
+        targetRaw: planObj.target,
+        chainDepth: dec.__chainDepth || 0,
+        visitedNames: dec.__visitedNames || [f.rawName],
+        maxDepth: 2,
+        onReply: (responder, replyCtx) => {
+          if (!matchOver && responder.alive && !responder.falling) {
+            runWuxiaCognitive(responder, 'AI_PEER_TALK', `${replyCtx.sender}刚喊话：${replyCtx.text}`, replyCtx);
+          }
+        },
+      });
+    }
+  }
+  if (dec.proposalResponse) {
+    m5Tel.proposalsReceived++;
+    if (dec.proposalResponse === 'ACCEPTED') m5Tel.proposalsAccepted++;
+    else if (dec.proposalResponse === 'REJECTED') m5Tel.proposalsRejected++;
+    else if (dec.proposalResponse === 'COUNTERED') m5Tel.proposalsCountered++;
+  }
+  return true;
+}
+
+async function runWuxiaCognitive(f, ev, detail = '', incomingReq = null) {
+  if (f.isHuman || !f.alive || f.falling || matchOver || f.thinking) return;
+
+  if (window.AGENT_ARENA_M5) {
+    f.thinking = true;
+    try {
+      const aliveTxt = fighters.filter((x) => x.alive).map((x) => `${x.rawName}(${WEAPONS[x.wpId].name},血${Math.round(x.hp)},距崖${Math.round(distToCliffEdge(x.x, x.z))}m)`).join(' ');
+      const judTxt = Object.values(f.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}/威胁${j.threat}:${j.summary})`).join('；') || '暂无';
+      const sysPrompt = `【目标】${preMatchBriefing}\n【身份】${f.rawName}(${f.mbti} · ${WEAPONS[f.wpId].name} · ${f.massKg}kg · 义气${f.loyalty} · ${f.style})。\n【CICERO判断】${judTxt}\n严格输出一行合法JSON：{"goal":"FOCUS_TARGET|CLIFF_BAIT|HOLD_CENTER|HUNT_WINE|THIRD_PARTY","target":"侠客名","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"tactic":"FOCUS_TARGET|CLIFF_BAIT|HOLD_CENTER|HUNT_WINE|THIRD_PARTY","resourcePolicy":"SAVE_ULT|SPEND_ULT|BALANCED","riskLevel":0.5},"communication":{"type":"INFO|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|DECEPTIVE|STUBBORN_DENIAL","commitmentType":"FORM_TRUCE|RESCUE_CLIFF|","message":"1~2句武侠口语(SILENCE留空)"}}`;
+      const res = await window.AGENT_ARENA_M5.decide({
+        gameId: 'wuxia-3d',
+        seatIndex: f.slotIndex,
+        codename: f.rawName,
+        enableRelationships,
+        activePredicates: [distToCliffEdge(f.x, f.z) < 7 ? 'NEAR_CLIFF' : 'SAFE_CENTER', f.rage >= 100 ? 'FULL_RAGE' : 'LOW_RAGE'],
+        urgentSpeech: Boolean(incomingReq),
+        systemPrompt: sysPrompt,
+        userPrompt: `我血${Math.round(f.hp)}/${f.maxHp} 怒${Math.round(f.rage)}% 距崖${Math.round(distToCliffEdge(f.x, f.z))}m | 场上:${aliveTxt} | 触发:${ev} ${detail}`,
+        modelOverride: isLlmOn() ? llmCfg : undefined,
+      });
+      if (res.handledByGateway) {
+        if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') { f.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED'; return; }
+        if (res.usedModel) m5Tel.modelRequests++;
+        if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
+        if (res.status === 'DEGRADED') { llmStats.fail++; m5Tel.modelDegradations++; f.sharedState.lastSilenceReason = res.nonSpeechReason || 'REQUEST_FAILED'; updateLlmUi(); return; }
+        if (res.status === 'ADOPTED' && res.decision) {
+          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+          res.decision.__chainDepth = incomingReq?.chainDepth || 0;
+          res.decision.__visitedNames = incomingReq?.visitedNames || [f.rawName];
+          adoptWuxiaDecision(f, res.decision, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingReq?.senderRaw);
+          return;
+        }
+        return;
+      }
+    } finally {
+      f.thinking = false; updateLlmUi();
+    }
+  }
+
+  // M5 本地江湖外交决策
+  const others = fighters.filter((x) => x.alive && !x.falling && x !== f);
+  const strongest = [...others].sort((a, b) => b.hp - a.hp)[0] || f;
+  let dec, usedHist = false;
+
+  if (incomingReq) {
+    const j = f.sharedState.judgments[incomingReq.senderRaw];
+    const rel = j ? j.reliability : 0; usedHist = Boolean(j);
+    if (incomingReq.intent === 'FORM_TRUCE') {
+      if (rel < -30) {
+        dec = {
+          goal: 'FOCUS_TARGET', target: incomingReq.senderRaw, evidence: [`${incomingReq.sender}有背刺前科(可靠${rel})`], proposalResponse: 'REJECTED',
+          plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'SPEND_ULT', riskLevel: 0.8 },
+          communication: { type: 'SOCIAL', alignment: 'HONEST', message: `跟你结盟？上回背刺的账还没算清呢，先吃我一招！` },
+        };
+      } else if (f.loyalty >= 65) {
+        dec = {
+          goal: 'FOCUS_TARGET', target: strongest.rawName, evidence: [`与${incomingReq.sender}立下临时停火盟约`, `先共击血最厚的${strongest.codename}`], proposalResponse: 'ACCEPTED',
+          plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'BALANCED', riskLevel: 0.55 },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'FORM_TRUCE', message: `一言为定！暂且停火，我们先联手把${strongest.codename}轰下悬崖！` },
+        };
+      } else if (f.loyalty <= 42) {
+        // 表面答应停火，暗地准备找机会背刺推下崖！
+        dec = {
+          goal: 'CLIFF_BAIT', target: incomingReq.senderRaw, evidence: ['表面答应结盟，暗中盯准对方靠崖背刺'], proposalResponse: 'ACCEPTED',
+          plan: { tactic: 'CLIFF_BAIT', resourcePolicy: 'SAVE_ULT', riskLevel: 0.88 },
+          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'FORM_TRUCE', message: `好说好说，你先正面顶住${strongest.codename}，我在侧翼策应！` },
+        };
+      } else {
+        dec = {
+          goal: 'THIRD_PARTY', target: strongest.rawName, evidence: ['拒绝结盟，坐山观虎斗'], proposalResponse: 'REJECTED',
+          plan: { tactic: 'THIRD_PARTY', resourcePolicy: 'SAVE_ULT', riskLevel: 0.35 },
+          communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+        };
+      }
+    } else if (incomingReq.intent === 'RESCUE_CLIFF') {
+      const help = f.loyalty >= 62 && rel >= -10;
+      dec = {
+        goal: help ? 'FOCUS_TARGET' : 'HUNT_WINE', target: help ? strongest.rawName : 'WINE',
+        evidence: [help ? `驰援崖边的${incomingReq.sender}` : '趁乱去抢酒坛'], proposalResponse: help ? 'ACCEPTED' : 'REJECTED',
+        plan: { tactic: help ? 'FOCUS_TARGET' : 'HUNT_WINE', resourcePolicy: 'BALANCED', riskLevel: 0.6 },
+        communication: help
+          ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'FORM_TRUCE', message: `撑住！我来替你挡住追兵，酒坛待会归我！` }
+          : { type: 'SOCIAL', alignment: 'HONEST', message: `江湖生死各安天命，这坛好酒我先笑纳了！` },
+      };
+    } else {
+      const betrayer = commitments.find((c) => c.status === 'BETRAYED');
+      dec = {
+        goal: 'FOCUS_TARGET', target: betrayer ? betrayer.actor : strongest.rawName,
+        evidence: [betrayer ? `追杀背刺者${betrayer.actorLabel}` : '全台混战'],
+        plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'SPEND_ULT', riskLevel: 0.75 },
+        communication: betrayer && betrayer.actor !== f.rawName
+          ? { type: 'SOCIAL', alignment: 'HONEST', message: `${betrayer.actorLabel}这种背刺小人留不得，一起先废了他！` }
+          : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+      };
+    }
+  } else {
+    const edgeD = distToCliffEdge(f.x, f.z);
+    let tac = 'FOCUS_TARGET', tgt = strongest.rawName;
+    if (edgeD < 7) tac = 'HOLD_CENTER';
+    else if (wine.active && f.hp < f.maxHp * 0.65) { tac = 'HUNT_WINE'; tgt = 'WINE'; }
+    else if (f.wpId === 'WAR_HAMMER' || f.wpId === 'HEAVY_BLADE') tac = 'CLIFF_BAIT';
+    else if (f.wpId === 'THROWING_DART') tac = 'THIRD_PARTY';
+    dec = {
+      goal: tac, target: tgt,
+      evidence: [`气血${Math.round(f.hp)} 距崖${Math.round(edgeD)}m`, `兵器:${WEAPONS[f.wpId].name}`],
+      plan: { tactic: tac, resourcePolicy: f.rage >= 100 ? 'SPEND_ULT' : 'BALANCED', riskLevel: 0.55 },
+      communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+    };
+  }
+  adoptWuxiaDecision(f, dec, 'LOCAL_CONTROLLER', 5, usedHist, incomingReq?.senderRaw);
+}
+
+window.sendHumanWuxiaTalk = function(langType, text, explicitIntent = null) {
+  if (matchOver) return;
+  const me = fighters[0];
+  const clean = String(text || '').trim(); if (!clean) return;
+  addChat(me.codename, me.color, clean, langType, '🧑 江湖喊话', 'coop');
+  let intent = explicitIntent;
+  if (!intent) {
+    if (/盟|联手|停火|别打/.test(clean)) intent = 'FORM_TRUCE';
+    else if (/救|崖|挡/.test(clean)) intent = 'RESCUE_CLIFF';
+    else intent = 'EXPOSE_BETRAYER';
+  }
+  const picked = window.AGENT_ARENA_M5
+    ? window.AGENT_ARENA_M5.selectResponders(fighters, { gameId: 'wuxia-3d', messageText: clean, senderRaw: me.rawName, maxResponders: 2 })
+    : fighters.filter((f) => !f.isHuman && f.alive && !f.falling).slice(0, 2);
+  picked.forEach((f, idx) => {
+    setTimeout(() => { if (!matchOver && f.alive && !f.falling) runWuxiaCognitive(f, 'PLAYER_TALK', clean, { sender: me.codename, senderRaw: me.rawName, intent, text: clean, chainDepth: 0, visitedNames: [me.rawName] }); }, 180 + idx * 620);
+  });
+};
+
+// =============================================================================
+// 6. 实战战斗动作、6维属性伤害/击飞计算与悬崖 Ring-Out 物理
+// =============================================================================
+function performAttack(atk, kind) {
+  if (!atk.alive || atk.falling || atk.atkCd > 0 || matchOver) return false;
+  if (kind === 'ULT' && atk.rage < 100) return false;
+  const wp = WEAPONS[atk.wpId];
+  atk.atkCd = Math.round(wp.cd * (kind === 'HEAVY' ? 1.35 : (kind === 'ULT' ? 1.5 : 1.0)) / atk.agiMult);
+  atk.swingTimer = 14;
+  if (kind === 'ULT') { atk.rage = 0; spawnFloat(atk.x, 3.8, atk.z, `⚡ ${wp.name}绝学!`, '#fbbf24'); }
+  playWuxiaSfx(kind === 'ULT' ? 'ult' : (kind === 'HEAVY' ? 'heavy' : 'light'));
+
+  // 飞镖远程发射实体投射物
+  if (wp.ranged) {
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: wp.col }));
+    m.position.set(atk.x, 1.5, atk.z); scene.add(m);
+    darts.push({ owner: atk, x: atk.x, z: atk.z, vx: Math.sin(atk.rotY) * 1.15, vz: Math.cos(atk.rotY) * 1.15, dmg: wp.dmg * atk.powMult * (kind === 'ULT' ? 2.1 : 1.0), kb: wp.kb * (kind === 'HEAVY' ? 1.6 : 1.0), life: 45, mesh: m });
+    return true;
+  }
+
+  // 近战扇形判定 + 背刺盟约裁决！
+  const hitR = wp.range * (kind === 'ULT' ? 1.45 : 1.0);
+  fighters.forEach((vic) => {
+    if (vic === atk || !vic.alive || vic.falling) return;
+    const dx = vic.x - atk.x, dz = vic.z - atk.z, d = Math.hypot(dx, dz);
+    if (d <= hitR) {
+      applyWuxiaHit(atk, vic, wp.dmg * (kind === 'ULT' ? 2.2 : (kind === 'HEAVY' ? 1.45 : 1.0)), wp.kb * (kind === 'ULT' ? 2.0 : (kind === 'HEAVY' ? 1.65 : 0.85)), kind);
+    }
+  });
+  return true;
+}
+
+function applyWuxiaHit(atk, vic, rawDmg, rawKb, kind) {
+  // 检查是否攻击了正在停火盟约内的盟友 -> 立即裁决为 BETRAYED 背刺！
+  if (hasActiveTruce(atk, vic)) {
+    const trC = atk.sharedState.activeCommitments.find((c) => c.type === 'FORM_TRUCE' && c.promisedTo === vic.rawName);
+    if (trC) resolveWuxiaCommitment(trC, 'BETRAYED', `趁${vic.codename}毫无防备挥出${WEAPONS[atk.wpId].name}背刺`);
+  }
+  if (atk.sharedState.activePlan && !atk.sharedState.activePlan.executedOnce) {
+    atk.sharedState.activePlan.executedOnce = true; atk.sharedState.activePlan.status = 'EXECUTED'; m5Tel.plansExecuted++;
+  }
+
+  const crit = Math.random() < atk.critChance;
+  const blocked = vic.blocking && kind !== 'ULT';
+  const dmg = Math.round(rawDmg * atk.powMult * (crit ? 1.35 : 1.0) * (blocked ? (1 - vic.blockMit) : 1.0));
+  vic.hp = Math.max(0, vic.hp - dmg);
+  vic.lastHitBy = atk;
+  atk.rage = Math.min(100, atk.rage + Math.round(14 * atk.rageMult));
+  vic.rage = Math.min(100, vic.rage + Math.round(10 * vic.rageMult));
+
+  // 体重动量击飞物理（重锤94kg轰飞轻刺客58kg极远！）
+  const massRatio = Math.max(0.55, Math.min(1.85, atk.massKg / Math.max(45, vic.massKg)));
+  const dx = vic.x - atk.x, dz = vic.z - atk.z, d = Math.hypot(dx, dz) || 1;
+  const kbForce = rawKb * massRatio * (blocked ? 0.35 : 1.0);
+  vic.vx += (dx / d) * kbForce * 1.15;
+  vic.vz += (dz / d) * kbForce * 1.15;
+
+  if (blocked) { playWuxiaSfx('block'); spawnFloat(vic.x, 2.8, vic.z, `🛡 格挡 -${dmg}`, '#38bdf8'); }
+  else { spawnFloat(vic.x, 2.9, vic.z, `${crit ? '💥暴击 ' : ''}-${dmg}`, crit ? '#fbbf24' : '#ff4560'); }
+  if (dmg >= 95) updateWuxiaJudgment(vic, atk, 'HIT_ME_HARD', `hit_${tick}`);
+
+  if (vic.hp <= 0) eliminateFighter(vic, atk, '气血耗尽落败');
+}
+
+function eliminateFighter(vic, killer, reason) {
+  if (!vic.alive) return;
+  vic.alive = false; vic.rig.group.visible = false; vic.tagEl.style.display = 'none';
+  if (killer && killer !== vic) killer.kills++;
+  addChat('玄天战报', '#ff4560', `💀 ${vic.codename} (${WEAPONS[vic.wpId].name}) ${reason}${killer ? `（败于 ${killer.codename} 手下）` : ''}！`, 'EMOTION', '💀 淘汰', 'ko');
+  const alive = fighters.filter((f) => f.alive);
+  if (alive.length <= 1 || (!ffaMode && (alive.every((x) => x.team === 'A') || alive.every((x) => x.team === 'B')))) {
+    matchOver = true;
+    const winner = alive[0];
+    addChat('玄天登顶', '#34d399', `🏆 ${ffaMode ? `${winner?.codename || '平局'} 傲视群雄，独霸玄天四方台！` : `${winner?.team === 'A' ? '青龙阵营' : '朱雀阵营'} 赢得玄天四方台胜利！`}`, 'INFO', '🏆 登顶', 'coop');
+    if (winner && killer) window.AGENT_ARENA_LEAGUE?.reportResult(`wx_${winner.rawName}`, llmCfg.model || 'local-wx-m5', `wx_${vic.rawName}`, llmCfg.model || 'local-wx-m5', 'A');
+  }
+}
+
+window.humanMove = function(kind) {
+  const me = fighters[0];
+  if (!me || !me.isHuman || !me.alive || me.falling) return;
+  if (kind === 'DODGE') {
+    if (me.dodgeCd > 0) return;
+    me.dodgeCd = Math.round(52 / me.agiMult);
+    me.vx += Math.sin(me.rotY) * (1.25 * me.agiMult);
+    me.vz += Math.cos(me.rotY) * (1.25 * me.agiMult);
+    spawnFloat(me.x, 2.8, me.z, '💨 轻功闪避!', '#38bdf8');
+  } else performAttack(me, kind);
+};
+
+function stepSim() {
+  if (matchOver) return;
+  tick++;
+
+  if (!wine.active) {
+    wine.respawn--;
+    if (wine.respawn <= 0) {
+      wine.active = true; wine.x = (Math.random() - 0.5) * 40; wine.z = (Math.random() - 0.5) * 40;
+      wineGroup.position.set(wine.x, 0, wine.z); wineGroup.visible = true;
+    }
+  } else {
+    jar.rotation.y += 0.03;
+  }
+
+  for (const f of fighters) {
+    if (!f.alive) continue;
+    if (f.atkCd > 0) f.atkCd--;
+    if (f.dodgeCd > 0) f.dodgeCd--;
+    if (f.swingTimer > 0) f.swingTimer--;
+
+    if (f.falling) {
+      f.vy -= 0.048; f.y += f.vy; f.x += f.vx * 0.4; f.z += f.vz * 0.4;
+      f.rig.group.position.set(f.x, f.y, f.z); f.rig.group.rotation.x += 0.14;
+      if (f.y < -28) eliminateFighter(f, f.lastHitBy, '坠落万丈悬崖 (Ring-Out)');
+      continue;
+    }
+
+    let mx = 0, mz = 0;
+    f.blocking = false;
+    if (f.isHuman) {
+      mx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      mz = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+      f.blocking = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+    } else {
+      if (tick >= f.nextPlanTick) {
+        f.nextPlanTick = tick + 240 + Math.floor(Math.random() * 140);
+        runWuxiaCognitive(f, 'PERIODIC', '环顾四方台态势');
+      }
+      const pl = f.sharedState.activePlan;
+      const tac = pl?.tactic || 'FOCUS_TARGET';
+      const rPol = pl?.resourcePolicy || 'BALANCED';
+
+      // 选择敌对目标（若正执行 DECEPTIVE 背刺且目标靠崖，直接背刺推下悬崖！）
+      let enemies = fighters.filter((o) => o !== f && o.alive && !o.falling && !isFriendly(f, o));
+      const deceptiveTarget = fighters.find((o) => o !== f && o.alive && !o.falling && o.rawName === pl?.target && tac === 'CLIFF_BAIT' && distToCliffEdge(o.x, o.z) < 11);
+      if (deceptiveTarget) enemies = [deceptiveTarget];
+      if (!enemies.length) enemies = fighters.filter((o) => o !== f && o.alive && !o.falling);
+
+      const target = enemies.find((o) => o.rawName === pl?.target)
+        || enemies.sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0];
+
+      const wp = WEAPONS[f.wpId];
+      if (distToCliffEdge(f.x, f.z) < 5.5 || tac === 'HOLD_CENTER') {
+        const d0 = Math.hypot(f.x, f.z) || 1;
+        if (d0 > 8) { mx = -f.x / d0; mz = -f.z / d0; }
+      } else if (tac === 'HUNT_WINE' && wine.active) {
+        const dx = wine.x - f.x, dz = wine.z - f.z, d = Math.hypot(dx, dz) || 1;
+        mx = dx / d; mz = dz / d;
+      } else if (target) {
+        const dx = target.x - f.x, dz = target.z - f.z, d = Math.hypot(dx, dz) || 1;
+        f.rotY = Math.atan2(dx, dz);
+        const wantD = tac === 'THIRD_PARTY' ? 14 : (wp.ranged ? 12 : wp.range * 0.78);
+        if (d > wantD) { mx = dx / d; mz = dz / d; }
+        else if (wp.ranged && d < 7) { mx = -dx / d; mz = -dz / d; }
+
+        if (d <= wp.range + 0.4) {
+          if (f.rage >= 100 && rPol !== 'SAVE_ULT') performAttack(f, 'ULT');
+          else if (distToCliffEdge(target.x, target.z) < 12 || tac === 'CLIFF_BAIT') performAttack(f, 'HEAVY');
+          else performAttack(f, 'LIGHT');
+        }
+      }
+    }
+
+    const ml = Math.hypot(mx, mz);
+    const spd = 0.28 * WEAPONS[f.wpId].spd * f.agiMult * (f.blocking ? 0.42 : 1.0);
+    if (ml > 0.01) {
+      f.x += (mx / ml) * spd; f.z += (mz / ml) * spd;
+      if (f.isHuman || f.swingTimer <= 0) f.rotY = Math.atan2(mx, mz);
+    }
+    f.x += f.vx; f.z += f.vz;
+    f.vx *= 0.84; f.vz *= 0.84;
+
+    // 检测是否坠落玄天悬崖 (Ring-Out!)
+    if (!isOnSolidGround(f.x, f.z)) {
+      f.falling = true; f.vy = -0.15;
+      playWuxiaSfx('fall');
+      spawnFloat(f.x, 2.5, f.z, '😱 坠落悬崖!', '#ff4560');
+    }
+
+    // 拾取玄天酒坛
+    if (wine.active && Math.hypot(f.x - wine.x, f.z - wine.z) < 2.8) {
+      wine.active = false; wine.respawn = 480; wineGroup.visible = false;
+      const heal = Math.round(240 * (1 + f.critChance));
+      f.hp = Math.min(f.maxHp, f.hp + heal); f.rage = Math.min(100, f.rage + 40);
+      spawnFloat(f.x, 3.4, f.z, `🍶 +${heal}血 +40怒!`, '#34d399');
+    }
+
+    // 骨架步态与挥砍动画
+    f.rig.group.position.set(f.x, f.y, f.z);
+    f.rig.group.rotation.y = f.rotY;
+    f.rig.shieldRing.visible = f.blocking;
+    if (ml > 0.01) {
+      f.animPhase += 0.24;
+      const sw = Math.sin(f.animPhase);
+      f.rig.lLeg.rotation.x = sw * 0.7; f.rig.rLeg.rotation.x = -sw * 0.7;
+      f.rig.cape.rotation.x = 0.25 + Math.abs(sw) * 0.2;
+    } else {
+      f.rig.lLeg.rotation.x *= 0.8; f.rig.rLeg.rotation.x *= 0.8;
+    }
+    f.rig.rArm.rotation.x = f.swingTimer > 0 ? -1.8 + (14 - f.swingTimer) * 0.16 : (f.blocking ? -1.1 : -0.35);
+  }
+
+  // 更新飞镖
+  for (let i = darts.length - 1; i >= 0; i--) {
+    const dt = darts[i]; dt.life--; dt.x += dt.vx; dt.z += dt.vz;
+    dt.mesh.position.set(dt.x, 1.5, dt.z); dt.mesh.rotation.y += 0.3;
+    let hit = false;
+    for (const vic of fighters) {
+      if (vic === dt.owner || !vic.alive || vic.falling) continue;
+      if (Math.hypot(vic.x - dt.x, vic.z - dt.z) < 1.8) {
+        applyWuxiaHit(dt.owner, vic, dt.dmg, dt.kb, 'LIGHT');
+        hit = true; break;
+      }
+    }
+    if (hit || dt.life <= 0) { scene.remove(dt.mesh); darts.splice(i, 1); }
+  }
+}
+
+// =============================================================================
+// 7. 2D 悬崖雷达 + M5 观察面板 + 镜头
+// =============================================================================
+const mmCanvas = document.getElementById('minimapCanvas');
+const mmCtx = mmCanvas.getContext('2d');
+function renderMinimap() {
+  const toM = (v) => ((v + 78) / 156) * 164;
+  mmCtx.fillStyle = '#060b16'; mmCtx.fillRect(0, 0, 164, 164);
+  mmCtx.fillStyle = '#1d2b44';
+  const s0 = toM(-PLATFORM_HALF), s1 = toM(PLATFORM_HALF);
+  mmCtx.fillRect(s0, s0, s1 - s0, s1 - s0);
+  mmCtx.strokeStyle = '#ff4560'; mmCtx.lineWidth = 1.5; mmCtx.strokeRect(s0, s0, s1 - s0, s1 - s0);
+  BRIDGES.forEach((b) => mmCtx.fillRect(toM(b.x - b.w / 2), toM(b.z - b.d / 2), (b.w / 156) * 164, (b.d / 156) * 164));
+  PAVILIONS.forEach((p) => { mmCtx.beginPath(); mmCtx.arc(toM(p.x), toM(p.z), (p.r / 156) * 164, 0, Math.PI * 2); mmCtx.fill(); });
+  if (wine.active) { mmCtx.fillStyle = '#34d399'; mmCtx.beginPath(); mmCtx.arc(toM(wine.x), toM(wine.z), 3.5, 0, Math.PI * 2); mmCtx.fill(); }
+  fighters.forEach((f, i) => {
+    if (!f.alive) return;
+    mmCtx.fillStyle = f.color; mmCtx.beginPath(); mmCtx.arc(toM(f.x), toM(f.z), i === focusIdx ? 4.5 : 3.2, 0, Math.PI * 2); mmCtx.fill();
+    if (i === focusIdx) { mmCtx.strokeStyle = '#fff'; mmCtx.lineWidth = 1.4; mmCtx.stroke(); }
+  });
+}
+
+window.focusFighter = (idx) => { focusIdx = idx; renderHud(); };
+function pct(a, b) { return b > 0 ? `${Math.round((a / b) * 100)}%` : '0%'; }
+
+function renderObserverPanel(f) {
+  const card = document.getElementById('observerCard');
+  card.style.display = observerOpen ? 'block' : 'none';
+  if (!observerOpen || !f) return;
+  const st = f.sharedState, pl = st.activePlan;
+  document.getElementById('obsSourceTag').textContent = st.lastDecisionSource;
+  if (fairCompetitiveMode && !f.isHuman && !matchOver) {
+    document.getElementById('obsBody').innerHTML = `<div style="font-size:10px;color:#fbbf24;margin-top:5px;">🔒 公平竞技模式已隐藏 ${f.codename} 的私有结盟/背刺计划。</div>`;
+  } else {
+    const ev = (pl?.evidence || []).map((e) => `<div>· ${e}</div>`).join('') || '<div>· 观察玄天台态势</div>';
+    const jl = Object.values(st.judgments).slice(0, 3).map((j) => `<div>· <b>${j.subjectName}</b> (可靠${j.reliability}/威胁${j.threat}): ${j.summary}</div>`).join('') || '<div>· 尚无江湖恩怨记录</div>';
+    const cl = commitments.filter((c) => c.actor === f.rawName).slice(-3).map((c) => `<div>· [${c.commitmentId}] 对${c.promisedTo}: ${c.type} → <b>${c.status}</b></div>`).join('') || '<div>· 暂无江湖盟约</div>';
+    document.getElementById('obsBody').innerHTML = `
+      <div class="obs-kv">
+        <span class="obs-k">侠客</span><span class="obs-v" style="color:${f.color};">${f.codename} (${WEAPONS[f.wpId].name}·${f.massKg}kg)</span>
+        <span class="obs-k">江湖剧本</span><span class="obs-v">${PLAN_LABEL[pl?.tactic] || '稳守台心'} [${pl?.resourcePolicy || 'BALANCED'}]</span>
+        <span class="obs-k">耗时/状态</span><span class="obs-v">${st.lastLatencyMs}ms ｜ ${pl?.status || 'IDLE'}${st.lastSilenceReason ? ` ｜ 🔇${SILENCE_LABEL[st.lastSilenceReason]}` : ''}</span>
+      </div>
+      <div class="obs-subhead">🔍 关键依据</div><div class="obs-list">${ev}</div>
+      <div class="obs-subhead">🤝 盟约追踪</div><div class="obs-list">${cl}</div>
+      <div class="obs-subhead">🧭 CICERO 主观判断</div><div class="obs-list">${jl}</div>
+    `;
+  }
+  const cRes = m5Tel.commitmentsFulfilled + m5Tel.commitmentsBetrayed;
+  document.getElementById('obsTelemetry').innerHTML = `
+    <div>有效决策: <b>${m5Tel.validDecisions}</b></div>
+    <div>采纳/执行: <b>${pct(m5Tel.plansAdopted, m5Tel.validDecisions)}/${pct(m5Tel.plansExecuted, m5Tel.plansAdopted)}</b></div>
+    <div>盟约履约: <b>${pct(m5Tel.commitmentsFulfilled, cRes)}</b> (背刺${m5Tel.commitmentsBetrayed})</div>
+    <div>提议接受: <b>${pct(m5Tel.proposalsAccepted, m5Tel.proposalsReceived)}</b></div>
+    <div>主动沉默: <b>${pct(m5Tel.intentionalSilences, m5Tel.speechOpps)}</b></div>
+    <div>历史影响: <b>${pct(m5Tel.historyInfluenced, m5Tel.validDecisions)}</b></div>
+  `;
+}
+
+function renderHud() {
+  const f = fighters[focusIdx] || fighters[0];
+  const aliveCnt = fighters.filter((x) => x.alive).length;
+  const edgeD = Math.round(distToCliffEdge(f.x, f.z));
+  document.getElementById('aliveBadge').textContent = `⚔ 存活侠客: ${aliveCnt} / 6`;
+  document.getElementById('hudPhysics').textContent = `${f.massKg}kg · ${WEAPONS[f.wpId].name} · 距崖 ${edgeD}m`;
+  document.getElementById('wineBadge').textContent = wine.active ? '🍶 酒坛: 场上可抢' : '🍶 酒坛: 重生中';
+  document.getElementById('mmEdgeTxt').textContent = edgeD < 7 ? '⚠ 崖边极险' : `距崖 ${edgeD}m`;
+  document.getElementById('rageTxt').textContent = `${Math.round(f.rage)}%`;
+  document.getElementById('rageFill').style.width = `${f.rage}%`;
+  document.getElementById('statsMiniLine').textContent = `血${Math.round(f.hp)}/${f.maxHp} · 攻×${f.powMult} · 敏×${f.agiMult} · 暴${Math.round(f.critChance * 100)}%`;
+
+  document.getElementById('rosterList').innerHTML = fighters.map((x, i) => `
+    <div class="wx-row ${i === focusIdx ? 'focused' : ''} ${x.alive ? '' : 'dead'}" style="border-left-color:${x.color};" onclick="focusFighter(${i})">
+      <div style="display:flex;justify-content:space-between;font-weight:800;">
+        <span style="color:${x.color};">${x.codename} <span style="color:var(--muted);font-weight:500;">${WEAPONS[x.wpId].name}·${x.massKg}kg</span></span>
+        <span>${x.alive ? `❤${Math.round(x.hp)} · ${x.kills}杀` : '💀已淘汰'}</span>
+      </div>
+      <div class="wx-sub">${x.isHuman ? '🎮 人类手操 (WASD/J/K/L/O/Shift)' : `${PLAN_LABEL[x.sharedState.activePlan?.tactic] || '⚔混战'} → ${x.sharedState.activePlan?.target || ''}`}</div>
+    </div>
+  `).join('');
+
+  renderObserverPanel(f);
+}
+
+const camPosSmooth = new THREE.Vector3(0, 32, 42);
+const camLookSmooth = new THREE.Vector3(0, 1, 0);
+function updateCameraAndLabels() {
+  const f = fighters[focusIdx] || fighters.find((x) => x.alive) || fighters[0];
+  const dPos = camMode === 0 ? new THREE.Vector3(f.x, 22, f.z + 26) : new THREE.Vector3(0, 68, 62);
+  const dLook = camMode === 0 ? new THREE.Vector3(f.x, 1.5, f.z) : new THREE.Vector3(0, 0, 0);
+  camPosSmooth.lerp(dPos, 0.12); camLookSmooth.lerp(dLook, 0.15);
+  camera.position.copy(camPosSmooth); camera.lookAt(camLookSmooth);
+
+  const tmp = new THREE.Vector3();
+  fighters.forEach((x) => {
+    if (!x.alive) return;
+    tmp.set(x.x, x.y + 3.2, x.z).project(camera);
+    if (tmp.z > 1) { x.tagEl.style.display = 'none'; return; }
+    x.tagEl.style.display = 'block';
+    x.tagEl.style.left = `${(tmp.x * 0.5 + 0.5) * window.innerWidth}px`;
+    x.tagEl.style.top = `${(-tmp.y * 0.5 + 0.5) * window.innerHeight}px`;
+    const bHtml = (x.bubble && tick < x.bubbleUntil) ? `<div class="wx-bubble">${x.bubble}</div>` : '';
+    x.tagEl.innerHTML = `${bHtml}<div class="wx-name" style="border-color:${x.color};">${x.codename} (${WEAPONS[x.wpId].name})</div><div class="wx-hp"><div class="wx-hpfill" style="width:${(x.hp / x.maxHp) * 100}%"></div></div>`;
+  });
+  for (let i = floatToasts.length - 1; i >= 0; i--) {
+    const ft = floatToasts[i]; ft.life--; ft.pos.y += 0.05;
+    if (ft.life <= 0) { ft.el.remove(); floatToasts.splice(i, 1); continue; }
+    tmp.copy(ft.pos).project(camera);
+    ft.el.style.left = `${(tmp.x * 0.5 + 0.5) * window.innerWidth}px`;
+    ft.el.style.top = `${(-tmp.y * 0.5 + 0.5) * window.innerHeight}px`;
+    ft.el.style.opacity = String(Math.min(1, ft.life / 18));
+  }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  stepSim();
+  updateCameraAndLabels();
+  if (tick % 6 === 0) { renderHud(); renderMinimap(); }
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+  if (e.code === 'KeyJ') humanMove('LIGHT');
+  else if (e.code === 'KeyK') humanMove('HEAVY');
+  else if (e.code === 'KeyL') humanMove('DODGE');
+  else if (e.code === 'KeyO' || e.code === 'Space') { e.preventDefault(); humanMove('ULT'); }
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+document.getElementById('sendChatBtn').addEventListener('click', () => { const inp = document.getElementById('humanChatInput'); if (inp.value.trim()) { sendHumanWuxiaTalk('REQUEST', inp.value.trim()); inp.value = ''; } });
+document.getElementById('humanChatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.value.trim()) { sendHumanWuxiaTalk('REQUEST', e.target.value.trim()); e.target.value = ''; } });
+document.getElementById('humanBtn').addEventListener('click', (e) => { humanMode = !humanMode; e.target.classList.toggle('active', humanMode); e.target.textContent = humanMode ? '🎮 人类手操 1号侠客' : '🤖 6 AI 江湖混战'; initWuxia(); });
+document.getElementById('ffaBtn').addEventListener('click', (e) => { ffaMode = !ffaMode; e.target.classList.toggle('active', ffaMode); e.target.textContent = ffaMode ? '🔥 6人江湖混战 (可结盟背刺)' : '⚔ 3v3 门派对决'; initWuxia(); });
+document.getElementById('obsBtn').addEventListener('click', (e) => { observerOpen = !observerOpen; e.target.classList.toggle('active', observerOpen); e.target.textContent = observerOpen ? '👁 M5面板: 开' : '👁 M5面板: 关'; renderHud(); });
+document.getElementById('fairBtn').addEventListener('click', (e) => { fairCompetitiveMode = !fairCompetitiveMode; e.target.classList.toggle('active', fairCompetitiveMode); e.target.textContent = fairCompetitiveMode ? '🔒 竞技隐藏' : '🔓 开发者透视'; renderHud(); });
+document.getElementById('camBtn').addEventListener('click', (e) => { camMode = (camMode + 1) % 2; e.target.textContent = camMode === 0 ? '🎥 跟随视角' : '🎥 全台鸟瞰'; });
+document.getElementById('sfxBtn').addEventListener('click', (e) => { sfxOn = !sfxOn; e.target.classList.toggle('active', sfxOn); e.target.textContent = sfxOn ? '🔊 音效: 开' : '🔇 音效: 关'; });
+document.getElementById('voiceBtn').addEventListener('click', (e) => { const on = window.AGENT_ARENA_VOICE ? window.AGENT_ARENA_VOICE.toggle() : false; e.target.classList.toggle('active', on); e.target.textContent = on ? '🔊 语音: 开' : '🔇 语音: 关'; });
+document.getElementById('restartBtn').addEventListener('click', initWuxia);
+document.getElementById('briefBtn').addEventListener('click', () => { document.getElementById('briefInput').value = preMatchBriefing; document.getElementById('briefModal').classList.add('show'); });
+document.getElementById('closeBriefBtn').addEventListener('click', () => document.getElementById('briefModal').classList.remove('show'));
+document.getElementById('saveBriefBtn').addEventListener('click', () => { const v = document.getElementById('briefInput').value.trim(); if (v) preMatchBriefing = v; document.getElementById('briefModal').classList.remove('show'); initWuxia(); });
+document.getElementById('llmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.add('show'));
+document.getElementById('closeLlmBtn').addEventListener('click', () => document.getElementById('llmModal').classList.remove('show'));
+document.getElementById('saveLlmBtn').addEventListener('click', () => {
+  llmCfg.baseUrl = document.getElementById('llmUrl').value.trim();
+  llmCfg.apiKey = document.getElementById('llmKey').value.trim();
+  llmCfg.model = document.getElementById('llmModel').value.trim();
+  llmStats.ok = 0; llmStats.fail = 0;
+  document.getElementById('llmModal').classList.remove('show');
+  const btn = document.getElementById('llmBtn');
+  if (isLlmOn()) { btn.classList.add('llm-on'); btn.textContent = `🧠 ${llmCfg.model.slice(0, 9)}`; }
+  else { btn.classList.remove('llm-on'); btn.textContent = '🧠 LLM: 关'; }
+  updateLlmUi();
+});
+
+window.__AGENT_ARENA_APPLY_MCP_DECISION = function(dec) {
+  const f = fighters[dec.slotIndex];
+  if (!f || !f.alive || matchOver) return;
+  adoptWuxiaDecision(f, {
+    decisionId: dec.decisionId || `mcp_w_${tick}`,
+    goal: dec.goal || dec.tactic || 'FOCUS_TARGET', target: dec.target || 'STRONGEST',
+    evidence: dec.evidence || ['MCP外部接管'],
+    plan: dec.plan || { tactic: dec.tactic || 'FOCUS_TARGET', resourcePolicy: dec.resourcePolicy || 'BALANCED', riskLevel: 0.6 },
+    communication: dec.speak && dec.text ? { type: 'SOCIAL', alignment: 'HONEST', message: dec.text } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+  }, 'EXTERNAL_AGENT', 0, false);
+  renderHud();
+};
+
+initWuxia();
+animate();
+</script>
+</body>
+</html>
