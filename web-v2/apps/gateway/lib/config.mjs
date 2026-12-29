@@ -31,7 +31,7 @@ function loadOrCreateVaultSecret() {
 export const CONFIG = {
   PORT: Number(process.env.PORT || 8788),
   HOST: process.env.HOST || '0.0.0.0',
-  VERSION: '2.2.14-web',
+  VERSION: '2.2.18-web',
   CORS_ORIGIN: process.env.ARENA_CORS_ORIGIN || '*',
   SANDBOX_ORIGIN: (process.env.ARENA_SANDBOX_ORIGIN || '').replace(/\/+$/, ''),
   DATABASE_URL: process.env.DATABASE_URL || '',

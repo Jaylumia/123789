@@ -121,7 +121,7 @@ async function loadLiveRooms() {
 async function startRoomForGame(gameId, copyInvite) {
   const game = portalState.games.find((g) => g.gameId === gameId) || (await apiGet('/api/games')).games.find((g) => g.gameId === gameId);
   if (!game) return;
-  const res = await apiPost('/api/rooms/create', { gameId: game.gameId, matchMode: (game.gameId === 'drift-kart-3d' || game.gameId === 'legion-td-3d') ? 'team' : 'ffa' });
+  const res = await apiPost('/api/rooms/create', { gameId: game.gameId, matchMode: (game.gameId === 'drift-kart-3d' || game.gameId === 'legion-td-3d' || game.gameId === 'fighter-2d') ? 'team' : 'ffa' });
   if (!res.ok) return;
   switchView('play');
   mountGameSandbox(game, res.room);

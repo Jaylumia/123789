@@ -7,7 +7,7 @@
 <script src="/sdk/legacy-game-adapter.js"></script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Agent Arena — 2D 街机格斗场 v9.0 (KOF×街霸 · 通用基本功 + 开局随机3必杀技 · PixiJS骨骼)</title>
+<title>Agent Arena — 2D 街机格斗场 v10.0 (KOF97 3v3车轮战 · 30招随机必杀池 · PixiJS骨骼)</title>
 <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
 <style>
   :root {
@@ -192,6 +192,14 @@
     transition: border-color 0.14s, transform 0.12s;
   }
   .skill-slot-card:hover { border-color: #38bdf8; transform: translateY(-1px); }
+  .team-roster-row { display: flex; gap: 5px; margin-top: 3px; align-items: center; }
+  .p2 .team-roster-row { justify-content: flex-end; }
+  .tm-pill {
+    display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px;
+    font-size: 9.5px; font-weight: 800; background: rgba(15,23,42,0.82); border: 1px solid rgba(255,255,255,0.2); color: #cbd5e1;
+  }
+  .tm-pill.active { border-color: #fbbf24; color: #fef08a; background: rgba(251,191,36,0.18); box-shadow: 0 0 8px rgba(251,191,36,0.3); }
+  .tm-pill.ko { opacity: 0.36; text-decoration: line-through; filter: grayscale(0.8); }
 
   .side-col { display: flex; flex-direction: column; gap: 10px; }
   .stage-selector { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 7px; }
@@ -242,13 +250,14 @@
 <body>
 <header>
   <div class="brand">
-    <div class="logo">K9</div>
+    <div class="logo">97</div>
     <div>
-      <h1>Agent Arena · 2D 街机格斗场 v9.0 · KOF×街霸 随机3技能版</h1>
-      <span>通用 KOF/街霸基本功 + 开局随机匹配 3 个经典必杀技（12 招分桶抽取：波动拳/暗拂/旋风脚/葵花/百裂脚/螺旋打桩/升龙/当身/铁山靠/闪空等）</span>
+      <h1>Agent Arena · 2D 街机格斗场 v10.0 · KOF97 3v3 车轮战 & 30招随机池</h1>
+      <span>KOF97 3v3（先锋/中坚/大将 · 胜者留场回血 · 气槽继承）+ 1v1单挑 ｜ 30大 KOF×街霸经典必杀技分3桶随机抽取</span>
     </div>
   </div>
   <div class="top-controls">
+    <button class="btn gold active" id="matchFormatBtn" title="切换 KOF97 3v3 车轮战 或 1v1 单挑">⚔ 赛制: KOF97 3v3</button>
     <button class="btn active" id="modeAiBtn">🤖 AI vs AI</button>
     <button class="btn" id="modeHumanBtn">🎮 人类 P1 vs AI</button>
     <button class="btn" id="hitboxBtn">📦 判定框: 关</button>
@@ -290,6 +299,7 @@
             <span class="meter-txt" id="p1MeterTxt">35%</span>
           </div>
           <div class="hud-skills-row" id="p1HudSkills"></div>
+          <div class="team-roster-row" id="p1TeamRoster"></div>
         </div>
 
         <div class="timer-box">
@@ -314,6 +324,7 @@
             <span class="meter-txt" id="p2MeterTxt">35%</span>
           </div>
           <div class="hud-skills-row" id="p2HudSkills"></div>
+          <div class="team-roster-row" id="p2TeamRoster"></div>
         </div>
       </div>
     </div>
@@ -493,167 +504,301 @@
 // 1. KOF × 街霸 技能架构：通用基本功 + 12 大经典必杀技池（开局分 3 桶各随机 1 招）
 // =============================================================================
 const SKILL_POOL = {
+  // === 桶 A（10 招）：飞行道具 / 中远距牵制 / 地面陷阱 ===
   SP_HADOUKEN: {
     id: 'SP_HADOUKEN', bucket: 'A', ico: '🌊', name: '波动拳', origin: '街霸·隆',
-    role: 'ZONING', color: 0x38bdf8, accentHex: '#38bdf8', cooldown: 68,
-    idealRange: [175, 540], summary: '中远距发射气功波，可对波抵消',
-    move: {
-      label: '波动拳(气功波)', start: 11, active: 5, rec: 18, dmg: 68, meter: 11, hitstop: 5, kb: 44, launchVy: 0, onHit: 18, onBlock: 12,
-      projectile: { kind: 'HADOUKEN', speed: 11.6, radius: 19, yOff: -72, color: 0x38bdf8, core: 0xe0f2fe, low: false, life: 72 },
-      box: { x: 26, y: -92, w: 54, h: 38 }, dashVx: 0.6,
-    },
+    role: 'ZONING', color: 0x38bdf8, accentHex: '#38bdf8', cooldown: 68, idealRange: [175, 540],
+    summary: '经典气功波，中远距压制且可对波抵消',
+    move: { label: '波动拳(气功波)', start: 11, active: 5, rec: 18, dmg: 68, meter: 9, hitstop: 5, kb: 44, launchVy: 0, onHit: 18, onBlock: 12, projectile: { kind: 'HADOUKEN', speed: 11.6, radius: 19, yOff: -72, color: 0x38bdf8, core: 0xe0f2fe, low: false, life: 72 }, box: { x: 26, y: -92, w: 54, h: 38 }, dashVx: 0.6 },
     pose: { lean: 0.36, hy: 4, ht: -0.14, fs: -1.58, fe: -0.04, bs: -1.52, be: -0.08, fh: -0.58, fk: 0.62, fa: -0.04, bh: 0.62, bk: 0.34, ba: -0.96, bodyRot: 0 },
     windup: { lean: -0.18, hy: 10, ht: 0.06, fs: 0.52, fe: -1.85, bs: 0.42, be: -1.82, fh: -0.34, fk: 0.72, fa: -0.32, bh: 0.56, bk: 0.56, ba: -0.92, bodyRot: 0 },
     limb: 'frontHand',
   },
   SP_YAMIBARAI: {
     id: 'SP_YAMIBARAI', bucket: 'A', ico: '🟣', name: '暗拂·贴地波', origin: 'KOF·八神庵',
-    role: 'ZONING', color: 0xa855f7, accentHex: '#c084fc', cooldown: 74,
-    idealRange: [155, 490], summary: '贴地苍炎火柱，下段判定逼对手蹲防或跳越',
-    move: {
-      label: '暗拂·贴地波(下段)', start: 12, active: 5, rec: 19, dmg: 70, meter: 11, hitstop: 6, kb: 46, launchVy: -2.4, onHit: 20, onBlock: 12, low: true,
-      projectile: { kind: 'YAMIBARAI', speed: 10.2, radius: 22, yOff: -18, color: 0xa855f7, core: 0xf472b6, low: true, life: 68 },
-      box: { x: 24, y: -42, w: 60, h: 38 }, dashVx: 1.0,
-    },
+    role: 'ZONING', color: 0xa855f7, accentHex: '#c084fc', cooldown: 74, idealRange: [155, 490],
+    summary: '贴地苍炎火柱，下段判定逼对手蹲防或跳越',
+    move: { label: '暗拂·贴地波(下段)', start: 12, active: 5, rec: 19, dmg: 70, meter: 9, hitstop: 6, kb: 46, launchVy: -2.4, onHit: 20, onBlock: 12, low: true, projectile: { kind: 'YAMIBARAI', speed: 10.2, radius: 22, yOff: -18, color: 0xa855f7, core: 0xf472b6, low: true, life: 68 }, box: { x: 24, y: -42, w: 60, h: 38 }, dashVx: 1.0 },
     pose: { lean: 0.52, hy: 18, ht: -0.16, fs: -0.68, fe: -0.18, bs: 0.68, be: -1.45, fh: -0.84, fk: 1.02, fa: -0.18, bh: 0.72, bk: 0.62, ba: -1.0, bodyRot: 0 },
     windup: { lean: -0.14, hy: 14, ht: 0.08, fs: -2.25, fe: -0.45, bs: 0.52, be: -1.55, fh: -0.42, fk: 0.84, fa: -0.36, bh: 0.56, bk: 0.74, ba: -0.92, bodyRot: 0 },
     limb: 'frontHand',
   },
+  SP_SONIC_BOOM: {
+    id: 'SP_SONIC_BOOM', bucket: 'A', ico: '⚡', name: '音速手刀', origin: '街霸·古烈',
+    role: 'ZONING', color: 0xfacc15, accentHex: '#fde047', cooldown: 56, idealRange: [165, 560],
+    summary: '极速低硬直气刃波，收招极快方便跟进压制',
+    move: { label: '音速手刀(快波)', start: 8, active: 4, rec: 13, dmg: 56, meter: 8, hitstop: 4, kb: 36, launchVy: 0, onHit: 16, onBlock: 12, projectile: { kind: 'HADOUKEN', speed: 14.2, radius: 16, yOff: -74, color: 0xfacc15, core: 0xfef9c3, low: false, life: 64 }, box: { x: 24, y: -92, w: 50, h: 36 }, dashVx: 0.5 },
+    pose: { lean: 0.34, hy: 2, ht: -0.12, fs: -1.68, fe: -0.02, bs: 0.62, be: -1.45, fh: -0.54, fk: 0.56, fa: -0.02, bh: 0.58, bk: 0.30, ba: -0.88, bodyRot: 0 },
+    windup: { lean: -0.22, hy: 6, ht: 0.08, fs: 0.72, fe: -1.62, bs: -0.42, be: -1.55, fh: -0.32, fk: 0.64, fa: -0.28, bh: 0.52, bk: 0.44, ba: -0.92, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_POWER_WAVE: {
+    id: 'SP_POWER_WAVE', bucket: 'A', ico: '🟠', name: '能量波', origin: 'KOF·特瑞',
+    role: 'ZONING', color: 0xf97316, accentHex: '#fb923c', cooldown: 70, idealRange: [145, 480],
+    summary: '砸地迸发橙金贴地冲击波，削防强且压起身',
+    move: { label: '能量波(贴地冲击)', start: 11, active: 5, rec: 17, dmg: 72, meter: 9, hitstop: 6, kb: 50, launchVy: -2.8, onHit: 19, onBlock: 12, low: true, guardDmgBonus: 8, projectile: { kind: 'YAMIBARAI', speed: 10.8, radius: 24, yOff: -20, color: 0xf97316, core: 0xfef08a, low: true, life: 66 }, box: { x: 24, y: -44, w: 62, h: 40 }, dashVx: 1.2 },
+    pose: { lean: 0.56, hy: 22, ht: 0.14, fs: -0.54, fe: -0.08, bs: 0.64, be: -1.42, fh: -0.86, fk: 1.12, fa: -0.22, bh: 0.72, bk: 0.78, ba: -0.98, bodyRot: 0 },
+    windup: { lean: -0.18, hy: -8, ht: -0.14, fs: -2.42, fe: -0.38, bs: 0.46, be: -1.52, fh: -0.42, fk: 0.78, fa: -0.12, bh: 0.48, bk: 0.58, ba: -0.88, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_HAOH_SHOKOHKEN: {
+    id: 'SP_HAOH_SHOKOHKEN', bucket: 'A', ico: '☄️', name: '霸王翔吼拳', origin: 'KOF·坂崎良',
+    role: 'ZONING', color: 0x0ea5e9, accentHex: '#38bdf8', cooldown: 96, idealRange: [180, 560],
+    summary: '巨型高速气功巨浪，伤害高削防猛，前摇略长',
+    move: { label: '霸王翔吼拳(巨波)', start: 15, active: 6, rec: 22, dmg: 96, meter: 10, hitstop: 8, kb: 78, launchVy: -4.2, onHit: 24, onBlock: 14, guardDmgBonus: 14, projectile: { kind: 'HADOUKEN', speed: 12.6, radius: 30, yOff: -76, color: 0x0ea5e9, core: 0xffffff, low: false, life: 74 }, box: { x: 26, y: -102, w: 66, h: 52 }, dashVx: 0.4 },
+    pose: { lean: 0.40, hy: 6, ht: -0.16, fs: -1.56, fe: -0.02, bs: -1.54, be: -0.04, fh: -0.66, fk: 0.72, fa: -0.06, bh: 0.68, bk: 0.36, ba: -0.96, bodyRot: 0 },
+    windup: { lean: -0.24, hy: 14, ht: 0.08, fs: 0.62, fe: -1.92, bs: 0.54, be: -1.88, fh: -0.40, fk: 0.86, fa: -0.36, bh: 0.62, bk: 0.68, ba: -0.94, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_KIKOKEN: {
+    id: 'SP_KIKOKEN', bucket: 'A', ico: '💠', name: '气功拳', origin: '街霸·春丽',
+    role: 'ZONING', color: 0x60a5fa, accentHex: '#93c5fd', cooldown: 62, idealRange: [130, 380],
+    summary: '慢速滞空掩护波，适合跟在波后面贴脸打择',
+    move: { label: '气功拳(掩护慢波)', start: 10, active: 5, rec: 15, dmg: 60, meter: 9, hitstop: 5, kb: 38, launchVy: 0, onHit: 18, onBlock: 13, projectile: { kind: 'HADOUKEN', speed: 7.4, radius: 21, yOff: -70, color: 0x60a5fa, core: 0xeff6ff, low: false, life: 88 }, box: { x: 24, y: -90, w: 54, h: 38 }, dashVx: 0.8 },
+    pose: { lean: 0.30, hy: 4, ht: -0.10, fs: -1.52, fe: -0.10, bs: -1.46, be: -0.12, fh: -0.54, fk: 0.60, fa: -0.06, bh: 0.58, bk: 0.34, ba: -0.92, bodyRot: 0 },
+    windup: { lean: -0.16, hy: 10, ht: 0.06, fs: 0.44, fe: -1.78, bs: 0.38, be: -1.76, fh: -0.34, fk: 0.70, fa: -0.30, bh: 0.54, bk: 0.54, ba: -0.90, bodyRot: 0 },
+    limb: 'frontHand',
+  },
   SP_SNAKE_WHIP: {
     id: 'SP_SNAKE_WHIP', bucket: 'A', ico: '🐍', name: '蛇使·长鞭抽打', origin: 'KOF·山崎龙二',
-    role: 'MID_POKE', color: 0x34d399, accentHex: '#34d399', cooldown: 54,
-    idealRange: [115, 245], summary: '超长距抽打鞭拳，专克中距前冲与立回试探',
-    move: {
-      label: '蛇使·长鞭抽打', start: 9, active: 7, rec: 16, dmg: 84, meter: 13, hitstop: 7, kb: 68, launchVy: -3.2, onHit: 22, onBlock: 12,
-      box: { x: 24, y: -102, w: 164, h: 48 }, dashVx: 5.2,
-    },
+    role: 'MID_POKE', color: 0x34d399, accentHex: '#34d399', cooldown: 56, idealRange: [115, 250],
+    summary: '超长距抽打鞭拳，专克中距前冲与立回试探',
+    move: { label: '蛇使·长鞭抽打', start: 9, active: 7, rec: 16, dmg: 82, meter: 10, hitstop: 7, kb: 68, launchVy: -3.2, onHit: 22, onBlock: 12, box: { x: 24, y: -102, w: 164, h: 48 }, dashVx: 5.2 },
     pose: { lean: 0.48, hy: 4, ht: -0.20, fs: -1.62, fe: -0.02, bs: 0.88, be: -1.15, fh: -0.82, fk: 0.78, fa: 0.04, bh: 0.78, bk: 0.24, ba: -1.02, bodyRot: 0 },
     windup: { lean: -0.26, hy: 8, ht: 0.12, fs: 0.86, fe: -1.78, bs: -0.42, be: -1.55, fh: -0.32, fk: 0.66, fa: -0.28, bh: 0.52, bk: 0.46, ba: -0.92, bodyRot: 0 },
     limb: 'frontHand',
   },
   SP_EARTHQUAKE: {
     id: 'SP_EARTHQUAKE', bucket: 'A', ico: '🌋', name: '地雷震', origin: 'KOF·大门五郎',
-    role: 'GROUND_TRAP', color: 0xf59e0b, accentHex: '#fbbf24', cooldown: 88,
-    idealRange: [110, 320], summary: '重拳砸地引发大范围震波，地面不可防，逼迫起跳',
-    move: {
-      label: '地雷震(地面不可防)', start: 16, active: 7, rec: 22, dmg: 92, meter: 14, hitstop: 9, kb: 60, launchVy: -7.8, onHit: 26, onBlock: 0,
-      groundUnblock: true, box: { x: -45, y: -36, w: 310, h: 36 }, dashVx: 0.5,
-    },
+    role: 'GROUND_TRAP', color: 0xf59e0b, accentHex: '#fbbf24', cooldown: 92, idealRange: [110, 320],
+    summary: '重拳砸地引发大范围震波，地面不可防，逼迫起跳',
+    move: { label: '地雷震(地面不可防)', start: 16, active: 7, rec: 22, dmg: 90, meter: 10, hitstop: 9, kb: 60, launchVy: -7.8, onHit: 26, onBlock: 0, groundUnblock: true, box: { x: -45, y: -36, w: 310, h: 36 }, dashVx: 0.5 },
     pose: { lean: 0.68, hy: 26, ht: 0.26, fs: -0.42, fe: -0.08, bs: -0.52, be: -0.10, fh: -0.96, fk: 1.48, fa: -0.52, bh: 0.78, bk: 1.24, ba: -0.95, bodyRot: 0 },
     windup: { lean: -0.22, hy: -14, ht: -0.18, fs: -2.68, fe: -0.35, bs: -2.42, be: -0.45, fh: -0.46, fk: 0.82, fa: 0.08, bh: 0.44, bk: 0.52, ba: -0.82, bodyRot: 0 },
     limb: 'frontHand',
   },
+  SP_OROCHINAGI: {
+    id: 'SP_OROCHINAGI', bucket: 'A', ico: '🔥', name: '大蛇薙·烈焰横斩', origin: 'KOF·草薙京',
+    role: 'MID_POKE', color: 0xef4444, accentHex: '#f87171', cooldown: 82, idealRange: [95, 235],
+    summary: '蓄力大范围赤炎横扫，中距霸道封位带击飞',
+    move: { label: '大蛇薙(赤炎横斩)', start: 13, active: 8, rec: 18, dmg: 104, meter: 11, hitstop: 9, kb: 92, launchVy: -6.8, onHit: 25, onBlock: 14, guardDmgBonus: 12, box: { x: 18, y: -118, w: 158, h: 82 }, dashVx: 6.2 },
+    pose: { lean: 0.46, hy: 2, ht: -0.18, fs: -1.78, fe: -0.04, bs: 0.74, be: -1.35, fh: -0.82, fk: 0.76, fa: 0.04, bh: 0.76, bk: 0.28, ba: -1.0, bodyRot: 0 },
+    windup: { lean: -0.32, hy: 10, ht: 0.14, fs: 0.96, fe: -1.68, bs: 0.62, be: -1.62, fh: -0.38, fk: 0.82, fa: -0.34, bh: 0.58, bk: 0.62, ba: -0.94, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_KACHOSEN: {
+    id: 'SP_KACHOSEN', bucket: 'A', ico: '🪭', name: '花蝶扇', origin: 'KOF·不知火舞',
+    role: 'ZONING', color: 0xf43f5e, accentHex: '#fb7185', cooldown: 54, idealRange: [155, 520],
+    summary: '高速旋转飞扇，出手轻快适合持续远程骚扰',
+    move: { label: '花蝶扇(飞扇)', start: 9, active: 4, rec: 15, dmg: 58, meter: 8, hitstop: 4, kb: 34, launchVy: 0, onHit: 16, onBlock: 11, projectile: { kind: 'HADOUKEN', speed: 13.0, radius: 15, yOff: -78, color: 0xf43f5e, core: 0xffe4e6, low: false, life: 68 }, box: { x: 24, y: -92, w: 48, h: 36 }, dashVx: 0.8 },
+    pose: { lean: 0.30, hy: 2, ht: -0.12, fs: -1.64, fe: -0.04, bs: 0.58, be: -1.48, fh: -0.52, fk: 0.56, fa: -0.04, bh: 0.56, bk: 0.30, ba: -0.86, bodyRot: 0 },
+    windup: { lean: -0.18, hy: 6, ht: 0.08, fs: 0.64, fe: -1.68, bs: -0.36, be: -1.52, fh: -0.30, fk: 0.62, fa: -0.26, bh: 0.48, bk: 0.42, ba: -0.88, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+
+  // === 桶 B（10 招）：突进 / 连段 / 压制 / 指令投 ===
   SP_TATSUMAKI: {
     id: 'SP_TATSUMAKI', bucket: 'B', ico: '🌪', name: '龙卷旋风脚', origin: '街霸·隆/肯',
-    role: 'RUSH_THROUGH', color: 0x06b6d4, accentHex: '#22d3ee', cooldown: 66,
-    idealRange: [110, 275], summary: '腾空旋转多段推进踢，可穿越飞行道具',
-    move: {
-      label: '龙卷旋风脚(穿波3段)', start: 7, active: 20, rec: 15, dmg: 34, meter: 12, hitstop: 5, kb: 48, launchVy: -5.2, onHit: 20, onBlock: 11,
-      multiHits: 3, multiInterval: 6, projectileInvuln: true, spinKick: true,
-      box: { x: -24, y: -108, w: 126, h: 66 }, dashVx: 9.8,
-    },
+    role: 'RUSH_THROUGH', color: 0x06b6d4, accentHex: '#22d3ee', cooldown: 68, idealRange: [110, 275],
+    summary: '腾空旋转多段推进踢，可穿越飞行道具',
+    move: { label: '龙卷旋风脚(穿波3段)', start: 7, active: 20, rec: 15, dmg: 32, meter: 9, hitstop: 5, kb: 48, launchVy: -5.2, onHit: 20, onBlock: 11, multiHits: 3, multiInterval: 6, projectileInvuln: true, spinKick: true, box: { x: -24, y: -108, w: 126, h: 66 }, dashVx: 9.8 },
     pose: { lean: -0.14, hy: -18, ht: 0.06, fs: 0.54, fe: -1.42, bs: -0.54, be: -1.42, fh: -1.72, fk: 0.04, fa: 0.28, bh: 0.96, bk: 1.56, ba: 0.34, bodyRot: 0 },
     windup: { lean: 0.24, hy: 12, ht: -0.06, fs: -0.84, fe: -1.62, bs: 0.48, be: -1.55, fh: -0.46, fk: 0.96, fa: -0.32, bh: 0.58, bk: 0.82, ba: -0.92, bodyRot: 0 },
     limb: 'frontFoot',
   },
   SP_AOI_HANA: {
     id: 'SP_AOI_HANA', bucket: 'B', ico: '🔥', name: '葵花三段', origin: 'KOF·八神庵',
-    role: 'REKKA', color: 0xf97316, accentHex: '#fb923c', cooldown: 58,
-    idealRange: [75, 195], summary: '经典三段派生连击，三段带中段下砸浮空',
-    move: {
-      label: '葵花·一段', start: 7, active: 5, rec: 13, dmg: 64, meter: 10, hitstop: 6, kb: 34, launchVy: 0, onHit: 20, onBlock: 11,
-      rekkaStage: 1, box: { x: 24, y: -96, w: 98, h: 46 }, dashVx: 7.4,
-    },
+    role: 'REKKA', color: 0xf97316, accentHex: '#fb923c', cooldown: 58, idealRange: [75, 195],
+    summary: '经典三段派生连击，三段带中段下砸浮空',
+    move: { label: '葵花·一段', start: 7, active: 5, rec: 13, dmg: 62, meter: 8, hitstop: 6, kb: 34, launchVy: 0, onHit: 20, onBlock: 11, rekkaStage: 1, box: { x: 24, y: -96, w: 98, h: 46 }, dashVx: 7.4 },
     pose: { lean: 0.44, hy: 4, ht: -0.18, fs: -1.68, fe: -0.03, bs: 0.66, be: -1.65, fh: -0.74, fk: 0.72, fa: 0.02, bh: 0.68, bk: 0.24, ba: -0.92, bodyRot: 0 },
     windup: { lean: -0.22, hy: 10, ht: 0.08, fs: 0.68, fe: -1.88, bs: -0.46, be: -1.58, fh: -0.36, fk: 0.86, fa: -0.40, bh: 0.56, bk: 0.72, ba: -0.95, bodyRot: 0 },
     limb: 'frontHand',
   },
   SP_HYAKURETSU: {
     id: 'SP_HYAKURETSU', bucket: 'B', ico: '⚡', name: '百裂脚', origin: '街霸·春丽',
-    role: 'MULTI_PRESSURE', color: 0x60a5fa, accentHex: '#93c5fd', cooldown: 62,
-    idealRange: [65, 165], summary: '高速4段连环踢击，疯狂压制并大幅削减防御条',
-    move: {
-      label: '百裂脚(4段连踢)', start: 6, active: 22, rec: 14, dmg: 27, meter: 13, hitstop: 4, kb: 30, launchVy: -2.2, onHit: 18, onBlock: 12,
-      multiHits: 4, multiInterval: 5, guardDmgBonus: 10, flurryKick: true,
-      box: { x: 22, y: -102, w: 108, h: 64 }, dashVx: 3.4,
-    },
+    role: 'MULTI_PRESSURE', color: 0x60a5fa, accentHex: '#93c5fd', cooldown: 64, idealRange: [65, 165],
+    summary: '高速4段连环踢击，疯狂压制并大幅削减防御条',
+    move: { label: '百裂脚(4段连踢)', start: 6, active: 22, rec: 14, dmg: 25, meter: 9, hitstop: 4, kb: 30, launchVy: -2.2, onHit: 18, onBlock: 12, multiHits: 4, multiInterval: 5, guardDmgBonus: 9, flurryKick: true, box: { x: 22, y: -102, w: 108, h: 64 }, dashVx: 3.4 },
     pose: { lean: -0.26, hy: -4, ht: 0.14, fs: 0.58, fe: -1.35, bs: -0.74, be: -1.38, fh: -1.86, fk: 0.05, fa: 0.30, bh: 0.28, bk: 0.22, ba: -0.50, bodyRot: 0 },
     windup: { lean: 0.14, hy: 8, ht: -0.04, fs: -0.64, fe: -1.56, bs: 0.34, be: -1.58, fh: -0.92, fk: 1.56, fa: 0.18, bh: 0.34, bk: 0.36, ba: -0.70, bodyRot: 0 },
     limb: 'frontFoot',
   },
   SP_SPD_GRAB: {
     id: 'SP_SPD_GRAB', bucket: 'B', ico: '💥', name: '螺旋打桩', origin: '街霸·桑吉尔夫',
-    role: 'CMD_GRAB', color: 0xfb7185, accentHex: '#fb7185', cooldown: 76,
-    idealRange: [30, 122], summary: '近身不可防超强指令投！破龟神技，空抓硬直大',
-    move: {
-      label: '螺旋打桩(不可防指令投)', start: 5, active: 4, rec: 22, dmg: 138, meter: 16, hitstop: 12, kb: 125, launchVy: -9.8, onHit: 30, onBlock: 0,
-      unblock: true, commandGrab: true, box: { x: 6, y: -108, w: 104, h: 86 }, dashVx: 3.8,
-    },
+    role: 'CMD_GRAB', color: 0xfb7185, accentHex: '#fb7185', cooldown: 78, idealRange: [30, 122],
+    summary: '近身不可防超强指令投！破龟神技，空抓硬直大',
+    move: { label: '螺旋打桩(不可防指令投)', start: 5, active: 4, rec: 22, dmg: 134, meter: 12, hitstop: 12, kb: 125, launchVy: -9.8, onHit: 30, onBlock: 0, unblock: true, commandGrab: true, box: { x: 6, y: -108, w: 104, h: 86 }, dashVx: 3.8 },
     pose: { lean: 0.48, hy: 4, ht: -0.18, fs: -1.52, fe: -0.32, bs: -1.38, be: -0.38, fh: -0.72, fk: 0.72, fa: 0.0, bh: 0.62, bk: 0.34, ba: -0.94, bodyRot: 0 },
     windup: { lean: -0.24, hy: 12, ht: 0.08, fs: 0.56, fe: -1.42, bs: 0.44, be: -1.48, fh: -0.38, fk: 0.82, fa: -0.36, bh: 0.54, bk: 0.56, ba: -0.92, bodyRot: 0 },
     limb: 'frontHand',
   },
+  SP_ARAGAMI: {
+    id: 'SP_ARAGAMI', bucket: 'B', ico: '🥊', name: '百十四式·荒咬', origin: 'KOF·草薙京',
+    role: 'RUSH_THROUGH', color: 0xf59e0b, accentHex: '#fbbf24', cooldown: 58, idealRange: [70, 185],
+    summary: '刚猛前冲焰拳，附带前半段霸体强行破招',
+    move: { label: '荒咬(焰拳突进)', start: 8, active: 6, rec: 15, dmg: 92, meter: 10, hitstop: 8, kb: 74, launchVy: -4.8, onHit: 23, onBlock: 13, hasArmor: true, box: { x: 22, y: -100, w: 108, h: 52 }, dashVx: 9.2 },
+    pose: { lean: 0.52, hy: 6, ht: -0.22, fs: -1.66, fe: -0.02, bs: 0.72, be: -1.58, fh: -0.82, fk: 0.82, fa: 0.0, bh: 0.74, bk: 0.28, ba: -0.98, bodyRot: 0 },
+    windup: { lean: -0.22, hy: 12, ht: 0.10, fs: 0.74, fe: -1.86, bs: -0.38, be: -1.58, fh: -0.38, fk: 0.88, fa: -0.38, bh: 0.58, bk: 0.74, ba: -0.94, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_BURN_KNUCKLE: {
+    id: 'SP_BURN_KNUCKLE', bucket: 'B', ico: '👊', name: '火焰冲拳', origin: 'KOF·特瑞',
+    role: 'RUSH_THROUGH', color: 0xef4444, accentHex: '#f87171', cooldown: 64, idealRange: [110, 265],
+    summary: '长距高速爆炎直冲拳，中远距瞬间贴脸打穿',
+    move: { label: '火焰冲拳(长距突进)', start: 9, active: 8, rec: 16, dmg: 96, meter: 10, hitstop: 8, kb: 96, launchVy: -5.6, onHit: 24, onBlock: 12, box: { x: 20, y: -100, w: 118, h: 52 }, dashVx: 12.6 },
+    pose: { lean: 0.58, hy: 6, ht: -0.24, fs: -1.64, fe: -0.02, bs: 0.86, be: -1.42, fh: -0.88, fk: 0.86, fa: 0.02, bh: 0.84, bk: 0.26, ba: -1.02, bodyRot: 0 },
+    windup: { lean: -0.26, hy: 12, ht: 0.12, fs: 0.84, fe: -1.84, bs: -0.42, be: -1.52, fh: -0.38, fk: 0.84, fa: -0.36, bh: 0.56, bk: 0.68, ba: -0.94, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_SPINNING_BIRD: {
+    id: 'SP_SPINNING_BIRD', bucket: 'B', ico: '🌀', name: '回旋鹤脚蹴', origin: '街霸·春丽',
+    role: 'MULTI_PRESSURE', color: 0x38bdf8, accentHex: '#7dd3fc', cooldown: 70, idealRange: [95, 245],
+    summary: '倒立旋转4段横扫推进踢，穿波兼强压制',
+    move: { label: '回旋鹤脚蹴(4段)', start: 8, active: 22, rec: 15, dmg: 26, meter: 10, hitstop: 4, kb: 44, launchVy: -4.2, onHit: 19, onBlock: 11, multiHits: 4, multiInterval: 5, projectileInvuln: true, spinKick: true, box: { x: -28, y: -102, w: 132, h: 60 }, dashVx: 8.8 },
+    pose: { lean: -0.18, hy: -14, ht: 0.08, fs: 0.62, fe: -1.32, bs: -0.62, be: -1.32, fh: -1.78, fk: 0.04, fa: 0.30, bh: 1.42, bk: 0.10, ba: 0.32, bodyRot: 0 },
+    windup: { lean: 0.22, hy: 14, ht: -0.04, fs: -0.82, fe: -1.58, bs: 0.46, be: -1.52, fh: -0.44, fk: 0.94, fa: -0.30, bh: 0.56, bk: 0.80, ba: -0.90, bodyRot: 0 },
+    limb: 'frontFoot',
+  },
+  SP_KUZUKAZE: {
+    id: 'SP_KUZUKAZE', bucket: 'B', ico: '💨', name: '屑风·换位指令投', origin: 'KOF·八神庵',
+    role: 'CMD_GRAB', color: 0xc084fc, accentHex: '#d8b4fe', cooldown: 72, idealRange: [28, 114],
+    summary: '不可防近身拉扯破防投，把对手拉到身前制造大破绽',
+    move: { label: '屑风(破防指令投)', start: 4, active: 4, rec: 19, dmg: 88, meter: 11, hitstop: 10, kb: 32, launchVy: -4.5, onHit: 34, onBlock: 0, unblock: true, commandGrab: true, box: { x: 8, y: -106, w: 96, h: 82 }, dashVx: 3.4 },
+    pose: { lean: 0.42, hy: 4, ht: -0.16, fs: -1.48, fe: -0.36, bs: -1.34, be: -0.42, fh: -0.66, fk: 0.68, fa: -0.02, bh: 0.58, bk: 0.32, ba: -0.90, bodyRot: 0 },
+    windup: { lean: -0.18, hy: 10, ht: 0.06, fs: 0.48, fe: -1.48, bs: 0.38, be: -1.50, fh: -0.36, fk: 0.78, fa: -0.34, bh: 0.50, bk: 0.52, ba: -0.90, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_CRACK_SHOOT: {
+    id: 'SP_CRACK_SHOOT', bucket: 'B', ico: '🦅', name: '倒跃踢', origin: 'KOF·特瑞',
+    role: 'MULTI_PRESSURE', color: 0xfb923c, accentHex: '#fdba74', cooldown: 60, idealRange: [85, 215],
+    summary: '腾空前翻下劈腿，中段破蹲防兼越过贴地波',
+    move: { label: '倒跃踢(中段下劈)', start: 11, active: 8, rec: 14, dmg: 88, meter: 10, hitstop: 8, kb: 64, launchVy: -5.4, onHit: 23, onBlock: 13, overhead: true, projectileInvuln: true, box: { x: 18, y: -124, w: 108, h: 76 }, dashVx: 8.6 },
+    pose: { lean: 0.42, hy: -16, ht: 0.14, fs: -1.12, fe: -0.22, bs: 0.64, be: -1.28, fh: -1.84, fk: 0.06, fa: 0.28, bh: 0.72, bk: 0.92, ba: 0.22, bodyRot: 0 },
+    windup: { lean: -0.18, hy: 8, ht: -0.08, fs: -0.92, fe: -1.52, bs: 0.44, be: -1.48, fh: -0.58, fk: 1.18, fa: -0.22, bh: 0.52, bk: 0.78, ba: -0.86, bodyRot: 0 },
+    limb: 'frontFoot',
+  },
+  SP_PHOENIX_KICK: {
+    id: 'SP_PHOENIX_KICK', bucket: 'B', ico: '🪶', name: '飞燕斩·连环蹴', origin: 'KOF·金家藩',
+    role: 'MULTI_PRESSURE', color: 0x34d399, accentHex: '#6ee7b7', cooldown: 66, idealRange: [85, 225],
+    summary: '疾风突进3段凌空连踢，压制与连段收尾俱佳',
+    move: { label: '飞燕连环蹴(3段)', start: 7, active: 18, rec: 14, dmg: 32, meter: 9, hitstop: 5, kb: 52, launchVy: -5.8, onHit: 21, onBlock: 12, multiHits: 3, multiInterval: 5, flurryKick: true, box: { x: 16, y: -112, w: 112, h: 68 }, dashVx: 8.4 },
+    pose: { lean: -0.24, hy: -8, ht: 0.14, fs: 0.56, fe: -1.34, bs: -0.70, be: -1.36, fh: -1.88, fk: 0.04, fa: 0.30, bh: 0.32, bk: 0.26, ba: -0.54, bodyRot: 0 },
+    windup: { lean: 0.18, hy: 8, ht: -0.06, fs: -0.68, fe: -1.56, bs: 0.38, be: -1.56, fh: -0.88, fk: 1.50, fa: 0.18, bh: 0.36, bk: 0.38, ba: -0.72, bodyRot: 0 },
+    limb: 'frontFoot',
+  },
+
+  // === 桶 C（10 招）：对空升龙 / 当身反击 / 霸体 / 绕背机动 ===
   SP_SHORYUKEN: {
     id: 'SP_SHORYUKEN', bucket: 'C', ico: '🔥', name: '升龙拳', origin: '街霸·肯 / KOF·京',
-    role: 'ANTI_AIR', color: 0xef4444, accentHex: '#f87171', cooldown: 78,
-    idealRange: [35, 130], summary: '起手8帧无敌烈焰冲天对空；空放收招极大慎用',
-    move: {
-      label: '升龙拳(无敌对空)', start: 4, active: 9, rec: 28, dmg: 114, meter: 14, hitstop: 10, kb: 78, launchVy: -11.4, onHit: 28, onBlock: 10,
-      invulnFrames: 8, risingDp: true, box: { x: 18, y: -154, w: 82, h: 118 }, dashVx: 3.4,
-    },
+    role: 'ANTI_AIR', color: 0xef4444, accentHex: '#f87171', cooldown: 74, idealRange: [30, 130],
+    summary: '起手8帧无敌烈焰冲天对空与起身凹招神技',
+    move: { label: '升龙拳(无敌对空)', start: 4, active: 9, rec: 26, dmg: 110, meter: 10, hitstop: 10, kb: 78, launchVy: -11.4, onHit: 28, onBlock: 10, invulnFrames: 8, risingDp: true, box: { x: 18, y: -154, w: 82, h: 118 }, dashVx: 3.4 },
     pose: { lean: -0.14, hy: -26, ht: -0.32, fs: -2.88, fe: -0.05, bs: 0.62, be: -1.32, fh: -1.28, fk: 1.56, fa: 0.38, bh: 0.16, bk: 0.14, ba: 0.36, bodyRot: 0 },
     windup: { lean: 0.36, hy: 22, ht: 0.18, fs: 0.54, fe: -1.88, bs: -0.46, be: -1.48, fh: -0.66, fk: 1.32, fa: -0.55, bh: 0.66, bk: 1.12, ba: -0.95, bodyRot: 0 },
     limb: 'frontHand',
   },
   SP_ATEMI_PARRY: {
     id: 'SP_ATEMI_PARRY', bucket: 'C', ico: '🛡', name: '当身反击', origin: 'KOF·吉斯',
-    role: 'COUNTER', color: 0x10b981, accentHex: '#34d399', cooldown: 70,
-    idealRange: [40, 155], summary: '主动摆出18帧当身架势，架住打击瞬间雷电反斩',
-    move: {
-      label: '当身反击架势', start: 2, active: 18, rec: 14, dmg: 0, meter: 6, hitstop: 0, kb: 0, launchVy: 0, onHit: 0, onBlock: 0,
-      counterStance: true, box: null, dashVx: 0,
-    },
+    role: 'COUNTER', color: 0x10b981, accentHex: '#34d399', cooldown: 105, idealRange: [35, 160],
+    summary: '主动摆出13帧高风险当身架势，卡点架住打击瞬间雷电反斩',
+    move: { label: '当身反击架势', start: 3, active: 13, rec: 16, dmg: 0, meter: 5, hitstop: 0, kb: 0, launchVy: 0, onHit: 0, onBlock: 0, counterStance: true, box: null, dashVx: 0 },
     pose: { lean: 0.16, hy: 2, ht: -0.06, fs: -1.82, fe: -0.26, bs: 0.38, be: -1.52, fh: -0.52, fk: 0.56, fa: -0.04, bh: 0.48, bk: 0.28, ba: -0.76, bodyRot: 0 },
     windup: { lean: 0.10, hy: 6, ht: 0.0, fs: -1.25, fe: -1.35, bs: 0.12, be: -1.65, fh: -0.42, fk: 0.58, fa: -0.14, bh: 0.44, bk: 0.36, ba: -0.80, bodyRot: 0 },
     limb: 'frontHand',
   },
   SP_ARMOR_SHOULDER: {
     id: 'SP_ARMOR_SHOULDER', bucket: 'C', ico: '🦏', name: '霸体铁山靠', origin: 'KOF·七枷社',
-    role: 'ARMOR_RUSH', color: 0xfbbf24, accentHex: '#fbbf24', cooldown: 72,
-    idealRange: [65, 195], summary: '金红霸体顶招强行突进撞飞，专克连段压制',
-    move: {
-      label: '霸体铁山靠(抗打断)', start: 9, active: 8, rec: 16, dmg: 106, meter: 14, hitstop: 10, kb: 126, launchVy: -7.8, onHit: 28, onBlock: 14,
-      hasArmor: true, blowback: true, box: { x: 18, y: -112, w: 122, h: 72 }, dashVx: 10.6,
-    },
+    role: 'ARMOR_RUSH', color: 0xfbbf24, accentHex: '#fbbf24', cooldown: 82, idealRange: [65, 195],
+    summary: '金红霸体顶招强行突进撞飞，专克连段压制',
+    move: { label: '霸体铁山靠(抗打断)', start: 9, active: 8, rec: 17, dmg: 102, meter: 10, hitstop: 10, kb: 126, launchVy: -7.8, onHit: 28, onBlock: 14, hasArmor: true, blowback: true, box: { x: 18, y: -112, w: 122, h: 72 }, dashVx: 10.6 },
     pose: { lean: 0.64, hy: 10, ht: -0.34, fs: -0.45, fe: -1.95, bs: 0.62, be: -1.65, fh: -0.92, fk: 0.94, fa: -0.02, bh: 0.86, bk: 0.32, ba: -1.05, bodyRot: 0 },
     windup: { lean: -0.24, hy: 14, ht: 0.14, fs: 0.72, fe: -1.78, bs: 0.44, be: -1.62, fh: -0.42, fk: 0.96, fa: -0.44, bh: 0.58, bk: 0.84, ba: -0.95, bodyRot: 0 },
     limb: 'frontHand',
   },
   SP_ASHURA_WARP: {
     id: 'SP_ASHURA_WARP', bucket: 'C', ico: '👻', name: '阿修罗闪空', origin: '街霸·豪鬼',
-    role: 'TELEPORT', color: 0xc084fc, accentHex: '#c084fc', cooldown: 82,
-    idealRange: [90, 420], summary: '全身无敌化作残影瞬间穿身绕背，躲波偷袭神技',
-    move: {
-      label: '阿修罗闪空(穿身瞬移)', start: 5, active: 10, rec: 10, dmg: 0, meter: 8, hitstop: 0, kb: 0, launchVy: 0, onHit: 0, onBlock: 0,
-      invulnFrames: 15, teleportCrossup: true, box: null, dashVx: 0,
-    },
+    role: 'TELEPORT', color: 0xc084fc, accentHex: '#c084fc', cooldown: 140, idealRange: [110, 420],
+    summary: '全身无敌化作残影瞬间穿身绕背，躲波偷袭神技',
+    move: { label: '阿修罗闪空(穿身瞬移)', start: 5, active: 10, rec: 11, dmg: 0, meter: 6, hitstop: 0, kb: 0, launchVy: 0, onHit: 0, onBlock: 0, invulnFrames: 15, teleportCrossup: true, box: null, dashVx: 0 },
     pose: { lean: 0.58, hy: 6, ht: -0.24, fs: -0.42, fe: -1.76, bs: 0.82, be: -1.42, fh: -0.78, fk: 0.94, fa: -0.10, bh: 0.72, bk: 0.62, ba: -0.84, bodyRot: 0 },
     windup: { lean: 0.22, hy: 12, ht: -0.10, fs: -0.92, fe: -1.92, bs: -0.68, be: -1.86, fh: -0.54, fk: 0.88, fa: -0.34, bh: 0.54, bk: 0.76, ba: -0.92, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_FLASH_KICK: {
+    id: 'SP_FLASH_KICK', bucket: 'C', ico: '🌙', name: '脚刀·月面空翻', origin: '街霸·古烈',
+    role: 'ANTI_AIR', color: 0xfacc15, accentHex: '#fde047', cooldown: 74, idealRange: [30, 145],
+    summary: '无敌后空翻巨大月牙脚刀，超宽对空与近身反杀',
+    move: { label: '脚刀(无敌对空)', start: 4, active: 9, rec: 25, dmg: 108, meter: 10, hitstop: 10, kb: 84, launchVy: -11.0, onHit: 27, onBlock: 10, invulnFrames: 8, risingDp: true, box: { x: 10, y: -156, w: 98, h: 118 }, dashVx: 2.2 },
+    pose: { lean: -0.32, hy: -24, ht: -0.24, fs: 0.58, fe: -1.24, bs: -0.68, be: -1.32, fh: -2.18, fk: 0.04, fa: 0.34, bh: 0.42, bk: 0.32, ba: 0.28, bodyRot: 0 },
+    windup: { lean: 0.28, hy: 22, ht: 0.16, fs: -0.62, fe: -1.68, bs: 0.42, be: -1.52, fh: -0.78, fk: 1.44, fa: -0.45, bh: 0.68, bk: 1.18, ba: -0.92, bodyRot: 0 },
+    limb: 'frontFoot',
+  },
+  SP_ONI_YAKI: {
+    id: 'SP_ONI_YAKI', bucket: 'C', ico: '🟣', name: '鬼烧·苍炎升龙', origin: 'KOF·八神庵',
+    role: 'ANTI_AIR', color: 0xa855f7, accentHex: '#c084fc', cooldown: 76, idealRange: [30, 138],
+    summary: '紫炎缠身无敌冲天爪击，对空判定极大且高伤',
+    move: { label: '鬼烧(苍炎无敌对空)', start: 4, active: 10, rec: 26, dmg: 116, meter: 10, hitstop: 10, kb: 82, launchVy: -11.8, onHit: 28, onBlock: 10, invulnFrames: 9, risingDp: true, box: { x: 16, y: -158, w: 88, h: 122 }, dashVx: 3.8 },
+    pose: { lean: -0.18, hy: -26, ht: -0.34, fs: -2.92, fe: -0.04, bs: 0.66, be: -1.30, fh: -1.30, fk: 1.58, fa: 0.38, bh: 0.18, bk: 0.16, ba: 0.36, bodyRot: 0 },
+    windup: { lean: 0.34, hy: 20, ht: 0.16, fs: 0.56, fe: -1.86, bs: -0.44, be: -1.48, fh: -0.64, fk: 1.30, fa: -0.52, bh: 0.64, bk: 1.10, ba: -0.94, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_RISING_TACKLE: {
+    id: 'SP_RISING_TACKLE', bucket: 'C', ico: '🌪', name: '倒跃冲天钻', origin: 'KOF·特瑞',
+    role: 'ANTI_AIR', color: 0xf97316, accentHex: '#fb923c', cooldown: 78, idealRange: [30, 135],
+    summary: '倒立旋转3段升天钻击，对空防跳与打康爆发极强',
+    move: { label: '倒跃冲天钻(3段对空)', start: 5, active: 15, rec: 24, dmg: 38, meter: 10, hitstop: 6, kb: 74, launchVy: -11.2, onHit: 27, onBlock: 10, invulnFrames: 7, multiHits: 3, multiInterval: 4, risingDp: true, spinKick: true, box: { x: 10, y: -154, w: 88, h: 118 }, dashVx: 2.8 },
+    pose: { lean: -0.12, hy: -24, ht: -0.26, fs: 0.48, fe: -1.36, bs: -0.48, be: -1.36, fh: -1.96, fk: 0.08, fa: 0.30, bh: 0.88, bk: 1.38, ba: 0.32, bodyRot: 0 },
+    windup: { lean: 0.32, hy: 20, ht: 0.16, fs: 0.50, fe: -1.82, bs: -0.42, be: -1.48, fh: -0.62, fk: 1.28, fa: -0.50, bh: 0.62, bk: 1.08, ba: -0.92, bodyRot: 0 },
+    limb: 'frontFoot',
+  },
+  SP_RAIJINKEN: {
+    id: 'SP_RAIJINKEN', bucket: 'C', ico: '⚡', name: '雷光拳', origin: 'KOF·二阶堂红丸',
+    role: 'ANTI_AIR', color: 0x38bdf8, accentHex: '#7dd3fc', cooldown: 68, idealRange: [45, 165],
+    summary: '周身爆发球形高压雷电，近中距防跳与压起身神技',
+    move: { label: '雷光拳(球形雷电)', start: 6, active: 12, rec: 18, dmg: 94, meter: 10, hitstop: 9, kb: 88, launchVy: -8.2, onHit: 26, onBlock: 13, guardDmgBonus: 10, box: { x: 8, y: -138, w: 124, h: 106 }, dashVx: 1.6 },
+    pose: { lean: 0.12, hy: -6, ht: -0.18, fs: -2.28, fe: -0.06, bs: -0.52, be: -1.42, fh: -0.62, fk: 0.66, fa: -0.04, bh: 0.58, bk: 0.36, ba: -0.92, bodyRot: 0 },
+    windup: { lean: -0.14, hy: 12, ht: 0.08, fs: 0.52, fe: -1.88, bs: 0.42, be: -1.78, fh: -0.38, fk: 0.82, fa: -0.36, bh: 0.54, bk: 0.64, ba: -0.92, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_HEADBUTT_ARMOR: {
+    id: 'SP_HEADBUTT_ARMOR', bucket: 'C', ico: '🪖', name: '霸体冲天头槌', origin: '街霸·本田',
+    role: 'ARMOR_RUSH', color: 0x10b981, accentHex: '#34d399', cooldown: 78, idealRange: [75, 240],
+    summary: '霸体水平鱼雷突击，硬吃普通打击直接撞飞对手',
+    move: { label: '霸体头槌(鱼雷撞击)', start: 8, active: 10, rec: 17, dmg: 100, meter: 10, hitstop: 10, kb: 122, launchVy: -7.2, onHit: 27, onBlock: 13, hasArmor: true, blowback: true, box: { x: 14, y: -108, w: 126, h: 66 }, dashVx: 11.8 },
+    pose: { lean: 0.72, hy: 8, ht: -0.38, fs: 0.68, fe: -1.42, bs: 0.76, be: -1.38, fh: -0.84, fk: 0.92, fa: -0.08, bh: 0.88, bk: 0.34, ba: -1.04, bodyRot: 0 },
+    windup: { lean: -0.26, hy: 14, ht: 0.14, fs: 0.68, fe: -1.76, bs: 0.42, be: -1.60, fh: -0.42, fk: 0.94, fa: -0.42, bh: 0.56, bk: 0.82, ba: -0.94, bodyRot: 0 },
+    limb: 'frontHand',
+  },
+  SP_BLUE_MARY_COUNTER: {
+    id: 'SP_BLUE_MARY_COUNTER', bucket: 'C', ico: '⛓️', name: '玫瑰反击架势', origin: 'KOF·玛丽',
+    role: 'COUNTER', color: 0xf472b6, accentHex: '#f9a8d4', cooldown: 105, idealRange: [35, 160],
+    summary: '贴身13帧柔术反关节架势，卡点架住打击瞬间重摔反杀',
+    move: { label: '玫瑰反击架势', start: 3, active: 13, rec: 16, dmg: 0, meter: 5, hitstop: 0, kb: 0, launchVy: 0, onHit: 0, onBlock: 0, counterStance: true, box: null, dashVx: 0 },
+    pose: { lean: 0.18, hy: 4, ht: -0.08, fs: -1.76, fe: -0.32, bs: 0.42, be: -1.48, fh: -0.54, fk: 0.58, fa: -0.04, bh: 0.50, bk: 0.30, ba: -0.78, bodyRot: 0 },
+    windup: { lean: 0.10, hy: 6, ht: 0.0, fs: -1.22, fe: -1.38, bs: 0.14, be: -1.62, fh: -0.42, fk: 0.58, fa: -0.14, bh: 0.44, bk: 0.36, ba: -0.80, bodyRot: 0 },
     limb: 'frontHand',
   },
 };
 
 const SKILL_BUCKETS = {
-  A: ['SP_HADOUKEN', 'SP_YAMIBARAI', 'SP_SNAKE_WHIP', 'SP_EARTHQUAKE'],
-  B: ['SP_TATSUMAKI', 'SP_AOI_HANA', 'SP_HYAKURETSU', 'SP_SPD_GRAB'],
-  C: ['SP_SHORYUKEN', 'SP_ATEMI_PARRY', 'SP_ARMOR_SHOULDER', 'SP_ASHURA_WARP'],
+  A: ['SP_HADOUKEN', 'SP_YAMIBARAI', 'SP_SONIC_BOOM', 'SP_POWER_WAVE', 'SP_HAOH_SHOKOHKEN', 'SP_KIKOKEN', 'SP_SNAKE_WHIP', 'SP_EARTHQUAKE', 'SP_OROCHINAGI', 'SP_KACHOSEN'],
+  B: ['SP_TATSUMAKI', 'SP_AOI_HANA', 'SP_HYAKURETSU', 'SP_SPD_GRAB', 'SP_ARAGAMI', 'SP_BURN_KNUCKLE', 'SP_SPINNING_BIRD', 'SP_KUZUKAZE', 'SP_CRACK_SHOOT', 'SP_PHOENIX_KICK'],
+  C: ['SP_SHORYUKEN', 'SP_ATEMI_PARRY', 'SP_ARMOR_SHOULDER', 'SP_ASHURA_WARP', 'SP_FLASH_KICK', 'SP_ONI_YAKI', 'SP_RISING_TACKLE', 'SP_RAIJINKEN', 'SP_HEADBUTT_ARMOR', 'SP_BLUE_MARY_COUNTER'],
 };
 
+const recentRolledSkillIds = [];
 function rollRandomThreeSkills(avoidIds = []) {
   const pickBucket = (arr) => {
-    const fresh = arr.filter((id) => !avoidIds.includes(id));
-    const pool = (fresh.length && Math.random() < 0.78) ? fresh : arr;
-    return pool[Math.floor(Math.random() * pool.length)];
+    const hardAvoid = new Set(avoidIds);
+    const softAvoid = new Set(recentRolledSkillIds.slice(-15));
+    const best = arr.filter((id) => !hardAvoid.has(id) && !softAvoid.has(id));
+    const mid = arr.filter((id) => !hardAvoid.has(id));
+    const pool = best.length ? best : (mid.length ? mid : arr);
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    recentRolledSkillIds.push(chosen);
+    if (recentRolledSkillIds.length > 24) recentRolledSkillIds.shift();
+    return chosen;
   };
   return [pickBucket(SKILL_BUCKETS.A), pickBucket(SKILL_BUCKETS.B), pickBucket(SKILL_BUCKETS.C)];
 }
@@ -934,6 +1079,14 @@ const GROUND_Y = 430;
 const STAGE_WIDTH = 1920, STAGE_LEFT = 90, STAGE_RIGHT = 1830, MAX_SEPARATION = 740;
 let enableRelationships = true, currentStage = 'neon_rooftop', humanP1 = false, showHitboxes = false, fairCompetitiveMode = false;
 let projectiles = [];
+let kof3v3Mode = true;
+let kofRoundNum = 1;
+let roundTransitionTimer = 0;
+let introAnimTimer = 0;
+let introActors = [];
+let teamP1Roster = [], teamP2Roster = [];
+let teamP1Idx = 0, teamP2Idx = 0;
+let teamP1Fighters = [], teamP2Fighters = [];
 let llmCfg = { baseUrl: '', apiKey: '', model: '' };
 const llmStats = { ok: 0, fail: 0, lastMs: 0, lastTtftMs: 0, lastErr: '' };
 let tick = 0, animTick = 0, timerSec = 99, hitstop = 0, shakeTimer = 0, shakeDirX = 0, shakeDirY = 0, camZoom = 1.0, camX = 960;
@@ -995,6 +1148,10 @@ function initRenderer() {
       pixiStageBgSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
       pixiStageBgSprite.visible = false;
       worldLayer.addChild(pixiStageBgSprite);
+      window.__f2dBenchLayer = new PIXI.Container();
+      window.__f2dActiveLayer = new PIXI.Container();
+      worldLayer.addChild(window.__f2dBenchLayer);
+      worldLayer.addChild(window.__f2dActiveLayer);
       worldLayer.addChild(fxGfx);
       worldLayer.addChild(hitboxGfx);
       pixiApp.stage.addChild(worldLayer);
@@ -1283,8 +1440,6 @@ function createPixiFighterRig(f) {
   bubbleWrap.addChild(bubbleBg, bubbleTxt);
   bubbleWrap.visible = false;
   uiOverlayGfx.addChild(bubbleWrap);
-
-  worldLayer.addChild(root);
   const rig = { root, shadow, refl, body, boneLayer, customSprite, pelvis, torso, coatTailG, head, faceG, scarfG, bh, bk, ba, fh, fk, fa, bs, be, fs, fe, auraG, bubbleWrap, bubbleBg, bubbleTxt, mainCol, scarfCol, torsoLen };
   applyCustomFighterSpriteToRig(f.side, rig);
   return rig;
@@ -1448,7 +1603,7 @@ function createFighter(side, cfg, rolledSkills = null) {
     moveHitDone: false, hitConfirmed: false, multiHitsLeft: 0, multiHitCd: 0,
     superHitsLeft: 0, superHitCd: 0, projectileFired: false, warpDone: false,
     juggleCount: 0, combo: 0, lastTalkTick: -999, reactCd: 90,
-    landingLag: 0, jumpCd: 0,
+    landingLag: 0, jumpCd: 0, cdCounterCd: 0, slotIndex: cfg.slotIndex ?? (side === 'p1' ? 0 : 1), teamRole: cfg.teamRole || '',
     curPose: { ...POSES.IDLE }, bubble: '', bubbleUntil: 0,
     bufferedMove: null, bufferTimer: 0, flashTimer: 0, hitShakeTimer: 0,
     oppHabits: [], recentMoves: [], punishWindow: 0, feintBaitWindow: 0, frameTrapDelay: 0,
@@ -1517,22 +1672,207 @@ function updateSkillCooldownChips() {
   });
 }
 
-function initMatch() {
-  if (usePixi && worldLayer) {
-    if (p1?.rig?.root) worldLayer.removeChild(p1.rig.root);
-    if (p2?.rig?.root) worldLayer.removeChild(p2.rig.root);
-    if (p1?.rig?.bubbleWrap) uiOverlayGfx.removeChild(p1.rig.bubbleWrap);
-    if (p2?.rig?.bubbleWrap) uiOverlayGfx.removeChild(p2.rig.bubbleWrap);
+const DEFAULT_6_FIGHTERS = [
+  { rawName: '苏白', mbti: 'ENTP', color: '#00d2ff', scarfCol: '#38bdf8', genes: { POW: 66, AGI: 84, VIT: 58, INT: 76, TEC: 78, LCK: 72 }, axes: { aggression: 22, teamwork: 12, composure: 20, talkativeness: 72 }, trait: '爱打影跳逆向与心理战' },
+  { rawName: '小橘', mbti: 'ENFP', color: '#38bdf8', scarfCol: '#7dd3fc', genes: { POW: 62, AGI: 86, VIT: 54, INT: 72, TEC: 76, LCK: 84 }, axes: { aggression: 16, teamwork: 32, composure: -12, talkativeness: 82 }, trait: '古灵精怪高频整活连段' },
+  { rawName: '叶知秋', mbti: 'ISTP', color: '#22d3ee', scarfCol: '#67e8f9', genes: { POW: 76, AGI: 74, VIT: 72, INT: 78, TEC: 84, LCK: 62 }, axes: { aggression: 12, teamwork: -10, composure: 58, talkativeness: -36 }, trait: '精准抓破绽与冷静立回' },
+  { rawName: '陆沉', mbti: 'INTJ', color: '#ff4560', scarfCol: '#fb7185', genes: { POW: 82, AGI: 62, VIT: 84, INT: 82, TEC: 74, LCK: 56 }, axes: { aggression: 18, teamwork: -18, composure: 62, talkativeness: -48 }, trait: '沉稳抓破绽与重装压制' },
+  { rawName: '陈骁', mbti: 'ENTJ', color: '#f97316', scarfCol: '#fb923c', genes: { POW: 84, AGI: 70, VIT: 78, INT: 74, TEC: 70, LCK: 60 }, axes: { aggression: 44, teamwork: 10, composure: 18, talkativeness: 36 }, trait: '正面硬刚强攻型选手' },
+  { rawName: '星轨', mbti: 'INTP', color: '#a855f7', scarfCol: '#c084fc', genes: { POW: 70, AGI: 76, VIT: 68, INT: 88, TEC: 82, LCK: 66 }, axes: { aggression: 4, teamwork: -12, composure: 66, talkativeness: -28 }, trait: '算帧拆招与中远控场' },
+];
+
+function renderTeamRosterUi() {
+  const roles = ['先锋', '中坚', '大将'];
+  const drawSide = (elId, fighters, activeIdx) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!kof3v3Mode || fighters.length <= 1) { el.innerHTML = ''; return; }
+    el.innerHTML = fighters.map((f, i) => {
+      const cls = i < activeIdx ? 'ko' : (i === activeIdx ? 'active' : '');
+      const statusIco = i < activeIdx ? '💀' : (i === activeIdx ? '⚔' : '⏳');
+      return `<span class="tm-pill ${cls}">${statusIco} ${roles[i] || `队员${i+1}`}:${f.rawName}</span>`;
+    }).join('');
+  };
+  drawSide('p1TeamRoster', teamP1Fighters, teamP1Idx);
+  drawSide('p2TeamRoster', teamP2Fighters, teamP2Idx);
+}
+
+function getBenchCoords(side, benchOrderIdx) {
+  if (side === 'p1') return { x: benchOrderIdx === 0 ? 600 : 535, y: GROUND_Y - 18, facing: 1 };
+  return { x: benchOrderIdx === 0 ? 1320 : 1385, y: GROUND_Y - 18, facing: -1 };
+}
+
+function startEntranceLeap(entries) {
+  introActors = entries.map(({ fighter, fromX, fromY, toX, toY }) => {
+    fighter.x = fromX;
+    fighter.y = fromY;
+    fighter.vx = 0; fighter.vy = 0;
+    fighter.state = 'IDLE'; fighter.stateFrame = 0;
+    return { fighter, startX: fromX, startY: fromY, targetX: toX, targetY: toY, dur: 46, elapsed: 0 };
+  });
+  introAnimTimer = 56;
+}
+
+function updateEntranceAnimation() {
+  if (introAnimTimer <= 0) return false;
+  introAnimTimer--;
+  for (const act of introActors) {
+    act.elapsed = Math.min(act.dur, act.elapsed + 1);
+    const t = act.elapsed / act.dur;
+    const f = act.fighter;
+    const ease = 1 - Math.pow(1 - t, 2);
+    f.x = act.startX + (act.targetX - act.startX) * ease;
+    const arcH = Math.sin(t * Math.PI) * 145;
+    f.y = act.startY + (act.targetY - act.startY) * t - arcH;
+    const targetPose = t < 0.55 ? POSES.JUMP_RISE : (t < 0.92 ? POSES.JUMP_FALL : POSES.VICTORY);
+    for (const k of Object.keys(f.curPose)) {
+      f.curPose[k] += ((targetPose[k] ?? 0) - f.curPose[k]) * 0.45;
+    }
+    if (act.elapsed % 4 === 0 && t < 0.92) spawnAfterimage(f, f.side === 'p1' ? 0x38bdf8 : 0xff4560);
+    if (act.elapsed === act.dur) {
+      f.x = act.targetX; f.y = act.targetY;
+      spawnDust(f.x, GROUND_Y, 0, 12);
+      spawnShockwave(f.x, GROUND_Y - 8, f.side === 'p1' ? 0x38bdf8 : 0xff4560, 56);
+      playCombatSfx('heavy');
+    }
   }
+  if (introAnimTimer === 0) {
+    introActors = [];
+    document.getElementById('stateBadge').textContent = kof3v3Mode ? `ROUND ${kofRoundNum} · FIGHT!` : 'FIGHT!';
+    document.getElementById('stateBadge').style.color = '#34d399';
+    showCallout(`🔥 ROUND ${kofRoundNum} · FIGHT!`, '#fbbf24');
+  }
+  return true;
+}
+
+function mountActiveFightersToHud(isNewRound = false, enteringSide = 'both') {
+  if (usePixi && window.__f2dBenchLayer && window.__f2dActiveLayer) {
+    window.__f2dBenchLayer.removeChildren();
+    window.__f2dActiveLayer.removeChildren();
+    [...teamP1Fighters, ...teamP2Fighters].forEach((f) => {
+      if (f?.rig?.bubbleWrap) f.rig.bubbleWrap.visible = false;
+    });
+    if (kof3v3Mode) {
+      let b1 = 0;
+      teamP1Fighters.forEach((f, idx) => {
+        if (idx <= teamP1Idx || !f?.rig?.root) return;
+        const bc = getBenchCoords('p1', b1++);
+        f.benchX = bc.x; f.benchY = bc.y; f.benchFacing = bc.facing;
+        window.__f2dBenchLayer.addChild(f.rig.root);
+      });
+      let b2 = 0;
+      teamP2Fighters.forEach((f, idx) => {
+        if (idx <= teamP2Idx || !f?.rig?.root) return;
+        const bc = getBenchCoords('p2', b2++);
+        f.benchX = bc.x; f.benchY = bc.y; f.benchFacing = bc.facing;
+        window.__f2dBenchLayer.addChild(f.rig.root);
+      });
+    }
+    if (p1?.rig?.root) window.__f2dActiveLayer.addChild(p1.rig.root);
+    if (p2?.rig?.root) window.__f2dActiveLayer.addChild(p2.rig.root);
+  }
+
+  p1.x = 740; p1.y = GROUND_Y; p1.vx = 0; p1.vy = 0; p1.facing = 1;
+  p2.x = 1180; p2.y = GROUND_Y; p2.vx = 0; p2.vy = 0; p2.facing = -1;
+  p1.state = 'IDLE'; p1.stateFrame = 0; p1.combo = 0; p1.juggleCount = 0; p1.guardGauge = 100; p1.skillCds = [0, 0, 0]; p1.cdCounterCd = 0; p1.oppHabits = []; p1.tacticCall = null;
+  p2.state = 'IDLE'; p2.stateFrame = 0; p2.combo = 0; p2.juggleCount = 0; p2.guardGauge = 100; p2.skillCds = [0, 0, 0]; p2.cdCounterCd = 0; p2.oppHabits = []; p2.tacticCall = null;
+  projectiles = []; sparks = []; shockwaves = []; afterimages = []; limbTrails = [];
+  timerSec = 99; camX = 960;
+
+  const leaps = [];
+  if (enteringSide === 'both' || enteringSide === 'p1') {
+    leaps.push({ fighter: p1, fromX: 540, fromY: GROUND_Y - 24, toX: 740, toY: GROUND_Y });
+  }
+  if (enteringSide === 'both' || enteringSide === 'p2') {
+    leaps.push({ fighter: p2, fromX: 1380, fromY: GROUND_Y - 24, toX: 1180, toY: GROUND_Y });
+  }
+  if (leaps.length) startEntranceLeap(leaps);
+
+  document.getElementById('p1Name').textContent = kof3v3Mode ? `[${p1.teamRole}] ${p1.name}` : p1.name;
+  document.getElementById('p2Name').textContent = kof3v3Mode ? `[${p2.teamRole}] ${p2.name}` : p2.name;
+  document.getElementById('p1Mbti').textContent = p1.mbti;
+  document.getElementById('p2Mbti').textContent = p2.mbti;
+  document.getElementById('p1StyleBadge').textContent = `🎲 ${p1.skillObjs.map((s) => s.ico).join('')}`;
+  document.getElementById('p2StyleBadge').textContent = `🎲 ${p2.skillObjs.map((s) => s.ico).join('')}`;
+  document.getElementById('p1SuperBadge').textContent = `⚡ ${p1.superSpec.label}`;
+  document.getElementById('p2SuperBadge').textContent = `⚡ ${p2.superSpec.label}`;
+  renderSkillUi(p1);
+  renderSkillUi(p2);
+  renderTeamRosterUi();
+  const engTag = usePixi ? 'PixiJS骨骼' : 'Canvas2D';
+  document.getElementById('p1StatsLine').textContent = `${engTag} · 血${Math.round(p1.hp)}/${p1.maxHp} · ${p1.massKg}kg · 超杀: ${p1.superSpec.label}(${p1.superSpec.hits}段)`;
+  document.getElementById('p2StatsLine').textContent = `${engTag} · 血${Math.round(p2.hp)}/${p2.maxHp} · ${p2.massKg}kg · 超杀: ${p2.superSpec.label}(${p2.superSpec.hits}段)`;
+  const enterMsg = enteringSide === 'p1'
+    ? `⚡ 蓝队${p1.teamRole} · ${p1.rawName} 跃入登场!`
+    : (enteringSide === 'p2' ? `⚡ 红队${p2.teamRole} · ${p2.rawName} 跃入登场!` : `⚔ ROUND ${kofRoundNum} · ${p1.rawName} VS ${p2.rawName}!`);
+  document.getElementById('stateBadge').textContent = enterMsg;
+  document.getElementById('stateBadge').style.color = '#38bdf8';
+  showCallout(enterMsg, '#38bdf8');
+  refreshPlaybookPanel();
+  if (isNewRound) {
+    if (!humanP1) setTimeout(() => { if (!matchOver && roundTransitionTimer <= 0) triggerFighterBrain(p1, 'MATCH_START', `KOF97 第${kofRoundNum}局碰面`); }, 950);
+    else setTimeout(() => { if (!matchOver && roundTransitionTimer <= 0) triggerFighterBrain(p2, 'MATCH_START', `KOF97 第${kofRoundNum}局碰面`); }, 1050);
+  }
+}
+
+function handleRoundEnd(winnerSide, finishLabel) {
+  const atk = winnerSide === 'p1' ? p1 : p2;
+  const vic = winnerSide === 'p1' ? p2 : p1;
+  atk.state = 'VICTORY'; atk.stateFrame = 0;
+
+  if (kof3v3Mode) {
+    const loserIsP1 = (winnerSide === 'p2');
+    const nextIdx = (loserIsP1 ? teamP1Idx : teamP2Idx) + 1;
+    const loserTeam = loserIsP1 ? teamP1Fighters : teamP2Fighters;
+    if (nextIdx < loserTeam.length) {
+      const healAmt = Math.round(atk.maxHp * 0.28);
+      atk.hp = Math.min(atk.maxHp, atk.hp + healAmt);
+      atk.meter = Math.min(100, atk.meter + 15);
+      const carriedMeter = Math.min(85, Math.round(30 + vic.meter * 0.5));
+      if (loserIsP1) teamP1Idx = nextIdx; else teamP2Idx = nextIdx;
+      const incoming = loserTeam[nextIdx];
+      incoming.meter = carriedMeter;
+      if (loserIsP1) p1 = incoming; else p2 = incoming;
+      window.__f2dNextEnteringSide = loserIsP1 ? 'p1' : 'p2';
+      kofRoundNum++;
+      roundTransitionTimer = 95;
+      document.getElementById('stateBadge').textContent = `K.O. · ${incoming.teamRole} ${incoming.rawName} 准备上场！`;
+      document.getElementById('stateBadge').style.color = '#fbbf24';
+      addChat('sys', 'KOF97 换人', `🏆 ${atk.rawName} 留场回血 +${healAmt}！败方【${incoming.teamRole} ${incoming.rawName}】继承 ${carriedMeter}% 气槽，携带【${incoming.skillObjs.map((s) => s.ico + s.name).join(' · ')}】登场！`);
+      renderTeamRosterUi();
+      return;
+    }
+  }
+
+  matchOver = true;
+  const winTeamLbl = kof3v3Mode ? (winnerSide === 'p1' ? '蓝队 (P1)' : '红队 (P2)') : atk.name;
+  document.getElementById('stateBadge').textContent = `K.O. · ${winTeamLbl} 完胜！`;
+  document.getElementById('stateBadge').style.color = '#fbbf24';
+  addChat('sys', 'K.O.', `${atk.name} 以 ${finishLabel} 终结比赛，${winTeamLbl} 获胜！`);
+  window.AGENT_ARENA_M5?.saveMatchReview(buildFighterReviewSnapshot(kof3v3Mode ? `${winTeamLbl}(${atk.rawName})` : atk.rawName));
+}
+
+function initMatch() {
+  if (usePixi) {
+    window.__f2dBenchLayer?.removeChildren();
+    window.__f2dActiveLayer?.removeChildren();
+    [...teamP1Fighters, ...teamP2Fighters].forEach((f) => {
+      if (f?.rig?.root?.parent) f.rig.root.parent.removeChild(f.rig.root);
+      if (f?.rig?.bubbleWrap?.parent) f.rig.bubbleWrap.parent.removeChild(f.rig.bubbleWrap);
+    });
+  }
+  introAnimTimer = 0; introActors = [];
   tick = 0; animTick = 0; timerSec = 99; hitstop = 0; shakeTimer = 0; superFlashTimer = 0; calloutTimer = 0; matchOver = false;
+  kofRoundNum = 1; roundTransitionTimer = 0; teamP1Idx = 0; teamP2Idx = 0;
   sparks = []; shockwaves = []; afterimages = []; dustPuffs = []; limbTrails = []; projectiles = []; hitFlashTimer = 0; camX = 960; recentFighterSays = []; chatLog = []; localDecisionLog = []; localCombatEventLog = [];
   Object.keys(m5Tel).forEach((k) => { m5Tel[k] = 0; });
   currentMatchId = `f2d_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
   matchStartEpochMs = Date.now();
   window.AGENT_ARENA_M5?.resetSession('fighter-2d');
 
-  let d1 = { name: humanP1 ? '你 (P1)' : '苏白', rawName: '苏白', mbti: 'ENTP', color: '#00d2ff', scarfCol: '#38bdf8', genes: { POW: 66, AGI: 84, VIT: 58, INT: 76, TEC: 78, LCK: 72 }, axes: { aggression: 22, teamwork: 12, composure: 20, talkativeness: 72 }, trait: '爱打影跳逆向与心理战' };
-  let d2 = { name: '陆沉', rawName: '陆沉', mbti: 'INTJ', color: '#ff4560', scarfCol: '#fb7185', genes: { POW: 82, AGI: 62, VIT: 84, INT: 82, TEC: 74, LCK: 56 }, axes: { aggression: 18, teamwork: -18, composure: 62, talkativeness: -48 }, trait: '沉稳抓破绽与重装压制' };
+  const roles = ['先锋', '中坚', '大将'];
+  let rawP1List = DEFAULT_6_FIGHTERS.slice(0, 3).map((d, i) => ({ ...d, name: (i === 0 && humanP1) ? `${d.rawName}(你)` : d.rawName, slotIndex: i, teamRole: roles[i] }));
+  let rawP2List = DEFAULT_6_FIGHTERS.slice(3, 6).map((d, i) => ({ ...d, name: d.rawName, slotIndex: i + 3, teamRole: roles[i] }));
 
   try {
     let sess = window.__F2D_HANDSHAKE_SESSION || null;
@@ -1546,54 +1886,62 @@ function initMatch() {
         if (!window.__f2dModeSynced) {
           window.__f2dModeSynced = true;
           humanP1 = sess.slots[0]?.controllerType === 'HUMAN';
+          kof3v3Mode = sess.slots.length >= 4;
           document.getElementById('modeAiBtn').classList.toggle('active', !humanP1);
           document.getElementById('modeHumanBtn').classList.toggle('active', humanP1);
+          const fBtn = document.getElementById('matchFormatBtn');
+          if (fBtn) { fBtn.textContent = kof3v3Mode ? '⚔ 赛制: KOF97 3v3' : '🥊 赛制: 1v1 单挑'; fBtn.classList.toggle('active', kof3v3Mode); }
         }
-        const mapSlot = (sl, fallbackCol, isP1) => {
+        const mapSlot = (sl, fallbackCol, isP1, slotIdx, roleName) => {
           const ch = sl.character || {};
-          const raw = ch.codename || (isP1 ? 'P1' : 'P2');
+          const raw = ch.codename || (isP1 ? `蓝队${slotIdx + 1}` : `红队${slotIdx + 1}`);
           return {
-            name: (isP1 && humanP1) ? `${raw}(你)` : raw, rawName: raw, mbti: ch.mbti || 'ENTP',
+            name: (isP1 && humanP1 && slotIdx === 0) ? `${raw}(你)` : raw, rawName: raw, mbti: ch.mbti || 'ENTP',
             color: ch.colorHex || fallbackCol, scarfCol: ch.colorHex || fallbackCol,
             genes: ch.genes || { POW: 65, AGI: 65, VIT: 65, INT: 65, TEC: 65, LCK: 65 },
             axes: ch.axes || { aggression: 0, teamwork: 0, composure: 0, talkativeness: String(ch.mbti || '').startsWith('E') ? 28 : -20 },
             trait: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || '独立格斗家',
+            slotIndex: slotIdx, teamRole: roleName,
           };
         };
-        d1 = mapSlot(sess.slots[0], '#00d2ff', true);
-        d2 = mapSlot(sess.slots[1], '#ff4560', false);
+        if (sess.slots.length >= 6) {
+          rawP1List = [0, 1, 2].map((i) => mapSlot(sess.slots[i], '#00d2ff', true, i, roles[i]));
+          rawP2List = [3, 4, 5].map((i) => mapSlot(sess.slots[i], '#ff4560', false, i, roles[i - 3]));
+        } else {
+          rawP1List[0] = mapSlot(sess.slots[0], '#00d2ff', true, 0, roles[0]);
+          rawP2List[0] = mapSlot(sess.slots[1], '#ff4560', false, 1, roles[0]);
+        }
       }
     }
   } catch {}
 
-  const p1Skills = rollRandomThreeSkills([]);
-  const p2Skills = rollRandomThreeSkills(p1Skills);
-  p1 = createFighter('p1', d1, p1Skills);
-  p2 = createFighter('p2', d2, p2Skills);
+  const countPerSide = kof3v3Mode ? 3 : 1;
+  teamP1Roster = rawP1List.slice(0, countPerSide);
+  teamP2Roster = rawP2List.slice(0, countPerSide);
+  const usedThisMatch = [];
+  teamP1Fighters = teamP1Roster.map((cfg) => {
+    const sks = rollRandomThreeSkills(usedThisMatch);
+    usedThisMatch.push(...sks);
+    return createFighter('p1', cfg, sks);
+  });
+  teamP2Fighters = teamP2Roster.map((cfg) => {
+    const sks = rollRandomThreeSkills(usedThisMatch);
+    usedThisMatch.push(...sks);
+    return createFighter('p2', cfg, sks);
+  });
+  p1 = teamP1Fighters[0];
+  p2 = teamP2Fighters[0];
 
-  document.getElementById('p1Name').textContent = p1.name;
-  document.getElementById('p2Name').textContent = p2.name;
-  document.getElementById('p1Mbti').textContent = p1.mbti;
-  document.getElementById('p2Mbti').textContent = p2.mbti;
-  document.getElementById('p1StyleBadge').textContent = `🎲 ${p1.skillObjs.map((s) => s.ico).join('')}`;
-  document.getElementById('p2StyleBadge').textContent = `🎲 ${p2.skillObjs.map((s) => s.ico).join('')}`;
-  document.getElementById('p1SuperBadge').textContent = `⚡ ${p1.superSpec.label}`;
-  document.getElementById('p2SuperBadge').textContent = `⚡ ${p2.superSpec.label}`;
-  renderSkillUi(p1);
-  renderSkillUi(p2);
-  const engTag = usePixi ? 'PixiJS骨骼' : 'Canvas2D';
-  document.getElementById('p1StatsLine').textContent = `${engTag} · 血${p1.maxHp} · ${p1.massKg}kg · 超杀: ${p1.superSpec.label}(${p1.superSpec.hits}段)`;
-  document.getElementById('p2StatsLine').textContent = `${engTag} · 血${p2.maxHp} · ${p2.massKg}kg · 超杀: ${p2.superSpec.label}(${p2.superSpec.hits}段)`;
-  document.getElementById('stateBadge').textContent = 'FIGHT!';
-  document.getElementById('stateBadge').style.color = '#34d399';
   document.getElementById('chatBox').innerHTML = '';
-
   weatherParticles = Array.from({ length: 90 }, () => ({
     x: Math.random() * STAGE_WIDTH, y: Math.random() * 430, vy: 2 + Math.random() * 4.5, size: 1.5 + Math.random() * 2,
   }));
+  mountActiveFightersToHud(false, 'both');
+  if (kof3v3Mode) {
+    addChat('sys', 'KOF97 3v3', `⚔ 蓝队【${teamP1Fighters.map((f) => f.rawName).join(' → ')}】 VS 红队【${teamP2Fighters.map((f) => f.rawName).join(' → ')}】！先锋战开打！`);
+  }
   addChat('sys', 'SYSTEM', `ROUND 1 · ${p1.name} 抽到【${p1.skillObjs.map((s) => s.ico + s.name).join(' · ')}】 VS ${p2.name} 抽到【${p2.skillObjs.map((s) => s.ico + s.name).join(' · ')}】！`);
-  refreshPlaybookPanel();
-  window.AGENT_ARENA_M5?.hydrateExperience('fighter-2d', [p1, p2], enableRelationships, false);
+  window.AGENT_ARENA_M5?.hydrateExperience('fighter-2d', [...teamP1Fighters, ...teamP2Fighters], enableRelationships, false);
   if (!humanP1) setTimeout(() => { if (!matchOver) triggerFighterBrain(p1, 'MATCH_START', '刚开局碰面'); }, 350);
   else setTimeout(() => { if (!matchOver) triggerFighterBrain(p2, 'MATCH_START', '刚开局碰面'); }, 450);
 }
@@ -1673,9 +2021,9 @@ async function triggerFighterBrain(f, evType, detail, incomingSpeech = null, cha
       const userPrompt = `${hpState} · ${meterState} · ${distDesc} · ${habitNote} | 刚发生:${detail}${incomingSpeech ? ` | 对面刚说:${incomingSpeech}` : ''}${recentChat ? ` | 刚聊:${recentChat}` : ''}`;
 
       const res = await window.AGENT_ARENA_M5.decide({
-        gameId: 'fighter-2d', matchId: currentMatchId, seatIndex: f.side === 'p1' ? 0 : 1,
+        gameId: 'fighter-2d', matchId: currentMatchId, seatIndex: f.slotIndex ?? (f.side === 'p1' ? 0 : 1),
         codename: f.rawName, mbti: f.mbti, persona: f.persona.badge, team: f.side.toUpperCase(),
-        brainTier: 'fast', compactMode: true, enableStream: true, speechTtlMs: incomingSpeech ? 3400 : 2800,
+        brainTier: 'fast', compactMode: true, enableStream: true, timeoutMs: 8000, speechTtlMs: incomingSpeech ? 6000 : 5400,
         maxTokens: 280, maxHistoryTurns: 3, temperature: 0.9,
         triggerEvent: evType, triggerDetail: detail, relativeSec: Number((tick / 60).toFixed(1)), incomingSender: incomingSpeech ? opp.rawName : null,
         stateSnapshot: { hp: f.hp, meter: Math.round(f.meter) }, enableRelationships, includeCommitments: false,
@@ -1692,8 +2040,7 @@ async function triggerFighterBrain(f, evType, detail, incomingSpeech = null, cha
             llmStats.fail++; m5Tel.modelDegradations++;
             if (f.stats) { f.stats.llmCalls++; f.stats.llmDegraded++; if (res.latencyMs > 0) f.stats.latencies.push(res.latencyMs); }
             updateLlmUi();
-            return;
-          }
+          } else
           if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
           if (res.status === 'ADOPTED' && res.decision) {
             llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; llmStats.lastTtftMs = res.ttftMs || 0; updateLlmUi();
@@ -1744,11 +2091,11 @@ async function triggerFighterBrain(f, evType, detail, incomingSpeech = null, cha
   let say = '';
   const pid = f.persona.id || 'STEADY';
   const speakChance = evType === 'MATCH_START'
-    ? Math.min(0.92, f.persona.talkRate + 0.25)
+    ? Math.min(0.94, f.persona.talkRate + 0.30)
     : (evType === 'PEER_CHAT'
-      ? Math.max(0.18, f.persona.talkRate * 0.65)
-      : (urgent ? Math.max(0.24, Math.min(0.88, f.persona.talkRate + 0.08)) : f.persona.talkRate * 0.55));
-  const minGap = evType === 'MATCH_START' ? 0 : (pid === 'CALM' ? 240 : 145);
+      ? Math.max(0.34, f.persona.talkRate * 0.72)
+      : (urgent ? Math.max(0.42, Math.min(0.90, f.persona.talkRate + 0.14)) : Math.max(0.32, f.persona.talkRate * 0.68)));
+  const minGap = evType === 'MATCH_START' ? 0 : (pid === 'CALM' ? 165 : 120);
   const canSpeak = (tick - f.lastTalkTick > minGap) && (Math.random() < speakChance);
 
   if (canSpeak) {
@@ -1977,7 +2324,8 @@ function startMove(f, opp, moveName) {
     if (f.state === 'SP_AOI_HANA' && f.stateFrame >= 6) moveName = 'SP_AOI_HANA_2';
     else if (f.state === 'SP_AOI_HANA_2' && f.stateFrame >= 5) moveName = 'SP_AOI_HANA_3';
   }
-  if (moveName === 'CD_BLOWBACK' && ['GUARD_STAND', 'GUARD_CROUCH'].includes(f.state) && f.meter >= 30) {
+  if (moveName === 'CD_BLOWBACK' && ['GUARD_STAND', 'GUARD_CROUCH'].includes(f.state) && f.meter >= 40 && f.cdCounterCd <= 0) {
+    f.cdCounterCd = 180;
     return triggerGuardCancelCd(f, opp);
   }
   if (moveName === 'OVERDRIVE_ULT' && f.meter < 100) return false;
@@ -2009,7 +2357,7 @@ function startMove(f, opp, moveName) {
   const mvMeta = BASE_MOVES[moveName];
   if (moveName === 'SP_SHORYUKEN') recordOppHabit(opp, 'DP');
   if (moveName === 'SP_AOI_HANA' || moveName === 'SP_TATSUMAKI' || moveName === 'SP_ARMOR_SHOULDER') recordOppHabit(opp, 'RUSH');
-  if (moveName === 'SP_ATEMI_PARRY') recordOppHabit(opp, 'PARRY');
+  if (moveName === 'SP_ATEMI_PARRY' || moveName === 'SP_BLUE_MARY_COUNTER') recordOppHabit(opp, 'PARRY');
 
   if (f.stats?.movesUsed) f.stats.movesUsed[moveName] = (f.stats.movesUsed[moveName] || 0) + 1;
   if (Array.isArray(f.recentMoves)) { f.recentMoves.push(moveName); if (f.recentMoves.length > 8) f.recentMoves.shift(); }
@@ -2136,7 +2484,7 @@ function applyHitResult(atk, vic, mv, hitX, hitY) {
   if (mv.groundUnblock && vic.y < GROUND_Y - 14) return false;
 
   // 1. 当身反击架势（SP_ATEMI_PARRY 专属：架住打击瞬间雷电反斩 + 满额确反！）
-  if (vic.state === 'SP_ATEMI_PARRY' && vic.stateFrame >= 2 && vic.stateFrame <= 20 && !mv.unblock && !mv.groundUnblock && !mv.isProjectile) {
+  if ((vic.state === 'SP_ATEMI_PARRY' || vic.state === 'SP_BLUE_MARY_COUNTER') && vic.stateFrame >= 3 && vic.stateFrame <= 15 && !mv.unblock && !mv.groundUnblock && !mv.isProjectile) {
     hitstop = 13; shakeTimer = 9; shakeDirX = -atk.facing * 11; shakeDirY = -4;
     const counterDmg = Math.round(78 * vic.powMult);
     atk.hp = Math.max(1, atk.hp - counterDmg);
@@ -2241,8 +2589,8 @@ function applyHitResult(atk, vic, mv, hitX, hitY) {
   }
   vic.flashTimer = 3; vic.hitShakeTimer = hitstop + 4;
 
-  atk.meter = Math.min(100, atk.meter + Math.round((mv.meter || 10) * atk.meterMult));
-  vic.meter = Math.min(100, vic.meter + Math.round(7 * vic.meterMult));
+  atk.meter = Math.min(100, atk.meter + Math.round((mv.meter || 10) * 0.72 * atk.meterMult));
+  vic.meter = Math.min(100, vic.meter + Math.round(5 * vic.meterMult));
   atk.combo++; atk.stats.maxCombo = Math.max(atk.stats.maxCombo, atk.combo);
   if (mv.unblock) atk.stats.throwsLanded++;
 
@@ -2256,12 +2604,8 @@ function applyHitResult(atk, vic, mv, hitX, hitY) {
   }
 
   if (vic.hp <= 0) {
-    matchOver = true; atk.state = 'VICTORY'; atk.stateFrame = 0;
-    document.getElementById('stateBadge').textContent = `K.O. · ${atk.name} 胜出！`;
-    document.getElementById('stateBadge').style.color = '#fbbf24';
-    addChat('sys', 'K.O.', `${atk.name} 以 ${mv.label} 终结比赛（最高连击 ${atk.combo} HITS）！`);
     recordCombatEvent('KO', atk.rawName, vic.rawName, `${mv.label}终结(${atk.combo}HITS)`);
-    window.AGENT_ARENA_M5?.saveMatchReview(buildFighterReviewSnapshot(atk.rawName));
+    handleRoundEnd(atk.side, mv.label);
   }
   return true;
 }
@@ -2367,9 +2711,10 @@ function runPlaybookBrain(ai, opp) {
   if (ai.y < GROUND_Y - 22 && ai.vy > 0.5 && dist < 135 && ai.state === 'IDLE') { startMove(ai, opp, 'AIR_KICK'); return; }
   if (ai.state === 'KNOCKDOWN' && ai.stateFrame <= 8 && Math.random() < (0.45 * cp.guardDiscipline)) { startRoll(ai, opp, Math.random() < 0.35); return; }
 
-  if (['GUARD_STAND', 'GUARD_CROUCH'].includes(ai.state) && ai.meter >= 30 && dist < 140
-    && (ai.guardGauge < 45 || tc === 'CD_COUNTER' || ai.tilted) && Math.random() < 0.32) {
-    triggerGuardCancelCd(ai, opp); ai.aiActionCooldown = 16; return;
+  if (['GUARD_STAND', 'GUARD_CROUCH'].includes(ai.state) && ai.meter >= 40 && ai.cdCounterCd <= 0 && dist < 135
+    && (ai.guardGauge < 38 || tc === 'CD_COUNTER') && Math.random() < 0.22) {
+    ai.cdCounterCd = 180;
+    triggerGuardCancelCd(ai, opp); ai.aiActionCooldown = 18; return;
   }
 
   if (ai.aiActionCooldown > 0) return;
@@ -2399,10 +2744,10 @@ function runPlaybookBrain(ai, opp) {
 
   const oppMv = getMoveData(opp, opp.state);
   const oppWhiffing = Boolean(oppMv && opp.stateFrame >= oppMv.start + oppMv.active && oppMv.rec >= 15);
-  if ((ai.punishWindow > 0 || opp.state === 'SP_ATEMI_PARRY' || opp.state === 'GUARD_CRUSH' || oppWhiffing) && dist < 195) {
+  if ((ai.punishWindow > 0 || opp.state === 'SP_ATEMI_PARRY' || opp.state === 'SP_BLUE_MARY_COUNTER' || opp.state === 'GUARD_CRUSH' || oppWhiffing) && dist < 195) {
     ai.punishWindow = 0;
     const spdIdx = findSkillSlot(ai, 'SP_SPD_GRAB');
-    if (opp.state === 'SP_ATEMI_PARRY' && dist < 118) {
+    if ((opp.state === 'SP_ATEMI_PARRY' || opp.state === 'SP_BLUE_MARY_COUNTER') && dist < 118) {
       if (spdIdx >= 0) triggerSkillSlot(ai, opp, spdIdx);
       else startMove(ai, opp, 'THROW');
       ai.aiActionCooldown = 14; return;
@@ -2429,9 +2774,10 @@ function runPlaybookBrain(ai, opp) {
     ai.aiActionCooldown = Math.max(9, 13 + cdMod); return;
   }
 
-  const dpIdx = findSkillSlot(ai, 'SP_SHORYUKEN');
-  if (opp.y < GROUND_Y - 40 && dist < 140 && opp.state !== 'HITSTUN') {
-    if (dpIdx >= 0 && Math.random() < Math.min(0.82, 0.62 * cp.guardDiscipline)) {
+  const findRoleSlot = (role) => ai.skills.findIndex((sid, idx) => SKILL_POOL[sid]?.role === role && (ai.skillCds[idx] || 0) <= 0);
+  const dpIdx = findRoleSlot('ANTI_AIR');
+  if (opp.y < GROUND_Y - 34 && dist < 150 && opp.state !== 'HITSTUN') {
+    if (dpIdx >= 0 && Math.random() < Math.min(0.86, 0.68 * cp.guardDiscipline)) {
       triggerSkillSlot(ai, opp, dpIdx); ai.aiActionCooldown = 22; return;
     }
     if (Math.random() < 0.55) { ai.state = 'GUARD_STAND'; ai.aiActionCooldown = 12; return; }
@@ -2445,12 +2791,13 @@ function runPlaybookBrain(ai, opp) {
       if (ai.jumpCd <= 0 && rEv < 0.85) { startJump(ai, opp, true, false); ai.aiActionCooldown = 18; return; }
       startRoll(ai, opp, false); ai.aiActionCooldown = 14; return;
     }
-    const parryIdx = findSkillSlot(ai, 'SP_ATEMI_PARRY');
-    const armorIdx = findSkillSlot(ai, 'SP_ARMOR_SHOULDER');
-    const warpIdx = findSkillSlot(ai, 'SP_ASHURA_WARP');
-    if (parryIdx >= 0 && dist < 150 && rEv < 0.38 * cp.guardDiscipline) { triggerSkillSlot(ai, opp, parryIdx); ai.aiActionCooldown = 18; return; }
-    if (armorIdx >= 0 && dist < 170 && rEv < 0.32 * cp.rushDesire) { triggerSkillSlot(ai, opp, armorIdx); ai.aiActionCooldown = 18; return; }
-    if (warpIdx >= 0 && dist < 185 && rEv < 0.24 * cp.feintMixRate) { triggerSkillSlot(ai, opp, warpIdx); ai.aiActionCooldown = 16; return; }
+    const parryIdx = findRoleSlot('COUNTER');
+    const armorIdx = findRoleSlot('ARMOR_RUSH');
+    const warpIdx = findRoleSlot('TELEPORT');
+    if (parryIdx >= 0 && dist < 165 && rEv < 0.26 * cp.guardDiscipline) { triggerSkillSlot(ai, opp, parryIdx); ai.aiActionCooldown = 18; return; }
+    if (dpIdx >= 0 && dist < 120 && rEv < 0.26 * cp.rushDesire) { triggerSkillSlot(ai, opp, dpIdx); ai.aiActionCooldown = 22; return; }
+    if (armorIdx >= 0 && dist < 170 && rEv < 0.28 * cp.rushDesire) { triggerSkillSlot(ai, opp, armorIdx); ai.aiActionCooldown = 18; return; }
+    if (warpIdx >= 0 && dist < 185 && rEv < 0.16 * cp.feintMixRate) { triggerSkillSlot(ai, opp, warpIdx); ai.aiActionCooldown = 18; return; }
     if (rEv < 0.22 * ai.agility) {
       if (dist < 135 && Math.random() < 0.55) { startRoll(ai, opp, true); ai.aiActionCooldown = 14; return; }
       startBackdash(ai, opp); ai.aiActionCooldown = 14; return;
@@ -2486,16 +2833,17 @@ function runPlaybookBrain(ai, opp) {
     if ((ai.skillCds[sIdx] || 0) > 0) return;
     const sk = SKILL_POOL[sid];
     if (!sk) return;
-    if (sid === 'SP_SHORYUKEN' || sid === 'SP_ATEMI_PARRY') return;
     const [rMin, rMax] = sk.idealRange;
     if (dist >= rMin && dist <= rMax) {
-      let w = 3.8;
-      if (sid === 'SP_SPD_GRAB') w = 4.6 * cp.throwGamble;
-      if (sid === 'SP_HADOUKEN' || sid === 'SP_YAMIBARAI') w = 4.2 * cp.pokePatience + (tc === 'POKE_WHIFF' ? 2.2 : 0);
-      if (sid === 'SP_EARTHQUAKE') w = 3.6;
-      if (sid === 'SP_ASHURA_WARP') w = 2.4 * cp.feintMixRate;
-      if (sid === 'SP_AOI_HANA' || sid === 'SP_TATSUMAKI' || sid === 'SP_HYAKURETSU') w = 4.0 * cp.rushDesire;
-      cands.push({ skSlot: sIdx, w });
+      let w = 4.2;
+      if (sk.role === 'ANTI_AIR') w = dist < 110 ? 1.8 : 0.01;
+      else if (sk.role === 'COUNTER') w = dist < 130 ? 1.4 * cp.guardDiscipline : 0.01;
+      else if (sk.role === 'CMD_GRAB') w = 4.8 * cp.throwGamble;
+      else if (sk.role === 'ZONING') w = 4.4 * cp.pokePatience + (tc === 'POKE_WHIFF' ? 2.2 : 0);
+      else if (sk.role === 'GROUND_TRAP') w = 3.8;
+      else if (sk.role === 'TELEPORT') w = 1.6 * cp.feintMixRate;
+      else if (sk.role === 'REKKA' || sk.role === 'RUSH_THROUGH' || sk.role === 'MULTI_PRESSURE') w = 4.4 * cp.rushDesire;
+      if (w > 0.1) cands.push({ skSlot: sIdx, w });
     }
   });
 
@@ -2558,6 +2906,7 @@ function updateFighter(f, opp, isHuman) {
   if (f.reactCd > 0) f.reactCd--;
   if (f.landingLag > 0) f.landingLag--;
   if (f.jumpCd > 0) f.jumpCd--;
+  if (f.cdCounterCd > 0) f.cdCounterCd--;
   for (let i = 0; i < 3; i++) { if (f.skillCds[i] > 0) f.skillCds[i]--; }
 
   if (tick % 12 === 0 && f.guardGauge < 100 && !['GUARD_STAND', 'GUARD_CROUCH', 'GUARD_CRUSH'].includes(f.state)) {
@@ -3075,6 +3424,29 @@ function renderCanvas2DFallback() {
     if (capCol) { c.fillStyle = capCol; c.beginPath(); c.arc(a.x, a.y, w * 0.56, 0, Math.PI * 2); c.fill(); }
   };
 
+  if (kof3v3Mode) {
+    const drawBench2D = (fighters, activeIdx) => {
+      let bi = 0;
+      fighters.forEach((bf, idx) => {
+        if (idx <= activeIdx) return;
+        const bc = getBenchCoords(bf.side, bi++);
+        ctx.save();
+        ctx.translate(bc.x, bc.y);
+        ctx.scale(bc.facing * 0.64, 0.64);
+        ctx.globalAlpha = 0.68;
+        ctx.fillStyle = bf.color;
+        ctx.fillRect(-12, -88, 24, 44);
+        ctx.fillStyle = '#f6d5b0';
+        ctx.beginPath(); ctx.arc(0, -98, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-10, -44, 8, 42); ctx.fillRect(2, -44, 8, 42);
+        ctx.restore();
+      });
+    };
+    drawBench2D(teamP1Fighters, teamP1Idx);
+    drawBench2D(teamP2Fighters, teamP2Idx);
+  }
+
   [p1, p2].forEach((f) => {
     const p = f.curPose;
     const fk = solveFighterFK(f);
@@ -3128,8 +3500,8 @@ function renderCanvas2DFallback() {
       ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(L.fHand.x, L.fHand.y, 6.2, 0, Math.PI * 2); ctx.fill();
     }
     if (f.maxModeTimer > 0 || f.tilted) { ctx.strokeStyle = f.maxModeTimer > 0 ? 'rgba(251,191,36,0.78)' : 'rgba(255,69,96,0.75)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(0, L.pel.y - 12, 36, 64, 0, 0, Math.PI * 2); ctx.stroke(); }
-    if (['GUARD_STAND', 'GUARD_CROUCH', 'SP_ATEMI_PARRY'].includes(f.state)) {
-      ctx.strokeStyle = f.state === 'SP_ATEMI_PARRY' ? '#34d399' : '#38bdf8'; ctx.lineWidth = 4.2;
+    if (['GUARD_STAND', 'GUARD_CROUCH', 'SP_ATEMI_PARRY', 'SP_BLUE_MARY_COUNTER'].includes(f.state)) {
+      ctx.strokeStyle = (f.state === 'SP_ATEMI_PARRY' || f.state === 'SP_BLUE_MARY_COUNTER') ? '#34d399' : '#38bdf8'; ctx.lineWidth = 4.2;
       ctx.beginPath(); ctx.arc(22, f.state === 'GUARD_CROUCH' ? L.pel.y + 6 : L.pel.y - 22, 32, -1.15, 1.15); ctx.stroke();
     }
     ctx.restore();
@@ -3284,6 +3656,36 @@ function renderScene() {
   worldLayer.position.set(480 + sx, 340 + sy);
   worldLayer.scale.set(camZoom);
 
+  if (kof3v3Mode) {
+    const poseBench = (f, idx, activeIdx, teammateActive) => {
+      if (idx <= activeIdx || !f?.rig?.root) return;
+      const r = f.rig;
+      const cheering = teammateActive && (teammateActive.combo >= 2 || teammateActive.state === 'VICTORY');
+      const ph = animTick * (cheering ? 0.24 : 0.09) + idx * 1.7;
+      const hopY = cheering ? -Math.abs(Math.sin(ph)) * 12 : 0;
+      const breath = Math.sin(ph);
+      r.root.position.set(f.benchX || (f.side === 'p1' ? 580 : 1340), (f.benchY || GROUND_Y - 18) + hopY);
+      const bScale = f.props.scale * 0.64;
+      r.body.scale.set((f.benchFacing || (f.side === 'p1' ? 1 : -1)) * bScale, bScale);
+      r.body.alpha = 0.78;
+      r.shadow.scale.set(0.62);
+      if (r.refl) r.refl.alpha = 0.25;
+      const bp = cheering ? POSES.VICTORY : POSES.IDLE;
+      r.pelvis.y = -48 + breath * 2.5;
+      r.pelvis.rotation = 0;
+      r.torso.rotation = bp.lean;
+      r.head.rotation = bp.ht || 0;
+      r.bh.rotation = bp.bh; r.bk.rotation = bp.bk; if (r.ba) r.ba.rotation = bp.ba || 0;
+      r.fh.rotation = bp.fh; r.fk.rotation = bp.fk; if (r.fa) r.fa.rotation = bp.fa || 0;
+      r.bs.rotation = bp.bs; r.be.rotation = bp.be;
+      r.fs.rotation = bp.fs + breath * 0.1; r.fe.rotation = bp.fe;
+      r.auraG.clear();
+      if (r.bubbleWrap) r.bubbleWrap.visible = false;
+    };
+    teamP1Fighters.forEach((f, idx) => poseBench(f, idx, teamP1Idx, p1));
+    teamP2Fighters.forEach((f, idx) => poseBench(f, idx, teamP2Idx, p2));
+  }
+
   // 更新双角色 PixiJS 14关节层次骨骼（自动脚掌贴地 + 360°翻滚 + 独立踝关节 + 动态表情与衣摆）
   [p1, p2].forEach((f) => {
     const r = f.rig; if (!r) return;
@@ -3339,8 +3741,8 @@ function renderScene() {
     if (curMv?.hasArmor && f.stateFrame >= 3 && f.stateFrame <= 15) {
       r.auraG.lineStyle(4.2, 0xfbbf24, 0.92); r.auraG.drawEllipse(0, fk.pelvisLocalY - 14, 34, 60);
     }
-    if (f.state === 'GUARD_STAND' || f.state === 'GUARD_CROUCH' || f.state === 'SP_ATEMI_PARRY') {
-      const isP = f.state === 'SP_ATEMI_PARRY';
+    if (f.state === 'GUARD_STAND' || f.state === 'GUARD_CROUCH' || f.state === 'SP_ATEMI_PARRY' || f.state === 'SP_BLUE_MARY_COUNTER') {
+      const isP = (f.state === 'SP_ATEMI_PARRY' || f.state === 'SP_BLUE_MARY_COUNTER');
       const gx = isP ? 26 : 20;
       const gy = f.state === 'GUARD_CROUCH' ? fk.pelvisLocalY + 6 : fk.pelvisLocalY - 22;
       r.auraG.lineStyle(isP ? 4.8 : 4.0, isP ? 0x34d399 : 0x38bdf8, 0.96);
@@ -3480,16 +3882,19 @@ function refreshPlaybookPanel() {
 
 function buildFighterReviewSnapshot(winnerName = null) {
   const mkSeat = (f, idx) => ({
-    slotIndex: idx, codename: f.rawName, isHuman: idx === 0 && humanP1, mbti: f.mbti, persona: f.persona.badge,
+    slotIndex: f.slotIndex ?? idx, team: f.side === 'p1' ? 'BLUE' : 'RED', teamRole: f.teamRole || '',
+    codename: f.rawName, isHuman: idx === 0 && humanP1, mbti: f.mbti, persona: f.persona.badge,
     skills: f.skillObjs.map((s) => `${s.id}:${s.name}`),
     superName: f.superSpec.label, finalHp: f.hp, maxHp: f.maxHp,
     ...f.stats, avgSayChars: f.stats.speechCount ? Number((f.stats.totalSayChars / f.stats.speechCount).toFixed(1)) : 0,
   });
+  const allSeats = kof3v3Mode ? [...teamP1Fighters, ...teamP2Fighters] : [p1, p2];
   return {
-    matchId: currentMatchId, gameId: 'fighter-2d', stageId: currentStage, winner: winnerName,
+    matchId: currentMatchId, gameId: 'fighter-2d', stageId: currentStage, matchFormat: kof3v3Mode ? 'KOF97_3V3' : '1V1',
+    winner: winnerName,
     durationSec: Number((tick / 60).toFixed(1)),
     wallClockSec: Number(((Date.now() - matchStartEpochMs) / 1000).toFixed(1)),
-    seats: [mkSeat(p1, 0), mkSeat(p2, 1)],
+    seats: allSeats.map((f, i) => mkSeat(f, i)),
   };
 }
 
@@ -3518,7 +3923,13 @@ async function exportFighterReview() {
 
 function loop() {
   if (calloutTimer > 0) { calloutTimer--; if (calloutTimer === 0) document.getElementById('calloutBanner').style.opacity = '0'; }
-  if (superFlashTimer > 0) {
+  if (roundTransitionTimer > 0) {
+    roundTransitionTimer--;
+    if (roundTransitionTimer === 0) mountActiveFightersToHud(true, window.__f2dNextEnteringSide || 'both');
+  } else if (introAnimTimer > 0) {
+    animTick++;
+    updateEntranceAnimation();
+  } else if (superFlashTimer > 0) {
     superFlashTimer--;
   } else if (hitstop > 0) {
     hitstop--;
@@ -3530,9 +3941,8 @@ function loop() {
     if (!matchOver && tick % 60 === 0 && timerSec > 0) {
       timerSec--;
       if (timerSec === 0) {
-        matchOver = true; const win = p1.hp >= p2.hp ? p1 : p2;
-        document.getElementById('stateBadge').textContent = `TIME OVER · ${win.name} 胜！`;
-        window.AGENT_ARENA_M5?.saveMatchReview(buildFighterReviewSnapshot(win.rawName));
+        const winSide = (p1.hp / p1.maxHp) >= (p2.hp / p2.maxHp) ? 'p1' : 'p2';
+        handleRoundEnd(winSide, '时间到判定');
       }
     }
     updateFighter(p1, p2, humanP1);
@@ -3594,6 +4004,12 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 document.getElementById('rerollSkillsBtn')?.addEventListener('click', initMatch);
+document.getElementById('matchFormatBtn')?.addEventListener('click', (e) => {
+  kof3v3Mode = !kof3v3Mode;
+  e.target.textContent = kof3v3Mode ? '⚔ 赛制: KOF97 3v3' : '🥊 赛制: 1v1 单挑';
+  e.target.classList.toggle('active', kof3v3Mode);
+  initMatch();
+});
 document.addEventListener('pointerdown', (e) => {
   const chip = e.target.closest('[data-sk-side][data-sk-idx]');
   if (!chip || !humanP1 || !p1 || chip.dataset.skSide !== 'p1') return;

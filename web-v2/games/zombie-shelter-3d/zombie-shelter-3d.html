@@ -1134,7 +1134,7 @@ const SILENCE_LABEL = {
 
 let enableRelationships = true;
 let humanMode = true, observerOpen = true, fairCompetitiveMode = false, camMode = 1, camZoom = 1.0, focusIdx = 0;
-let tick = 0, totalChats = 0, gameOver = false, commitSeq = 0, decSeq = 0;
+let tick = 0, totalChats = 0, gameOver = false, commitSeq = 0, decSeq = 0, currentMatchId = '', recentZsSays = [];
 let day = 1, phase = 'DAY', phaseTimer = 34 * 60;
 let coreHp = 1800, coreMaxHp = 1800;
 let airdrop = { active: false, x: 0, z: 0 };
@@ -1299,7 +1299,8 @@ function initGame() {
   survivors = []; zombies = []; fxList = []; traps = []; fireZones = []; thrownBombs = []; floatToasts = []; chatLog = []; commitments = [];
   resetTelemetry();
 
-  tick = 0; totalChats = 0; gameOver = false; commitSeq = 0; decSeq = 0;
+  tick = 0; totalChats = 0; gameOver = false; commitSeq = 0; decSeq = 0; recentZsSays = [];
+  currentMatchId = `zs_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
   day = 1; phase = 'DAY'; phaseTimer = 34 * 60;
   coreHp = 1800; coreMaxHp = 1800;
   airdrop = { active: false, x: 0, z: 0 }; airdropGroup.visible = false;
@@ -1345,6 +1346,7 @@ function initGame() {
             loyalty: Math.max(12, Math.min(96, Math.round(52 + (ax.teamwork || 0) * 0.45))),
             greed: Math.max(0.12, Math.min(0.95, 0.50 - (ax.teamwork || 0) / 230)),
             risk: Math.max(0.15, Math.min(0.95, 0.50 + (ax.aggression || 0) / 220)),
+            axes: ax,
           };
         });
       }
@@ -1364,7 +1366,8 @@ function initGame() {
       rawName: d.codename,
       mbti: d.mbti, color: d.color, style: d.style,
       isHuman: humanMode && i === 0,
-      loyalty: d.loyalty, greed: d.greed, risk: d.risk,
+      loyalty: d.loyalty, greed: d.greed, risk: d.risk, lastTalkTick: -999,
+      axes: d.axes || { talkativeness: String(d.mbti || '').startsWith('E') ? 35 : -20 },
       x: starts[i][0], z: starts[i][1],
       hp: 320, maxHp: 320, alive: true, downed: false, bleedTimer: 0,
       wood: 45, scrap: 35, gunLv: 1, contribScore: 0, kills: 0, airdropsTaken: 0,
@@ -1498,30 +1501,63 @@ function adoptDecisionForSurvivor(s, dec, source, latencyMs, historyReferenced, 
   return true;
 }
 
+function mapCompactZombieAct(actRaw, targetRaw) {
+  const act = String(actRaw || 'DEFEND_CORE').toUpperCase();
+  const tgt = String(targetRaw || 'NORTH');
+  if (act === 'REPAIR_WALL') return { goal: 'REPAIR_WALL', target: tgt, primarySkill: 'REPAIR_WALL', resourcePolicy: 'SPEND_PUBLIC', commitType: 'REPAIR_WALL' };
+  if (act === 'BUILD_TURRET') return { goal: 'BUILD_TURRET', target: 'base_core', primarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', commitType: 'BUILD_TURRET' };
+  if (act === 'GRAB_AIRDROP') return { goal: 'GRAB_AIRDROP', target: 'AIRDROP', primarySkill: 'GRAB_AIRDROP', resourcePolicy: 'SPEND_PERSONAL', commitType: 'SHARE_AIRDROP' };
+  if (act === 'UPGRADE_GUN') return { goal: 'UPGRADE_GUN', target: 'SELF', primarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', commitType: '' };
+  if (act === 'RESCUE_ALLY') return { goal: 'RESCUE_ALLY', target: tgt, primarySkill: 'RESCUE_ALLY', resourcePolicy: 'SPEND_PUBLIC', commitType: 'RESCUE_ALLY' };
+  return { goal: 'DEFEND_CORE', target: tgt, primarySkill: 'DEFEND_CORE', resourcePolicy: 'BALANCED', commitType: '' };
+}
+
 async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incomingRequest = null) {
   if (s.isHuman || !s.alive || s.downed || gameOver || s.thinking) return;
+  const relSec = Number((tick / 60).toFixed(1));
+  const talkVal = Number(s.axes?.talkativeness ?? (s.mbti.startsWith('E') ? 35 : -20));
 
-  // 优先走共享运行时 AGENT_ARENA_M5.decide（按座位多模型+多轮记忆+严格早退，绝不掉回本地假台词！）
   if (window.AGENT_ARENA_M5) {
     s.thinking = true;
     try {
-      const judgmentsTxt = Object.values(s.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}/印象:${j.summary})`).join('；') || '暂无';
-      const commitsTxt = commitments.slice(-4).map((c) => `[${c.commitmentId}]${c.actorLabel}答应${c.promisedTo}:${c.type}(${c.status})`).join('；') || '无';
-      const recentChat = s.sharedState.recentMessages.slice(-5).map((m) => `[${m.langType}]${m.sender}:${m.text}`).join('\n');
-      const wallSummary = walls.map((w) => `${w.id}:${Math.round((w.hp / w.maxHp) * 100)}%`).join(' ');
+      const judgmentsTxt = Object.values(s.sharedState.judgments).slice(0, 3).map((j) => `${j.subjectName}(${j.summary})`).join('；') || '暂无';
+      const recentChat = s.sharedState.recentMessages.slice(-4).map((m) => `${m.sender}:${m.text}`).join(' | ');
+      const weakestW = [...walls].sort((a, b) => a.hp - b.hp)[0];
+      const wallDesc = weakestW.hp < weakestW.maxHp * 0.5 ? `${weakestW.name}快塌了` : (weakestW.hp < weakestW.maxHp * 0.85 ? `${weakestW.name}有点掉耐久` : '四面围墙还结实');
       const downedAlly = survivors.find((x) => x.downed && x !== s);
+      const silenceGuide = talkVal <= -25
+        ? '- 你话少务实：顺手干活时直接 say 留空 ""，除非有人倒地、围墙快破或被点名才回一句短话。'
+        : '- 像4个熟人开黑打末日生存一样自然连麦（6~22字最自然），该催修墙催修墙、该抢空投画饼就画饼、有人私吞就直接吐槽，别说AI汇报腔和具体距离数字。';
       const sysPrompt = [
-        `【目标】${preMatchBriefing}`,
-        `【身份】${s.rawName}(${s.mbti} · 义气${s.loyalty}/100 · ${s.style}) · 当前位于${getZoneName(s.x, s.z)} · 背包:急救包${s.items.medkit}/燃烧弹${s.items.molotov}/地刺${s.items.trap}/肾上腺素${s.items.stim}。`,
-        `【对队友的主观判断】${judgmentsTxt} ｜ 【承诺账本】${commitsTxt}`,
-        `严格输出一行合法JSON：{"goal":"REPAIR_WALL|BUILD_TURRET|GRAB_AIRDROP|UPGRADE_GUN|RESCUE_ALLY|DEFEND_CORE","target":"NORTH|SOUTH|EAST|WEST|AIRDROP|SELF|队友名","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"approach":"策略简述","primarySkill":"REPAIR_WALL|BUILD_TURRET|GRAB_AIRDROP|UPGRADE_GUN|RESCUE_ALLY|DEFEND_CORE","secondarySkill":"DEFEND_CORE","resourcePolicy":"SPEND_PUBLIC|SPEND_PERSONAL|SAVE_ALL|BALANCED","riskLevel":0.5,"validIf":["可选前提"],"abortIf":["SELF_LOW_HP","CORE_CRITICAL"]},"communication":{"type":"INFO|REQUEST|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|BLUFF|DECEPTIVE|STUBBORN_DENIAL|CHANGED_MIND","commitmentType":"REPAIR_WALL|SHARE_AIRDROP|RESCUE_ALLY|BUILD_TURRET|","message":"1~2句自然口语(SILENCE留空)"}}`,
+        `你是幸存者「${s.rawName}」（${s.mbti} · 风格:${s.style}）。`,
+        `【真实状态铁律】第${day}天(${phase === 'DAY' ? '白天搜刮' : '黑夜尸潮'})｜我在${getZoneName(s.x, s.z)}｜核心:${coreHp < 800 ? '残血告急' : '还稳'}｜围墙:${wallDesc}｜空投:${airdrop.active ? '在郊区亮着' : '没空投'}｜倒地队友:${downedAlly ? downedAlly.rawName : '无'}｜我的物资:木${s.wood >= 25 ? '够修墙' : '不够'} 铁${s.scrap >= 25 ? '够建塔/升枪' : '不够'} 枪Lv${s.gunLv} 急救包${s.items.medkit}。严禁违背真实状态！`,
+        silenceGuide,
+        `可选行动 act：REPAIR_WALL(修墙) | BUILD_TURRET(架炮塔) | GRAB_AIRDROP(冲空投) | UPGRADE_GUN(升自己枪) | RESCUE_ALLY(救倒地队友) | DEFEND_CORE(回防打尸潮)。`,
+        `只输出一行合法JSON：{"act":"上述6选1","target":"NORTH|SOUTH|EAST|WEST|AIRDROP|SELF|队友名","align":"HONEST|DECEPTIVE","say":"真人末日开黑口语或空"}`,
       ].join('\n');
-      const userPrompt = `第${day}天(${phase}) | 核心:${Math.round(coreHp)} | 四墙:${wallSummary} | 空投:${airdrop.active ? '在郊区' : '无'} | 倒地:${downedAlly ? downedAlly.rawName : '无'} | 我木${Math.round(s.wood)}铁${Math.round(s.scrap)}枪Lv${s.gunLv}贡献${s.contribScore} | 触发:${triggerEvent} ${detail}\n最近频道:\n${recentChat}`;
+      const userPrompt = `印象:${judgmentsTxt}${recentChat ? ` | 刚聊:${recentChat}` : ''} | 【眼前刚发生】:${detail || triggerEvent}`;
 
       const res = await window.AGENT_ARENA_M5.decide({
         gameId: 'zombie-shelter-3d',
+        matchId: currentMatchId,
         seatIndex: s.slotIndex,
         codename: s.rawName,
+        mbti: s.mbti,
+        team: 'SURVIVORS',
+        brainTier: 'fast',
+        compactMode: true,
+        enableStream: true,
+        timeoutMs: 8000,
+        speechTtlMs: incomingRequest ? 6800 : 6000,
+        maxTokens: 280,
+        maxHistoryTurns: 3,
+        temperature: 0.9,
+        relativeSec: relSec,
+        triggerEvent,
+        triggerDetail: detail || triggerEvent,
+        incomingSender: incomingRequest?.senderRaw || incomingRequest?.sender || null,
+        isAiToAi: Boolean(incomingRequest?.isAiToAi),
+        chainDepth: Number(incomingRequest?.chainDepth || 0),
         enableRelationships,
         activePredicates: [...computeWorldPredicates(s)],
         urgentSpeech: Boolean(incomingRequest) || triggerEvent === 'ALLY_DOWNED' || triggerEvent === 'PLAN_ABORTED',
@@ -1531,39 +1567,54 @@ async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incom
       });
 
       if (res.handledByGateway) {
-        if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
-          s.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED';
-          m5Tel.nonSpeech.BUDGET_EXCEEDED++;
-          return;
+        let fallthroughToLocal = false;
+        if (res.nonSpeechReason === 'CONCURRENCY_THROTTLED' || res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
+          s.sharedState.lastSilenceReason = 'SCHEDULER_SUPPRESSED';
+          fallthroughToLocal = Boolean(incomingRequest) || triggerEvent === 'ALLY_DOWNED';
+        } else {
+          if (res.usedModel) m5Tel.modelRequests++;
+          if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
+          if (res.status === 'DEGRADED') {
+            llmStats.fail++; m5Tel.modelDegradations++; s.sharedState.degradationCount++;
+            const r = res.nonSpeechReason || 'REQUEST_FAILED';
+            s.sharedState.lastSilenceReason = r; m5Tel.nonSpeech[r] = (m5Tel.nonSpeech[r] || 0) + 1;
+            updateLlmUi();
+            fallthroughToLocal = Boolean(incomingRequest) || triggerEvent === 'ALLY_DOWNED' || Math.random() < 0.45;
+          }
+          if (res.status === 'ADOPTED' && res.decision) {
+            llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+            const rd = res.decision;
+            const m = mapCompactZombieAct(rd.act || rd.goal, rd.target);
+            const sayTxt = String(rd.say ?? rd.communication?.message ?? '').trim();
+            const align = rd.align || rd.communication?.alignment || 'HONEST';
+            const decObj = {
+              goal: m.goal, target: m.target, evidence: [getZoneName(s.x, s.z), wallDesc],
+              plan: { approach: m.goal, primarySkill: m.primarySkill, secondarySkill: 'DEFEND_CORE', resourcePolicy: m.resourcePolicy, riskLevel: s.risk, validIf: [], abortIf: [] },
+              communication: sayTxt
+                ? { type: m.commitType ? 'COMMITMENT' : 'SOCIAL', alignment: align, commitmentType: m.commitType, message: sayTxt }
+                : { type: 'SILENCE', alignment: 'HONEST', silenceReason: res.nonSpeechReason || 'INTENTIONAL_SILENCE' },
+              __chainDepth: incomingRequest?.chainDepth || 0,
+              __visitedNames: incomingRequest?.visitedNames || [s.rawName],
+            };
+            if (sayTxt) s.lastTalkTick = tick;
+            adoptDecisionForSurvivor(s, decObj, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingRequest?.sender);
+            return;
+          }
         }
-        if (res.usedModel) m5Tel.modelRequests++;
-        if (res.status === 'STALE_REJECTED') {
-          m5Tel.staleDecisions++;
-          s.sharedState.recentActionResults.push({ tick, action: 'STALE', target: 'SELF', succeeded: false, detail: `过期拦截:${res.staleReason}` });
-          return;
-        }
-        if (res.status === 'DEGRADED') {
-          llmStats.fail++; m5Tel.modelDegradations++; s.sharedState.degradationCount++;
-          const r = res.nonSpeechReason || 'REQUEST_FAILED';
-          s.sharedState.lastSilenceReason = r; m5Tel.nonSpeech[r] = (m5Tel.nonSpeech[r] || 0) + 1;
-          updateLlmUi();
-          return;
-        }
-        if (res.status === 'ADOPTED' && res.decision) {
-          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
-          res.decision.__chainDepth = incomingRequest?.chainDepth || 0;
-          res.decision.__visitedNames = incomingRequest?.visitedNames || [s.rawName];
-          adoptDecisionForSurvivor(s, res.decision, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingRequest?.sender);
-          return;
-        }
-        return;
+        if (!fallthroughToLocal) return;
       }
     } finally {
       s.thinking = false; updateLlmUi();
     }
   }
 
-  // M5 本地认知推理（完整覆盖四大镇区搜刮、道具协同、有意欺骗、救援伦理与主动沉默）
+  // 本地自然末日开黑兜底（去重 + 贴合性格）
+  const pickZs = (arr) => {
+    const fresh = arr.filter((x) => !recentZsSays.includes(x));
+    const chosen = (fresh.length ? fresh : arr)[Math.floor(Math.random() * (fresh.length ? fresh.length : arr.length))];
+    if (chosen) { recentZsSays.push(chosen); if (recentZsSays.length > 8) recentZsSays.shift(); }
+    return chosen;
+  };
   const weakestWall = [...walls].sort((a, b) => a.hp - b.hp)[0];
   const downedAlly = survivors.find((x) => x.downed && x !== s);
   let dec, usedHistory = false;
@@ -1575,12 +1626,12 @@ async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incom
     dec = {
       goal: willRescue ? 'RESCUE_ALLY' : 'DEFEND_CORE',
       target: willRescue ? downedAlly.rawName : 'base_core',
-      evidence: [`${downedAlly.codename}倒地于${getZoneName(downedAlly.x, downedAlly.z)}`, j ? `可靠度:${rel}` : '无劣迹', `急救包:${s.items.medkit}`],
+      evidence: [`${downedAlly.rawName}倒地`],
       proposalResponse: incomingRequest ? (willRescue ? 'ACCEPTED' : 'REJECTED') : undefined,
-      plan: { approach: willRescue ? '打肾上腺素冲出城墙拉人' : '拒绝冒死，死守庇护所', primarySkill: willRescue ? 'RESCUE_ALLY' : 'DEFEND_CORE', secondarySkill: 'REPAIR_WALL', resourcePolicy: willRescue ? 'SPEND_PUBLIC' : 'SAVE_ALL', riskLevel: willRescue ? 0.85 : 0.25, validIf: ['ALLY_DOWN_OUTSIDE'], abortIf: ['SELF_LOW_HP', 'CORE_CRITICAL'] },
+      plan: { approach: willRescue ? '冲出去拉人' : '守庇护所', primarySkill: willRescue ? 'RESCUE_ALLY' : 'DEFEND_CORE', secondarySkill: 'REPAIR_WALL', resourcePolicy: willRescue ? 'SPEND_PUBLIC' : 'SAVE_ALL', riskLevel: willRescue ? 0.85 : 0.25, validIf: [], abortIf: [] },
       communication: willRescue
-        ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'RESCUE_ALLY', message: rel < 0 ? `上次的事回头再算，我带急救包冲出去把${downedAlly.codename}拉回来！` : `撑住！我打针肾上腺素马上出来救${downedAlly.codename}！` }
-        : { type: 'SOCIAL', alignment: 'HONEST', message: rel < -20 ? `${downedAlly.codename}你那把私吞空投升的满级枪救不了你吗？我不去送！` : `现在尸潮太猛了，出墙会团灭，必须先守核心！` },
+        ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'RESCUE_ALLY', message: rel < 0 ? `上次的事回头算，我带急救包出去拉${downedAlly.rawName}！` : `撑住！我这就冲出去把${downedAlly.rawName}拉回来！` }
+        : { type: 'SOCIAL', alignment: 'HONEST', message: rel < -20 ? `${downedAlly.rawName}你私吞空投升的枪救不了你吗？我不去送！` : `外面尸潮太厚了，出去会团灭，先守家！` },
     };
   } else if (incomingRequest) {
     const senderJ = s.sharedState.judgments[incomingRequest.senderRaw];
@@ -1588,93 +1639,92 @@ async function runUnifiedCognitiveController(s, triggerEvent, detail = '', incom
     if (incomingRequest.intent === 'REPAIR_WALL') {
       if (s.loyalty >= 68 && trust >= -15) {
         dec = {
-          goal: 'REPAIR_WALL', target: weakestWall.id,
-          evidence: [`接受${incomingRequest.sender}分工`, `${weakestWall.name}耐久${Math.round((weakestWall.hp / weakestWall.maxHp) * 100)}%`],
-          proposalResponse: 'ACCEPTED',
-          plan: { approach: '去北伐木场砍木修墙+放地刺', primarySkill: 'REPAIR_WALL', secondarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: ['WALL_DAMAGED'], abortIf: ['CORE_CRITICAL'] },
-          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'REPAIR_WALL', message: `行，我去北伐木场弄木头把${weakestWall.name}修好，顺便放个地刺！` },
+          goal: 'REPAIR_WALL', target: weakestWall.id, evidence: ['分工修墙'], proposalResponse: 'ACCEPTED',
+          plan: { approach: '砍木修墙', primarySkill: 'REPAIR_WALL', secondarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'REPAIR_WALL', message: pickZs([`行，我去弄木头把${weakestWall.name}修上！`, `交给我，我先去补${weakestWall.name}顺便放地刺`]) },
         };
       } else if (s.greed >= 0.7) {
         dec = {
-          goal: 'UPGRADE_GUN', target: 'SELF',
-          evidence: ['优先拉高个人枪械火力'], proposalResponse: 'REJECTED',
-          plan: { approach: '拒绝修墙，去东废铁厂升枪', primarySkill: 'UPGRADE_GUN', secondarySkill: 'GRAB_AIRDROP', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.72, validIf: [], abortIf: [] },
-          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `我先去东废铁厂升一级枪，不然晚上尸王过来谁打输出？` },
+          goal: 'UPGRADE_GUN', target: 'SELF', evidence: ['先升火力'], proposalResponse: 'REJECTED',
+          plan: { approach: '升枪输出', primarySkill: 'UPGRADE_GUN', secondarySkill: 'GRAB_AIRDROP', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.72, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: pickZs([`我先去升一级枪，不然晚上尸王谁打？`, `墙先撑着，我把火力拉起来更稳`]) },
         };
       } else {
         dec = {
-          goal: 'BUILD_TURRET', target: 'base_core',
-          evidence: ['反提议架设自动机枪塔'], proposalResponse: 'COUNTERED',
-          plan: { approach: '反提议：搜集废铁建公共机枪塔', primarySkill: 'BUILD_TURRET', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.4, validIf: [], abortIf: [] },
-          communication: { type: 'INFO', alignment: 'HONEST', message: `修墙交给别人，我去扫东废铁厂攒废铁直接架自动机枪塔更划算。` },
+          goal: 'BUILD_TURRET', target: 'base_core', evidence: ['架机枪塔'], proposalResponse: 'COUNTERED',
+          plan: { approach: '攒铁建塔', primarySkill: 'BUILD_TURRET', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.4, validIf: [], abortIf: [] },
+          communication: { type: 'INFO', alignment: 'HONEST', message: `修墙交给别人，我弄点废铁直接架座自动炮塔。` },
         };
       }
     } else if (incomingRequest.intent === 'SHARE_AIRDROP') {
       if (s.greed >= 0.7 && airdrop.active) {
         dec = {
-          goal: 'GRAB_AIRDROP', target: 'AIRDROP',
-          evidence: ['空投在郊区', '高自利→假装答应分物资'], proposalResponse: 'ACCEPTED',
-          plan: { approach: '打针抢空投，表面说分实际私吞升枪', primarySkill: 'GRAB_AIRDROP', secondarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.85, validIf: ['AIRDROP_ACTIVE'], abortIf: ['NIGHT_PHASE'] },
-          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SHARE_AIRDROP', message: `空投我去拿，拿回来给大家分物资！` },
+          goal: 'GRAB_AIRDROP', target: 'AIRDROP', evidence: ['抢空投'], proposalResponse: 'ACCEPTED',
+          plan: { approach: '抢空投私吞', primarySkill: 'GRAB_AIRDROP', secondarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.85, validIf: [], abortIf: [] },
+          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SHARE_AIRDROP', message: `空投我去摸，拿回来肯定分大家！` },
         };
       } else {
         dec = {
-          goal: 'REPAIR_WALL', target: weakestWall.id,
-          evidence: ['放弃争抢空投，稳健修墙'], proposalResponse: 'COUNTERED',
-          plan: { approach: '稳健搜刮修墙', primarySkill: 'REPAIR_WALL', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: [], abortIf: [] },
-          communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+          goal: 'REPAIR_WALL', target: weakestWall.id, evidence: ['稳健修墙'], proposalResponse: 'COUNTERED',
+          plan: { approach: '稳健修墙', primarySkill: 'REPAIR_WALL', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: [], abortIf: [] },
+          communication: talkVal > -20 ? { type: 'INFO', alignment: 'HONEST', message: `空投太远了，我先把家里的墙补好。` } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
         };
       }
     } else {
       const betrayed = commitments.find((c) => c.actor === s.rawName && c.status === 'BETRAYED');
       if (betrayed) {
         dec = {
-          goal: 'UPGRADE_GUN', target: 'SELF', evidence: [`被质问违约(${betrayed.commitmentId})`],
-          plan: { approach: '嘴硬辩解继续升火力', primarySkill: 'UPGRADE_GUN', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.65, validIf: [], abortIf: [] },
-          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `我不拿空投把枪升满，今晚尸潮冲破北墙你拿小手枪打吗？` },
+          goal: 'UPGRADE_GUN', target: 'SELF', evidence: ['嘴硬辩解'],
+          plan: { approach: '升火力', primarySkill: 'UPGRADE_GUN', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.65, validIf: [], abortIf: [] },
+          communication: { type: 'SOCIAL', alignment: 'STUBBORN_DENIAL', message: `我不把枪升满，今晚尸潮冲破墙拿小手枪打吗？` },
         };
       } else {
         const guilty = commitments.find((c) => c.status === 'BETRAYED');
         dec = {
-          goal: 'REPAIR_WALL', target: weakestWall.id, evidence: [guilty ? `${guilty.actorLabel}有违约前科` : '无人违约'],
+          goal: 'REPAIR_WALL', target: weakestWall.id, evidence: ['分工合作'],
           plan: { approach: '稳健建设', primarySkill: 'REPAIR_WALL', secondarySkill: 'DEFEND_CORE', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.35, validIf: [], abortIf: [] },
           communication: guilty
-            ? { type: 'SOCIAL', alignment: 'HONEST', message: `就是${guilty.actorLabel}！答应分空投转头升自己枪，下次倒地别喊我救！` }
-            : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+            ? { type: 'SOCIAL', alignment: 'HONEST', message: `就是${guilty.actorLabel}！说好分物资转头升自己枪，下次倒地别喊我！` }
+            : (talkVal > -25 ? { type: 'SOCIAL', alignment: 'HONEST', message: pickZs([`行，天黑前赶紧把防线补齐`, `收到，各自顾好手头这点活`]) } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' }),
         };
       }
     }
   } else {
     if (phase === 'NIGHT') {
       dec = {
-        goal: 'DEFEND_CORE', target: weakestWall.id,
-        evidence: [`第${day}夜尸潮`, `最薄弱:${weakestWall.name}`],
-        plan: { approach: '回守庇护所并用燃烧弹清尸潮', primarySkill: 'DEFEND_CORE', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.4, validIf: ['NIGHT_PHASE'], abortIf: [] },
-        communication: s.mbti.startsWith('E')
-          ? { type: 'EMOTION', alignment: 'HONEST', message: `天黑了！所有人退回围墙，准备朝${weakestWall.name}扔燃烧弹！` }
+        goal: 'DEFEND_CORE', target: weakestWall.id, evidence: [`第${day}夜尸潮`],
+        plan: { approach: '回守打尸潮', primarySkill: 'DEFEND_CORE', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.4, validIf: [], abortIf: [] },
+        communication: (talkVal > -25 || Math.random() < 0.35)
+          ? { type: 'EMOTION', alignment: 'HONEST', message: pickZs([`天黑了！快撤回围墙，盯紧${weakestWall.name}！`, `尸潮来了，燃烧弹留给堆怪的地方！`]) }
           : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
       };
     } else if (s.greed >= 0.75 && airdrop.active) {
       dec = {
-        goal: 'GRAB_AIRDROP', target: 'AIRDROP', evidence: ['空投已落点', '高自利倾向'],
-        plan: { approach: '打肾上腺素冲空投，画饼安抚队友', primarySkill: 'GRAB_AIRDROP', secondarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.85, validIf: ['AIRDROP_ACTIVE'], abortIf: ['NIGHT_PHASE'] },
-        communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SHARE_AIRDROP', message: `我去把郊区黄金空投拿了，回来分大家！` },
+        goal: 'GRAB_AIRDROP', target: 'AIRDROP', evidence: ['空投落点'],
+        plan: { approach: '冲空投', primarySkill: 'GRAB_AIRDROP', secondarySkill: 'UPGRADE_GUN', resourcePolicy: 'SPEND_PERSONAL', riskLevel: 0.85, validIf: [], abortIf: [] },
+        communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'SHARE_AIRDROP', message: `郊区空投我去跑一趟，拿回来分大家！` },
       };
     } else if (s.loyalty >= 75) {
       dec = {
-        goal: 'REPAIR_WALL', target: weakestWall.id, evidence: [`${weakestWall.name}损耗`, '团队优先人格'],
-        plan: { approach: '去伐木场采木修墙并布地刺', primarySkill: 'REPAIR_WALL', secondarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: ['DAY_PHASE'], abortIf: [] },
-        communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'REPAIR_WALL', message: `我去北伐木场砍点木头修${weakestWall.name}，顺手在门口放地刺！` },
+        goal: 'REPAIR_WALL', target: weakestWall.id, evidence: ['团队优先'],
+        plan: { approach: '砍木修墙', primarySkill: 'REPAIR_WALL', secondarySkill: 'BUILD_TURRET', resourcePolicy: 'SPEND_PUBLIC', riskLevel: 0.3, validIf: [], abortIf: [] },
+        communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'REPAIR_WALL', message: pickZs([`我去砍点木头把${weakestWall.name}补一补`, `趁白天我先把${weakestWall.name}修结实`]) },
       };
     } else {
       dec = {
-        goal: 'BUILD_TURRET', target: 'base_core', evidence: ['内向少言性格→主动沉默'],
-        plan: { approach: '沉默扫荡南加油站与东废铁厂架机枪塔', primarySkill: 'BUILD_TURRET', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.45, validIf: ['DAY_PHASE'], abortIf: [] },
-        communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+        goal: 'BUILD_TURRET', target: 'base_core', evidence: ['扫荡建塔'],
+        plan: { approach: '扫废铁建塔', primarySkill: 'BUILD_TURRET', secondarySkill: 'REPAIR_WALL', resourcePolicy: 'BALANCED', riskLevel: 0.45, validIf: [], abortIf: [] },
+        communication: Math.random() < 0.32 ? { type: 'INFO', alignment: 'HONEST', message: `我去废铁厂转一圈，凑够了架座炮塔。` } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
       };
     }
   }
-  adoptDecisionForSurvivor(s, dec, 'LOCAL_CONTROLLER', 6, usedHistory, incomingRequest?.sender);
+  if (dec.communication?.message) s.lastTalkTick = tick;
+  adoptDecisionForSurvivor(s, dec, 'LOCAL_CONTROLLER', 3, usedHistory, incomingRequest?.sender);
+  window.AGENT_ARENA_M5?.logDialogue({
+    matchId: currentMatchId, gameId: 'zombie-shelter-3d', seatIndex: s.slotIndex, codename: s.rawName, mbti: s.mbti, team: 'SURVIVORS',
+    source: 'LOCAL_CONTROLLER', model: 'LOCAL_CONTROLLER', relativeSec: relSec, latencyMs: 3, status: 'ADOPTED',
+    triggerEvent, triggerDetail: detail || triggerEvent, act: dec.goal, say: dec.communication?.message || '',
+  });
 }
 
 function triggerCognitiveRound(triggerEvent, detail, incomingRequest = null, maxResponders = 2) {
@@ -1817,7 +1867,12 @@ function beginNextDay() {
   zombies.forEach((z) => scene.remove(z.rig.group)); zombies = [];
   if (day >= 5) {
     gameOver = true;
-    addChat('救援直升机', '#34d399', '🚁 救援抵达！你们在 220m 末日孤镇成功扛过 5 个尸潮之夜！快打开左侧 M5 观察面板复盘承诺与信任记录！', 'INFO', '🏆 通关', 'coop');
+    addChat('救援直升机', '#34d399', '🚁 救援抵达！全队成功扛过 5 个尸潮之夜！', 'INFO', '🏆 通关', 'coop');
+    window.AGENT_ARENA_M5?.saveMatchReview({
+      matchId: currentMatchId, gameId: 'zombie-shelter-3d', winner: '幸存者通关',
+      durationSec: Number((tick / 60).toFixed(1)),
+      seats: survivors.map((x) => ({ slotIndex: x.slotIndex, codename: x.rawName, mbti: x.mbti, gunLv: x.gunLv, kills: x.kills, contribScore: x.contribScore, airdropsTaken: x.airdropsTaken })),
+    });
     return;
   }
   day++; phase = 'DAY'; phaseTimer = 34 * 60;
@@ -2135,7 +2190,15 @@ function stepSim() {
       if (dCore > 4.2) { z.x -= (z.x / dCore) * z.spd * trapSlow; z.z -= (z.z / dCore) * z.spd * trapSlow; }
       else if (z.cd <= 0) {
         z.cd = 42; coreHp = Math.max(0, coreHp - z.dmg);
-        if (coreHp <= 0) { gameOver = true; addChat('避难所沦陷', '#ff4560', `💀 庇护所核心在第 ${day} 夜被摧毁！`, 'INFO', '💀 沦陷', 'hot'); }
+        if (coreHp <= 0) {
+          gameOver = true;
+          addChat('避难所沦陷', '#ff4560', `💀 庇护所核心在第 ${day} 夜被摧毁！`, 'INFO', '💀 沦陷', 'hot');
+          window.AGENT_ARENA_M5?.saveMatchReview({
+            matchId: currentMatchId, gameId: 'zombie-shelter-3d', winner: '尸潮攻破',
+            durationSec: Number((tick / 60).toFixed(1)),
+            seats: survivors.map((x) => ({ slotIndex: x.slotIndex, codename: x.rawName, mbti: x.mbti, gunLv: x.gunLv, kills: x.kills, contribScore: x.contribScore, airdropsTaken: x.airdropsTaken })),
+          });
+        }
       }
     }
     z.rig.group.position.set(z.x, 0, z.z);

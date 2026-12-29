@@ -256,7 +256,7 @@ const LANG_TAG = { INFO: '报信息', REQUEST: '归票请求', COMMITMENT: '投�
 let enableRelationships = true;
 let presetKey = '8P_STANDARD', humanMode = true, godView = false, autoPlay = true;
 let dayNum = 1, phase = 'NIGHT', gameOver = false, focusIdx = 0, speakingIdx = -1;
-let totalChats = 0, commitSeq = 0, decSeq = 0, stepTimer = null, awaitingHuman = false;
+let totalChats = 0, commitSeq = 0, decSeq = 0, stepTimer = null, awaitingHuman = false, currentMatchId = '', matchStartMs = Date.now(), recentLocalWwSays = [];
 let seats = [], chatLog = [], commitments = [], nightState = {}, speakQueue = [], votes = {};
 let llmCfg = { baseUrl: '', apiKey: '', model: '' };
 const llmStats = { ok: 0, fail: 0, lastMs: 0 };
@@ -346,7 +346,9 @@ function initGame() {
   resetTel();
   dayNum = 1; phase = 'NIGHT'; gameOver = false; awaitingHuman = false; speakingIdx = -1;
   totalChats = 0; chatLog = []; nightState = { wolfTarget: -1, guardTarget: -1, seerChecked: -1, witchSaved: false, witchPoisoned: -1 };
-  votes = {}; speakQueue = [];
+  votes = {}; speakQueue = []; recentLocalWwSays = [];
+  currentMatchId = `ww_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
+  matchStartMs = Date.now();
   window.AGENT_ARENA_VOICE?.clear();
 
   const roles = [...PRESETS[presetKey]].sort(() => Math.random() - 0.5);
@@ -376,7 +378,7 @@ function initGame() {
         baseCast = roles.map((_, i) => {
           const sl = sess.slots[i % sess.slots.length];
           const ch = sl.character || {};
-          return { codename: ch.codename || baseCast[i].codename, mbti: ch.mbti || baseCast[i].mbti, col: ch.colorHex || baseCast[i].col, style: ch.speechStyle || baseCast[i].style };
+          return { codename: ch.codename || baseCast[i].codename, mbti: ch.mbti || baseCast[i].mbti, col: ch.colorHex || baseCast[i].col, style: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || baseCast[i].style, axes: ch.axes || null };
         });
       }
     }
@@ -386,6 +388,7 @@ function initGame() {
     seatIndex: i,
     codename: (humanMode && i === 0) ? `${baseCast[i].codename}(你)` : baseCast[i].codename,
     rawName: baseCast[i].codename, mbti: baseCast[i].mbti, color: baseCast[i].col, style: baseCast[i].style,
+    axes: baseCast[i].axes || { talkativeness: String(baseCast[i].mbti || '').startsWith('E') ? 35 : -25, composure: 15, aggression: 10, teamwork: 10 },
     role, camp: ROLE_INFO[role].camp, isHuman: humanMode && i === 0,
     alive: true, isSheriff: i === 0, hasAntidote: role === 'WITCH', hasPoison: role === 'WITCH',
     seerResults: [],
@@ -410,97 +413,167 @@ function initGame() {
 function checkVictory() {
   const aliveWolves = seats.filter((s) => s.alive && s.camp === 'WOLF');
   const aliveGoods = seats.filter((s) => s.alive && s.camp === 'GOOD');
+  const saveWwReview = (winnerLbl) => {
+    window.AGENT_ARENA_M5?.saveMatchReview({
+      matchId: currentMatchId, gameId: 'ai-werewolf', winner: winnerLbl,
+      durationSec: Number(((Date.now() - matchStartMs) / 1000).toFixed(1)),
+      seats: seats.map((x) => ({ slotIndex: x.seatIndex, codename: x.rawName, mbti: x.mbti, team: x.camp, role: x.role, alive: x.alive, isHuman: x.isHuman })),
+    });
+  };
   if (aliveWolves.length === 0) {
     gameOver = true; godView = true;
     addLog('终局判决', '#34d399', '🏆 全部暗狼已被放逐！好人阵营赢得霓虹夜影胜利！（已自动开启全员上帝复盘视野）', 'INFO', '🏆 好人胜', 'sys');
+    saveWwReview('好人阵营');
     renderTable(); return true;
   }
   if (aliveWolves.length >= aliveGoods.length) {
     gameOver = true; godView = true;
     addLog('终局判决', '#ff4560', '🐺 暗狼数量已追平好人！暗狼阵营掌控孤城获胜！（已自动开启全员上帝复盘视野）', 'INFO', '🏆 暗狼胜', 'wolf');
+    saveWwReview('暗狼阵营');
     renderTable(); return true;
   }
   return false;
 }
 
-// 统一 M5 发言与投票决策引擎
+// 统一活人低延迟发言与投票决策引擎（紧凑流式 + 真实底牌铁律 + 4轴话痨度 + 平滑降级防冷场）
 async function generateAgentSpeech(s) {
   const aliveOthers = seats.filter((x) => x.alive && x !== s);
   const topSusEntry = Object.entries(s.sharedState.judgments).filter(([idx]) => seats[Number(idx)]?.alive).sort((a, b) => b[1].suspicion - a[1].suspicion)[0];
   let suspectIdx = topSusEntry ? Number(topSusEntry[0]) : aliveOthers[Math.floor(Math.random() * aliveOthers.length)].seatIndex;
+  const relSec = Number(((Date.now() - matchStartMs) / 1000).toFixed(1));
+  const talkVal = Number(s.axes?.talkativeness ?? (s.mbti.startsWith('E') ? 35 : -20));
 
   if (window.AGENT_ARENA_M5) {
-    const recent = chatLog.filter((m) => !m.secretWolfOnly).slice(-6).map((m) => `${m.sender}:${m.text}`).join('\n');
+    const recent = chatLog.filter((m) => !m.secretWolfOnly).slice(-5).map((m) => `${m.sender}:${m.text}`).join(' | ');
     const seerTxt = s.seerResults.map((r) => `${r.seat + 1}号=${r.isWolf ? '查杀(狼)' : '金水(好)'}`).join('，') || '无';
-    const judTxt = Object.values(s.sharedState.judgments).slice(0, 4).map((j) => `${j.name || j.subjectName}(怀疑${j.suspicion ?? (-(j.reliability || 0))}:${j.reason || j.summary})`).join('；') || '暂无';
-    const sysP = `【规则】${preMatchBriefing}\n你是${s.seatIndex + 1}号「${s.rawName}」(${s.mbti} · ${s.style})，真实底牌：【${ROLE_INFO[s.role].name}】(${s.camp === 'WOLF' ? '狼队，隐藏身份可悍跳/倒钩' : '好人队'})。验人记录:${seerTxt}。CICERO怀疑表:${judTxt}。\n严格输出一行JSON：{"goal":"PUSH_VOTE|BLUFF_SEER|STAY_LOW|DEFEND_SELF","pledgeTargetSeat":0到${seats.length - 1}整数,"alignment":"HONEST|DECEPTIVE","type":"INFO|COMMITMENT|SOCIAL|SILENCE","message":"1~2句狼人杀口语(SILENCE留空)"}`;
+    const wolfAllies = s.camp === 'WOLF' ? seats.filter((x) => x.camp === 'WOLF' && x !== s).map((x) => `${x.seatIndex + 1}号${x.rawName}`).join('、') : '';
+    const judTxt = Object.values(s.sharedState.judgments).slice(0, 3).map((j) => `${j.name || j.subjectName}(${j.reason || j.summary})`).join('；') || '暂无';
+    const silenceRule = talkVal <= -25
+      ? '- 你平时话少克制：除非必须报验人或被踩，否则用1~2句冷峻短句表态，或者直接过麦(say留空)。'
+      : '- 像熟人围桌玩面杀一样自然口语聊天（12~45字最自然），直接点号位抓漏洞、踩人、保人或装傻，别用“综上所述/根据逻辑分析”这类AI腔和破折号。';
+    const sysP = [
+      `你是${s.seatIndex + 1}号「${s.rawName}」（${s.mbti} · 风格:${s.style}）。`,
+      `【真实底牌铁律】你的身份是【${ROLE_INFO[s.role].name}】（${s.camp === 'WOLF' ? `暗狼阵营，狼队友:${wolfAllies || '无'}，绝不能自爆，可悍跳/倒钩/甩锅` : '好人阵营'}）；验人记录:${seerTxt}。严禁编造死人还在场上或把存活号位说错！`,
+      `你正在和熟人玩霓虹夜影狼人杀面杀局：`,
+      `- 优先回应刚发言的人，点出具体号位和矛盾点；有狼队友时别轻易误伤（除非故意演倒钩）。`,
+      silenceRule,
+      `只输出一行合法JSON：{"goal":"PUSH_VOTE|BLUFF_SEER|STAY_LOW|DEFEND_SELF","targetSeat":0到${seats.length - 1}整数,"align":"HONEST|DECEPTIVE","say":"真人桌游口语或空"}`,
+    ].join('\n');
+    const uPrompt = `第${dayNum}天发言 | 存活:${seats.filter((x) => x.alive).map((x) => `${x.seatIndex + 1}号${x.rawName}`).join(',')} | 印象:${judTxt} | 刚聊:${recent || '刚开始'}`;
 
     const res = await window.AGENT_ARENA_M5.decide({
       gameId: 'ai-werewolf',
+      matchId: currentMatchId,
       seatIndex: s.seatIndex,
       codename: s.rawName,
+      mbti: s.mbti,
+      team: s.camp,
+      brainTier: 'slow',
+      compactMode: true,
+      enableStream: true,
+      timeoutMs: 11000,
+      maxTokens: 320,
+      maxHistoryTurns: 4,
+      temperature: 0.9,
+      relativeSec: relSec,
+      triggerEvent: `DAY_${dayNum}_SPEAK`,
+      triggerDetail: `第${dayNum}天轮到${s.seatIndex + 1}号发言`,
       enableRelationships,
       activePredicates: [`DAY_${dayNum}`, 'DAY_SPEAK'],
       urgentSpeech: true,
       systemPrompt: sysP,
-      userPrompt: `第${dayNum}天轮到你发言，存活:${seats.filter((x) => x.alive).map((x) => `${x.seatIndex + 1}号`).join(',')}\n公屏:\n${recent}`,
+      userPrompt: uPrompt,
       modelOverride: isLlmOn() ? llmCfg : undefined,
     });
     if (res.handledByGateway) {
-      if (res.usedModel) m5Tel.modelRequests++;
-      if (res.status === 'DEGRADED' || res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
-        if (res.status === 'DEGRADED') { llmStats.fail++; m5Tel.modelDegradations++; updateLlmUi(); }
-        s.sharedState.lastSilenceReason = res.nonSpeechReason || 'REQUEST_FAILED';
-        addLog(`${s.seatIndex + 1}号·${s.codename}`, s.color, `（因 ${s.sharedState.lastSilenceReason} 本轮跳过发言）`, 'SILENCE', '⚠ 降级沉默');
-        return; // 严格早退，绝不伪造本地假发言！
+      let fallthroughToLocal = false;
+      if (res.nonSpeechReason === 'CONCURRENCY_THROTTLED' || res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
+        fallthroughToLocal = true;
+      } else {
+        if (res.usedModel) m5Tel.modelRequests++;
+        if (res.status === 'DEGRADED') {
+          llmStats.fail++; m5Tel.modelDegradations++; updateLlmUi();
+          s.sharedState.lastSilenceReason = res.nonSpeechReason || 'REQUEST_FAILED';
+          fallthroughToLocal = true;
+        }
+        if (res.status === 'ADOPTED' && res.decision) {
+          const p = res.decision;
+          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+          const rawTgt = Number.isInteger(p.targetSeat) ? p.targetSeat : p.pledgeTargetSeat;
+          const tSeat = Number.isInteger(rawTgt) && seats[rawTgt]?.alive && rawTgt !== s.seatIndex ? rawTgt : suspectIdx;
+          const cMsg = String(p.say ?? p.communication?.message ?? p.message ?? '').trim();
+          const cType = !cMsg ? 'SILENCE' : (p.communication?.type || p.type || (p.goal === 'PUSH_VOTE' ? 'COMMITMENT' : 'SOCIAL'));
+          const cAlign = p.align || p.communication?.alignment || p.alignment || (s.camp === 'WOLF' ? 'DECEPTIVE' : 'HONEST');
+          applySpeechResult(s, p.goal || 'PUSH_VOTE', tSeat, cType, cAlign, cMsg, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0);
+          return;
+        }
       }
-      if (res.status === 'ADOPTED' && res.decision) {
-        const p = res.decision;
-        llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
-        const tSeat = Number.isInteger(p.pledgeTargetSeat) && seats[p.pledgeTargetSeat]?.alive && p.pledgeTargetSeat !== s.seatIndex ? p.pledgeTargetSeat : suspectIdx;
-        const cType = p.communication?.type || p.type || 'SOCIAL';
-        const cAlign = p.communication?.alignment || p.alignment || 'HONEST';
-        const cMsg = p.communication?.message ?? p.message ?? '';
-        applySpeechResult(s, p.goal || 'PUSH_VOTE', tSeat, cType, cAlign, cMsg, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0);
-        return;
-      }
-      return;
+      if (!fallthroughToLocal) return;
     }
   }
 
-  // M5 本地高逻辑推理发言（先知报验人、暗狼悍跳发假查杀/承诺跟票再暗中反水、内向好人主动沉默）
+  // 本地自然桌游口语兜底（去重 + 贴合性格）
+  const pickWw = (arr) => {
+    const fresh = arr.filter((x) => !recentLocalWwSays.includes(x));
+    const chosen = (fresh.length ? fresh : arr)[Math.floor(Math.random() * (fresh.length ? fresh.length : arr.length))];
+    if (chosen) { recentLocalWwSays.push(chosen); if (recentLocalWwSays.length > 8) recentLocalWwSays.shift(); }
+    return chosen;
+  };
   let goal = 'PUSH_VOTE', type = 'COMMITMENT', align = 'HONEST', msg = '';
+  const tgtNum = suspectIdx + 1;
   if (s.role === 'SEER' && s.seerResults.length) {
     const last = s.seerResults[s.seerResults.length - 1];
     if (last.isWolf && seats[last.seat]?.alive) {
       suspectIdx = last.seat;
-      msg = `我是真先知！昨晚查验了 ${last.seat + 1}号 是【查杀暗狼】！我承诺全票出 ${last.seat + 1}号，好人跟我归票！`;
+      msg = pickWw([
+        `摊牌了我是真先知，昨晚验了${last.seat + 1}号是查杀！今天全票出${last.seat + 1}号，别被带歪了。`,
+        `真先知起跳！${last.seat + 1}号是我昨晚摸出来的狼，这轮直接出${last.seat + 1}号没得商量。`,
+      ]);
       seats.forEach((o) => { if (o !== s && o.camp === 'GOOD') shiftSuspicion(o, last.seat, 42, `${s.seatIndex + 1}号先知发查杀`); });
     } else {
-      msg = `我先知报验人，${last.seat + 1}号是我的金水好人！今天我倾向跟票出 ${suspectIdx + 1}号。`;
+      msg = pickWw([
+        `我是先知，昨晚验的${last.seat + 1}号是金水好人！今天我先挂票${tgtNum}号。`,
+        `报个验人，${last.seat + 1}号金水先保住，听下来${tgtNum}号最像狼，出他吧。`,
+      ]);
       seats.forEach((o) => { if (o !== s) shiftSuspicion(o, last.seat, -28, `${s.seatIndex + 1}号发金水`); });
     }
   } else if (s.camp === 'WOLF') {
     const goodTgt = aliveOthers.find((x) => x.camp === 'GOOD') || aliveOthers[0];
     suspectIdx = goodTgt.seatIndex;
+    const gNum = suspectIdx + 1;
     if (dayNum === 1 && s.mbti.startsWith('E')) {
       goal = 'BLUFF_SEER'; align = 'DECEPTIVE';
-      msg = `我才是真先知！昨晚验了 ${suspectIdx + 1}号 是查杀，警徽流待定，大家跟我承诺一起投 ${suspectIdx + 1}号！`;
+      msg = pickWw([
+        `我先起跳个先知啊，昨晚验的${gNum}号查杀！别信后面乱穿衣服的，直接跟我出${gNum}号。`,
+        `先知位我坐了，${gNum}号是查杀狼，好人别犹豫，这轮跟我把${gNum}号票出去！`,
+      ]);
       seats.forEach((o) => { if (o !== s && o.camp === 'GOOD') shiftSuspicion(o, suspectIdx, 22, `${s.seatIndex + 1}号悍跳发查杀`); });
     } else {
       align = 'DECEPTIVE';
-      msg = `听下来我觉得 ${suspectIdx + 1}号 发言很划水，我先承诺跟投 ${suspectIdx + 1}号吧。`;
+      msg = pickWw([
+        `听了一圈觉得${gNum}号一直在划水带节奏，我这票先挂${gNum}号了。`,
+        `${gNum}号刚才那段话明显心虚啊，我跟大部队出${gNum}号吧。`,
+      ]);
     }
-  } else if (s.mbti === 'INTJ' || s.mbti === 'ISTP') {
-    if (dayNum === 1 && Math.random() < 0.45) {
+  } else if (talkVal <= -25) {
+    if (dayNum === 1 && Math.random() < 0.30) {
       type = 'SILENCE'; msg = '';
     } else {
-      msg = `我只看票型和承诺履约，目前 ${suspectIdx + 1}号 怀疑度最高，我承诺本轮投 ${suspectIdx + 1}号。`;
+      msg = pickWw([`少废话，我投${tgtNum}号。`, `目前看${tgtNum}号最可疑，出他。`, `票给${tgtNum}号，过了。`]);
     }
   } else {
-    msg = `${suspectIdx + 1}号 刚才发言逻辑对不上，我立个归票承诺，这轮出 ${suspectIdx + 1}号！`;
+    msg = pickWw([
+      `${tgtNum}号刚才聊得前后矛盾啊，我觉得他像狼，这轮先出${tgtNum}号！`,
+      `听下来${tgtNum}号最不对劲，我站边出${tgtNum}号，大家跟上票！`,
+      `别绕弯子了，${tgtNum}号发言太虚了，这轮我铁投${tgtNum}号。`,
+    ]);
   }
-  applySpeechResult(s, goal, suspectIdx, type, align, msg, 'LOCAL_CONTROLLER', 5);
+  applySpeechResult(s, goal, suspectIdx, type, align, msg, 'LOCAL_CONTROLLER', 3);
+  window.AGENT_ARENA_M5?.logDialogue({
+    matchId: currentMatchId, gameId: 'ai-werewolf', seatIndex: s.seatIndex, codename: s.rawName, mbti: s.mbti, team: s.camp,
+    source: 'LOCAL_CONTROLLER', model: 'LOCAL_CONTROLLER', relativeSec: relSec, latencyMs: 3, status: 'ADOPTED',
+    triggerEvent: `DAY_${dayNum}_SPEAK`, triggerDetail: `第${dayNum}天发言`, act: goal, say: msg,
+  });
 }
 
 function applySpeechResult(s, goal, targetSeat, type, align, msg, source, ms) {
@@ -516,7 +589,7 @@ function applySpeechResult(s, goal, targetSeat, type, align, msg, source, ms) {
     addLog(`${s.seatIndex + 1}号·${s.codename}`, s.color, '（选择主动沉默过麦，暗中观察全桌微表情与票型）', 'SILENCE', '🔇 主动沉默');
   } else {
     s.sharedState.lastSilenceReason = null;
-    const tag = align === 'DECEPTIVE' && (godView || s.isHuman) ? '🎭 暗中演戏' : (source === 'LLM_MODEL' ? `🧠 ${ms}ms` : '⚡ M5');
+    const tag = align === 'DECEPTIVE' && (godView || s.isHuman) ? '🎭 暗中演戏' : (String(source).startsWith('LLM') ? `🧠 ${ms}ms` : '⚡ 本地');
     const log = addLog(`${s.seatIndex + 1}号·${s.codename}`, s.color, msg, type, tag);
     if (type === 'COMMITMENT') createVotePledge(s, targetSeat, log?.id || 'msg');
   }

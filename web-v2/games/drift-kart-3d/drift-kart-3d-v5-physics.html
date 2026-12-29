@@ -277,11 +277,24 @@
   .tpad-btn.active { background: rgba(56, 189, 248, 0.45); transform: scale(0.94); }
   .tpad-btn.gold { border-color: rgba(251, 191, 36, 0.7); font-size: 12px; }
   .tpad-btn.sm { width: 52px; height: 52px; font-size: 11px; }
+  #fogOverlay {
+    position: fixed; inset: 0; z-index: 6; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at 50% 50%, rgba(148,163,184,0.62) 0%, rgba(71,85,105,0.88) 72%, rgba(15,23,42,0.94) 100%);
+    backdrop-filter: blur(11px); -webkit-backdrop-filter: blur(11px);
+    display: grid; place-items: center; transition: opacity 0.18s ease;
+  }
+  #fogOverlay.on { opacity: 1; }
+  #fogOverlay .fog-badge {
+    padding: 8px 18px; border-radius: 999px; background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(148,163,184,0.5); color: #e2e8f0; font-size: 14px; font-weight: 800;
+    letter-spacing: 0.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
 </style>
 </head>
 <body>
 <div id="webglWrap"></div>
 <canvas id="speedLineCanvas" style="position:fixed;inset:0;z-index:2;pointer-events:none;"></canvas>
+<div id="fogOverlay"><div class="fog-badge">🌫 穿越迷雾 · 视野模糊中...</div></div>
 <div id="labelLayer"></div>
 
 <header>
@@ -1250,14 +1263,14 @@ async function applyCustomGlbToKarts(arrayBuffer, target = 'p1', flipY = false) 
 // 3. M5 道具定义、驾驶剧本与全局状态
 // =============================================================================
 const ITEMS = {
-  NITRO:   { id: 'NITRO',   ico: '🔥', name: '超频氮气',   offensive: false, desc: '短时高推力加速冲刺' },
-  WARP:    { id: 'WARP',    ico: '🌀', name: '空间跃迁',   offensive: false, desc: '强力长加速并附带短暂护盾' },
-  SHIELD:  { id: 'SHIELD',  ico: '🛡', name: '量子护盾',   offensive: false, desc: '抵挡1次导弹/火箭/雷暴/香蕉/地雷或激光门' },
-  MISSILE: { id: 'MISSILE', ico: '🎯', name: '追踪导弹',   offensive: true,  desc: '自动追踪锁定前方1名对手' },
-  ROCKET:  { id: 'ROCKET',  ico: '🚀', name: '高爆火箭',   offensive: true,  desc: '超高速向前轰射，大范围爆破前方对手' },
-  STORM:   { id: 'STORM',   ico: '⚡', name: '全图电磁暴', offensive: true,  desc: '击晕所有排在自己前面的对手' },
+  NITRO:   { id: 'NITRO',   ico: '🔥', name: '超频氮气',   offensive: false, desc: '2秒高推力加速冲刺，由车手挑选时机释放' },
+  WARP:    { id: 'WARP',    ico: '🌀', name: '空间跃迁',   offensive: false, desc: '1秒强力加速并附带1秒道具护盾' },
+  SHIELD:  { id: 'SHIELD',  ico: '🛡', name: '量子护盾',   offensive: false, desc: '持续2秒，只能抵挡道具攻击，不能抵挡激光门/障碍墩/油污等物理障碍' },
+  MISSILE: { id: 'MISSILE', ico: '🎯', name: '追踪导弹',   offensive: true,  desc: '自动锁定攻击第1名敌车（若自己第1则放空），50%命中率' },
+  ROCKET:  { id: 'ROCKET',  ico: '🚀', name: '高爆火箭',   offensive: true,  desc: '直线超高速炮弹，需车手主动瞄准前方车道释放' },
+  STORM:   { id: 'STORM',   ico: '⚡', name: '全图电磁暴', offensive: true,  desc: '短预警后雷击全图所有敌方玩家，35%命中率，队友无伤' },
   BANANA:  { id: 'BANANA',  ico: '🍌', name: '香蕉皮',     offensive: true,  desc: '扔在车后路面，踩到原地打滑甩尾' },
-  MINE:    { id: 'MINE',    ico: '💣', name: '磁能地雷',   offensive: true,  desc: '埋在车后路面，踩中剧烈爆炸减速' },
+  FOG:     { id: 'FOG',     ico: '🌫', name: '迷雾弹',     offensive: true,  desc: '车后释放一团存留8秒、占据80%横向车道的浓雾，穿越者视野模糊2秒' },
 };
 const ITEM_CATALOG_SUMMARY = Object.values(ITEMS).map((it) => `${it.name}(${it.desc})`).join('；');
 
@@ -1593,7 +1606,7 @@ function recordHitReceived(k, text) {
   if (k.recentHitsReceived.length > 4) k.recentHitsReceived.shift();
 }
 
-let karts = [], missiles = [], mines = [], fxSparks = [], floatToasts = [], chatLog = [], commitments = [];
+let karts = [], missiles = [], mines = [], fxSparks = [], floatToasts = [], chatLog = [], commitments = [], pendingStorms = [];
 const keys = {};
 let llmCfg = { baseUrl: '', apiKey: '', model: '' };
 const llmStats = { ok: 0, fail: 0, lastMs: 0, lastTtftMs: 0, lastTier: 'fast', inflight: 0 };
@@ -1762,7 +1775,13 @@ function resolveCommitment(c, status, note) {
 }
 
 function isSameTeam(a, b) { return raceMode !== 'ffa' && a.team === b.team; }
-function getSortedKarts() { return [...karts].sort((a, b) => b.totalProgress - a.totalProgress); }
+function getSortedKarts() {
+  return [...karts].sort((a, b) => {
+    if (a.finished && b.finished) return a.finishTime - b.finishTime;
+    if (a.finished !== b.finished) return a.finished ? -1 : 1;
+    return b.totalProgress - a.totalProgress;
+  });
+}
 function arcDistMeters(u1, u2) {
   let d = Math.abs((((u1 - u2) % 1) + 1) % 1);
   if (d > 0.5) d = 1 - d;
@@ -1823,7 +1842,8 @@ function initRace() {
   mines.forEach((m) => scene.remove(m.mesh));
   fxSparks.forEach((s) => scene.remove(s.mesh));
   floatToasts.forEach((f) => f.el.remove());
-  karts = []; missiles = []; mines = []; fxSparks = []; floatToasts = []; chatLog = []; commitments = [];
+  karts = []; missiles = []; mines = []; fxSparks = []; floatToasts = []; chatLog = []; commitments = []; pendingStorms = [];
+  document.getElementById('fogOverlay')?.classList.remove('on');
   resetTelemetry();
   tick = 0; totalChats = 0; raceOver = false; finishCamActive = false; finishCamTick = 0; commitSeq = 0; decSeq = 0; startCountdown = 150; stormGlobalCd = 0;
   const cbEl = document.getElementById('camBtn');
@@ -1933,7 +1953,10 @@ function initRace() {
       u: startU, lap: 1, totalProgress: -6 / TRACK_LEN,
       homeLat: startLat, lat: startLat, latVel: 0, speed: 0, lastAccelMs2: 0, slopePct: 0,
       yOff: 0, vy: 0, spinTimer: 0, spinAngle: 0,
-      driftCharge: 0, isDrifting: false, boostTimer: 0, shieldTimer: 0,
+      driftCharge: 0, isDrifting: false, boostTimer: 0, shieldTimer: 0, fogBlindTimer: 0,
+      itemActionCd: 0, holdItemsUntil: 0, aiItemCmd: 'AUTO', aiItemCmdUntil: 0,
+      rocketAimTarget: null, rocketAimTicks: 0, rocketAimSlot: -1, rocketAimOffset: 0,
+      shieldSenseTick: 0, shieldSenseKey: '', fogWanderPhase: Math.random() * 6.28,
       item: null, items: [null, null], rank: i + 1, finished: false, finishTime: 0,
       ramCd: 0, jumpCd: 0, hazardInvuln: 0, reactCd: 120 + i * 35, prevRank: i + 1, thinking: false, lastTalkTick: -999,
       bubble: '', bubbleUntil: 0,
@@ -2174,8 +2197,9 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
         `- 平时随口一两句短口语就够了（4~18字最自然，想吐槽抖机灵可以稍长），有停顿、有情绪、会接梗。`,
         `- 绝不要报具体距离数字（别说“差几米/十几米”），直接说前面、后面、贴太近、甩远了就行；也少用破折号“——”和工整排比句。`,
         silenceGuideline,
+        `你亲自决定道具使用策略 itemCmd：USE_1(立刻找机会放1槽道具) | USE_2(切副槽放2槽道具) | AIM_ROCKET(主动对齐前车车道瞄准发高爆火箭) | HOLD(先憋着留到更合适时机/留给目标) | AUTO(按临场感觉自由决定)。`,
         `可选行动 act：RACE(拼速度) | PASS(吸尾流超车) | BOX(抢道具箱) | PROTECT(${teamMode ? '帮队友卡位' : '卡位挡人'}) | RAM(贴身挤人) | SNIPE(捏道具盯人)。`,
-        `只输出一行合法JSON：{"act":"上述6选1","target":"目标人名或空","say":"真人随口说的话或空"}`,
+        `只输出一行合法JSON：{"act":"上述6选1","itemCmd":"USE_1|USE_2|AIM_ROCKET|HOLD|AUTO","target":"目标人名或空","say":"真人随口说的话或空"}`,
       ].join('\n');
 
       const selfActs = (k.recentSelfActions || [])
@@ -2209,8 +2233,8 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
 
       const rankAtCall = k.rank;
       const speechTtlMs = triggerEvent === 'RACE_START'
-        ? 8500
-        : (isConversational ? 5600 : (triggerEvent === 'PERIODIC_REVIEW' ? 5200 : 4800));
+        ? 9500
+        : (isConversational ? 6800 : (triggerEvent === 'PERIODIC_REVIEW' ? 6500 : 6000));
 
       const res = await window.AGENT_ARENA_M5.decide({
         gameId: 'drift-kart-3d',
@@ -2221,7 +2245,7 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
         persona: p.badge,
         team: teamMode ? k.team : 'FFA',
         brainTier: 'fast',
-        timeoutMs: 6200,
+        timeoutMs: 8000,
         speechTtlMs,
         enableStream: true,
         triggerEvent,
@@ -2245,13 +2269,15 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
       });
 
       if (res.handledByGateway) {
+        let fallthroughToLocal = false;
         if (res.nonSpeechReason === 'CONCURRENCY_THROTTLED') {
-          // 并发让路给本地控制器，避免8车齐发把上游打超时
           k.sharedState.lastSilenceReason = 'SCHEDULER_SUPPRESSED';
+          fallthroughToLocal = true;
         } else if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
           k.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED';
           m5Tel.nonSpeech.BUDGET_EXCEEDED++;
-          return;
+          if (isStrongEvent || isConversational) fallthroughToLocal = true;
+          else return;
         } else {
           if (res.usedModel) m5Tel.modelRequests++;
           if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
@@ -2266,8 +2292,8 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
             k.sharedState.lastSilenceReason = r;
             m5Tel.nonSpeech[r] = (m5Tel.nonSpeech[r] || 0) + 1;
             updateLlmUi();
-            // 仅重大事件单席位平滑降级到本地短反应，避免全局静默黑洞
-            if (!isStrongEvent) return;
+            if (isStrongEvent || isConversational || Math.random() < 0.55) fallthroughToLocal = true;
+            else return;
           }
         }
         if (res.status === 'ADOPTED' && res.decision) {
@@ -2278,6 +2304,12 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
           updateLlmUi();
           const rawD = res.decision;
           const mapped = mapCompactActToPlan(k, rawD.act || rawD.goal, rawD.target);
+          const rawItemCmd = String(rawD.itemCmd || 'AUTO').toUpperCase();
+          if (['USE_1', 'USE_2', 'AIM_ROCKET', 'HOLD', 'AUTO'].includes(rawItemCmd)) {
+            k.aiItemCmd = rawItemCmd;
+            k.aiItemCmdUntil = tick + (rawItemCmd === 'HOLD' ? 300 : 210);
+            if (rawItemCmd === 'HOLD') k.holdItemsUntil = tick + 240;
+          }
           let sayTxt = String(rawD.say ?? rawD.communication?.message ?? '').trim();
           let silenceReason = res.nonSpeechReason || (sayTxt ? null : 'INTENTIONAL_SILENCE');
 
@@ -2315,7 +2347,7 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
           }, `LLM:${String(res.model || 'model').slice(0, 14)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingReq?.sender);
           return;
         }
-        return;
+        if (!fallthroughToLocal) return;
       }
     } finally {
       k.thinking = false; updateLlmUi();
@@ -2363,10 +2395,10 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
           ? [`哎哟踩到${who}扔的香蕉皮原地转圈啦哈哈`, `${who}你往弯心扔香蕉皮也太缺德了`, `这根香蕉皮差点把我甩飞啊${who}`]
           : [`${who}把香蕉皮扔路中间真难防！`, `踩到${who}香蕉皮打滑了，亏大了`, `谁往这儿丢香蕉皮啊${who}`]);
     }
-    if (d.includes('地雷')) {
+    if (d.includes('浓雾') || d.includes('迷雾')) {
       return p.id === 'CALM'
-        ? [`踩中${who}地雷了`, `地雷没看到，减速了`]
-        : [`${who}这颗地雷埋得也太刁钻了吧`, `刚切线就踩中${who}地雷，炸麻了`, `被${who}地雷炸停了，先追回来`];
+        ? [`视野被${who}迷雾挡住了`, `进雾了，盲开两秒`]
+        : [`${who}放这么大一团雾，眼前白茫茫啥也看不见！`, `冲进${who}浓雾里差点瞎开出去`, `谁放的迷雾弹啊${who}，全糊挡风玻璃上了`];
     }
     if (d.includes('高爆火箭')) {
       return p.id === 'CALM'
@@ -2380,9 +2412,10 @@ async function runKartCognitiveController(k, triggerEvent, detail = '', incoming
   const leader = sorted[0];
   const actorName = extractActorName(detail, incomingReq?.senderRaw || leader.rawName);
   let act = 'RACE', target = actorName || leader.rawName, say = '';
+  const effRate = Math.max(0.32, Math.min(0.88, p.talkRate + (isStrongEvent ? 0.14 : 0.06)));
   const canSpeak = isConversational
-    ? (tick - k.lastTalkTick > 150 && Math.random() < Math.min(0.62, p.talkRate + 0.12))
-    : (tick - k.lastTalkTick > 165 && Math.random() < p.talkRate);
+    ? (tick - k.lastTalkTick > 115 && Math.random() < Math.min(0.74, effRate + 0.14))
+    : (tick - k.lastTalkTick > 130 && Math.random() < effRate);
 
   if (triggerEvent === 'HIT_HAZARD' && canSpeak) {
     const isOil = String(detail).includes('油污');
@@ -2504,24 +2537,30 @@ window.sendHumanRadio = function(langType, text, explicitIntent = null) {
 // =============================================================================
 function rollItemForKart(k) {
   const r = Math.random();
-  // 落后车 + 高 LCK 更容易抽到跃迁/高爆火箭/追踪导弹/低频电磁暴；领跑车更易抽到护盾/香蕉皮/地雷
+  const hasShieldAlready = getKartItems(k).includes('SHIELD');
+  // 落后车 + 高 LCK 更容易抽到跃迁/高爆火箭/追踪导弹/低频电磁暴；领跑车更易抽到护盾/香蕉皮/迷雾（防双盾卡死双槽）
   const catchup = (k.rank - 1) / 7;
   if (catchup > 0.55 && r < 0.22 + k.luckWeight * 0.18) return 'WARP';
   if (catchup > 0.45 && r < 0.36 + k.luckWeight * 0.12) {
     return (stormGlobalCd <= 0 && Math.random() < 0.30) ? 'STORM' : (Math.random() < 0.55 ? 'ROCKET' : 'MISSILE');
   }
-  if (k.rank === 1 && r < 0.54) {
-    const p1 = ['SHIELD', 'BANANA', 'MINE', 'SHIELD', 'BANANA'];
+  if (k.rank === 1 && r < 0.56) {
+    const p1 = hasShieldAlready
+      ? ['BANANA', 'FOG', 'NITRO', 'BANANA', 'FOG']
+      : ['SHIELD', 'BANANA', 'FOG', 'SHIELD', 'BANANA', 'FOG'];
     return p1[Math.floor(Math.random() * p1.length)];
   }
-  const pool = ['MISSILE', 'ROCKET', 'NITRO', 'SHIELD', 'BANANA', 'MINE', 'ROCKET', 'NITRO'];
+  const pool = hasShieldAlready
+    ? ['MISSILE', 'ROCKET', 'NITRO', 'BANANA', 'FOG', 'ROCKET', 'NITRO', 'WARP']
+    : ['MISSILE', 'ROCKET', 'NITRO', 'SHIELD', 'BANANA', 'FOG', 'ROCKET', 'NITRO', 'WARP'];
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function fireKartItem(k, reasonTag = '', slotIdx = 0) {
+function fireKartItem(k, reasonTag = '', slotIdx = 0, explicitTarget = null) {
   if (!hasAnyItem(k) || raceOver) return false;
   const it = consumeKartItemAt(k, slotIdx);
   if (!it) return false;
+  k.itemActionCd = 36;
   if (k.stats) {
     k.stats.itemsUsedTotal++;
     k.stats.itemsUsedByType[it] = (k.stats.itemsUsedByType[it] || 0) + 1;
@@ -2535,19 +2574,23 @@ function fireKartItem(k, reasonTag = '', slotIdx = 0) {
   }
 
   if (it === 'NITRO') {
-    k.boostTimer = Math.round(115 * k.nitroPower);
+    // 1. 氮气：2 秒 (120f) 加速，由车手挑选时机使用
+    k.boostTimer = Math.max(k.boostTimer, 120);
     playKartSfx('boost');
-    spawnFloatText(wPos, '🔥 超频氮气!', '#38bdf8');
+    spawnFloatText(wPos, '🔥 超频氮气 2s!', '#38bdf8');
   } else if (it === 'WARP') {
-    k.boostTimer = 155; k.shieldTimer = Math.max(k.shieldTimer, 130);
+    // 2. 空间跃迁：1 秒 (60f) 强力加速 + 1 秒 (60f) 道具护盾
+    k.boostTimer = Math.max(k.boostTimer, 60);
+    k.shieldTimer = Math.max(k.shieldTimer, 60);
     playKartSfx('boost');
-    spawnFloatText(wPos, '🌀 空间跃迁!', '#a78bfa');
+    spawnFloatText(wPos, '🌀 空间跃迁 (1s加速+1s盾)!', '#a78bfa');
   } else if (it === 'SHIELD') {
-    k.shieldTimer = 240;
+    // 3. 量子护盾：2 秒 (120f)，只能抵挡道具，不能抵挡物理障碍
+    k.shieldTimer = 120;
     playKartSfx('shield');
-    spawnFloatText(wPos, '🛡 量子护盾!', '#34d399');
+    spawnFloatText(wPos, '🛡 量子护盾 2s!', '#34d399');
   } else if (it === 'BANANA') {
-    // 3D 亮黄弯月香蕉皮（扔在车尾 5.0m 处，后面车踩中原地打滑甩尾！）
+    // 7. 香蕉皮：正常扔在车尾 5.0m
     const bGrp = new THREE.Group();
     const bArc = new THREE.Mesh(
       new THREE.TorusGeometry(0.85, 0.24, 8, 12, Math.PI * 0.95),
@@ -2563,73 +2606,103 @@ function fireKartItem(k, reasonTag = '', slotIdx = 0) {
     bGrp.position.copy(bp); scene.add(bGrp);
     mines.push({ kind: 'BANANA', owner: k, u: banU, lat: k.lat, life: 660, mesh: bGrp });
     spawnFloatText(wPos, '🍌 丢出香蕉皮!', '#facc15');
-  } else if (it === 'MINE') {
-    const mMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.5, 10), new THREE.MeshBasicMaterial({ color: 0xff4560 }));
-    const mineU = ((k.u - 5.5 / TRACK_LEN) % 1 + 1) % 1;
-    const mp = trackToWorld(mineU, k.lat, 0.3).pos;
-    mMesh.position.copy(mp); scene.add(mMesh);
-    mines.push({ kind: 'MINE', owner: k, u: mineU, lat: k.lat, life: 600, mesh: mMesh });
-    spawnFloatText(wPos, '💣 埋下磁能地雷!', '#ff4560');
-  } else if (it === 'MISSILE' || it === 'ROCKET') {
-    const isRocket = it === 'ROCKET';
-    const planTgtName = k.sharedState.activePlan?.target;
-    let target = karts.find((o) => o !== k && !o.finished && !isSameTeam(k, o) && o.rawName === planTgtName && o.totalProgress > k.totalProgress - 0.05);
-    if (!target) {
-      target = karts.filter((o) => o !== k && !o.finished && !isSameTeam(k, o) && o.totalProgress > k.totalProgress)
-        .sort((a, b) => a.totalProgress - b.totalProgress)[0] || getSortedKarts().find((o) => o !== k && !isSameTeam(k, o));
+  } else if (it === 'FOG') {
+    // 8. 迷雾弹：车后释放存留 8 秒 (480f)，占据 80% 横向车道（25.6m 宽），穿越者短暂模糊视野 2 秒 (120f)
+    const fogHalfW = TRACK_HALF_W * 0.80;
+    const fogLat = Math.max(-(TRACK_HALF_W - fogHalfW), Math.min(TRACK_HALF_W - fogHalfW, k.lat * 0.25));
+    const fogU = ((k.u - 6.0 / TRACK_LEN) % 1 + 1) % 1;
+    const fp = trackToWorld(fogU, fogLat, 1.8);
+    const fGrp = new THREE.Group();
+    const fogMat1 = new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.56, depthWrite: false });
+    const fogMat2 = new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.42, depthWrite: false });
+    for (let pi = -4; pi <= 4; pi++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(2.8 + (Math.abs(pi) % 2) * 0.7, 10, 8), pi % 2 === 0 ? fogMat1 : fogMat2);
+      puff.position.set(pi * 2.85, (Math.abs(pi) % 2) * 0.5, (pi % 3) * 0.9);
+      puff.scale.set(1.15, 0.85, 1.35);
+      fGrp.add(puff);
     }
-    if (target) {
-      let mMesh;
-      if (isRocket) {
-        const rGrp = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 2.8, 10), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
-        body.rotation.x = Math.PI * 0.5;
-        const nose = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 10), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-        nose.rotation.x = Math.PI * 0.5; nose.position.z = 1.8;
-        const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.1, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-        flame.rotation.x = -Math.PI * 0.5; flame.position.z = -1.8;
-        rGrp.add(body, nose, flame);
-        mMesh = rGrp;
-      } else {
-        mMesh = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.2, 8), new THREE.MeshBasicMaterial({ color: 0xff4560 }));
-      }
-      mMesh.position.copy(wPos); scene.add(mMesh);
-      missiles.push({ kind: it, owner: k, target, u: k.u, lat: k.lat, life: isRocket ? 210 : 240, reasonTag, mesh: mMesh });
-      playKartSfx('missile');
-      spawnFloatText(wPos, isRocket ? `🚀 高爆火箭轰向 ${target.codename}!` : `🎯 导弹锁定 ${target.codename}!`, isRocket ? '#f97316' : '#ff4560');
+    fGrp.position.copy(fp.pos);
+    fGrp.lookAt(fp.pos.clone().add(fp.tan));
+    scene.add(fGrp);
+    mines.push({ kind: 'FOG', owner: k, u: fogU, lat: fogLat, halfW: fogHalfW, life: 480, hitCooldowns: new Map(), mesh: fGrp });
+    playKartSfx('shield');
+    spawnFloatText(wPos, '🌫 释放浓雾团 (8s)!', '#cbd5e1');
+  } else if (it === 'MISSILE') {
+    // 4. 追踪导弹：自动锁定攻击第 1 名敌车（若自己就是第 1 名则放空！），50% 命中率
+    const sorted = getSortedKarts();
+    const overallFirst = sorted.find((o) => !o.finished);
+    const isSelfFirst = (!overallFirst || overallFirst === k || k.rank === 1);
+    const target = isSelfFirst ? null : sorted.find((o) => o !== k && !o.finished && !isSameTeam(k, o));
+    const mMesh = new THREE.Mesh(new THREE.ConeGeometry(0.58, 2.3, 8), new THREE.MeshBasicMaterial({ color: 0xff4560 }));
+    mMesh.position.copy(wPos); scene.add(mMesh);
+    playKartSfx('missile');
+    if (isSelfFirst || !target) {
+      // 领跑第 1 时释放直接放空向前飞出消散
+      missiles.push({ kind: 'MISSILE', owner: k, target: null, dummyBlank: true, u: k.u, lat: k.lat, life: 75, willHit: false, missLatSide: 1, reasonTag, mesh: mMesh });
+      spawnFloatText(wPos, '🎯 领跑第1 · 导弹放空!', '#94a3b8');
+      recordRaceEvent('MISSILE_BLANK', k.rawName, null, `${k.rawName}位列第1释放追踪导弹放空`, { lap: k.lap });
+    } else {
+      const willHit = Math.random() < 0.50;
+      const missLatSide = Math.random() < 0.5 ? -1 : 1;
+      missiles.push({ kind: 'MISSILE', owner: k, target, dummyBlank: false, u: k.u, lat: k.lat, life: 270, willHit, missLatSide, reasonTag, mesh: mMesh });
+      spawnFloatText(wPos, `🎯 导弹锁定第1名 ${target.codename}!`, '#ff4560');
     }
+  } else if (it === 'ROCKET') {
+    // 5. 高爆火箭：取消自动追踪，由角色瞄准前面角色直线发射！
+    const rGrp = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.54, 2.9, 10), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    body.rotation.x = Math.PI * 0.5;
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.95, 10), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    nose.rotation.x = Math.PI * 0.5; nose.position.z = 1.85;
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.15, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    flame.rotation.x = -Math.PI * 0.5; flame.position.z = -1.85;
+    rGrp.add(body, nose, flame);
+    rGrp.position.copy(wPos); scene.add(rGrp);
+    const fogSpread = k.fogBlindTimer > 0 ? (Math.random() - 0.5) * 0.14 : 0;
+    const tec = Number(k.genes?.TEC ?? 65);
+    const aiAimDrift = k.isHuman ? 0 : (Math.random() - 0.5) * (0.055 + Math.max(0, 85 - tec) * 0.0009);
+    missiles.push({ kind: 'ROCKET', owner: k, target: explicitTarget || null, u: k.u, lat: k.lat, latDrift: fogSpread + aiAimDrift, life: 185, reasonTag, mesh: rGrp });
+    playKartSfx('missile');
+    spawnFloatText(wPos, explicitTarget ? `🚀 瞄准 ${explicitTarget.codename} 直线发射!` : '🚀 高爆火箭直线发射!', '#f97316');
   } else if (it === 'STORM') {
+    // 6. 全图电磁暴：0.65s 预警 -> 攻击所有敌方玩家，35% 命中率，队友无伤
     stormGlobalCd = 900;
     playKartSfx('storm');
     const chatCss = !teamMode ? 'ffa' : getTeamMeta(k.team).css;
-    addChat('赛场播报', '#a78bfa', `⚡ ${k.codename} 释放全图电磁暴${reasonTag ? `（${reasonTag}）` : ''}！`, 'INFO', '⚡ 电磁暴', chatCss);
-    // AOE 并发削峰：所有受击车辆立刻结算物理、仇恨与0ms微表情，但最多唤醒前 2 名关键受击者错峰调模型，防止瞬间5并发把延迟拉爆！
-    const stormReactQueue = [];
-    karts.forEach((o) => {
-      if (o === k || isSameTeam(k, o) || o.finished || o.totalProgress <= k.totalProgress) return;
-      const op = trackToWorld(o.u, o.lat, 1.5).pos;
-      if (o.shieldTimer > 0) {
-        o.shieldTimer = 0; playKartSfx('shield'); spawnFloatText(op, '🛡 护盾挡下电磁暴!', '#34d399');
-        flashMicroReaction(o, '🛡!');
-        if (o.stats) o.stats.shieldsSaved++;
-        recordRaceEvent('SHIELD_BLOCK_STORM', o.rawName, k.rawName, `护盾挡下${k.rawName}的全图电磁暴`, { lap: o.lap });
-        if (!o.isHuman) stormReactQueue.push({ kart: o, ev: 'SHIELD_SAVE', detail: `刚开护盾惊险挡下了${k.rawName}释放的全图电磁暴`, prio: 100 - o.rank * 5 });
-      } else {
-        o.spinTimer = 42; o.speed *= 0.55;
-        flashMicroReaction(o, '⚡!');
-        spawnSparks(op, 0xa78bfa, 16); spawnFloatText(op, '⚡ 惨遭雷暴打转!', '#ff4560');
-        recordHitReceived(o, `被${k.rawName}全图电磁暴劈中打转(无盾)`);
-        recordRaceEvent('STORM_HIT', k.rawName, o.rawName, `全图电磁暴击中${o.rawName}`, { lap: o.lap });
-        updateJudgment(o, k, 'SNIPED_ME', `storm_${tick}`);
-        if (!o.isHuman) stormReactQueue.push({ kart: o, ev: 'ITEM_SNIPED', detail: `被${k.rawName}释放的全图电磁暴击中打转减速了`, prio: 90 - o.rank * 8 });
-      }
-    });
-    stormReactQueue.sort((a, b) => b.prio - a.prio).slice(0, 2).forEach((item, idx) => {
-      if (idx === 0) runKartCognitiveController(item.kart, item.ev, item.detail);
-      else setTimeout(() => { if (!raceOver && !item.kart.finished) runKartCognitiveController(item.kart, item.ev, item.detail); }, 450);
-    });
+    addChat('赛场播报', '#a78bfa', `⚡ ${k.codename} 正在蓄力全图电磁暴（0.65秒后落雷 · 敌方35%命中 · 队友无伤）！`, 'INFO', '⚡ 雷暴预警', chatCss);
+    pendingStorms.push({ owner: k, ticksLeft: 40, reasonTag });
   }
   return true;
+}
+
+function resolvePendingStorm(st) {
+  const k = st.owner;
+  const stormReactQueue = [];
+  karts.forEach((o) => {
+    if (o === k || isSameTeam(k, o) || o.finished) return;
+    const op = trackToWorld(o.u, o.lat, 1.5).pos;
+    if (o.shieldTimer > 0) {
+      o.shieldTimer = 0; playKartSfx('shield'); spawnFloatText(op, '🛡 护盾挡下电磁暴!', '#34d399');
+      flashMicroReaction(o, '🛡!');
+      if (o.stats) o.stats.shieldsSaved++;
+      recordRaceEvent('SHIELD_BLOCK_STORM', o.rawName, k.rawName, `护盾挡下${k.rawName}的全图电磁暴`, { lap: o.lap });
+      if (!o.isHuman) stormReactQueue.push({ kart: o, ev: 'SHIELD_SAVE', detail: `刚开护盾惊险挡下了${k.rawName}释放的全图电磁暴`, prio: 100 - o.rank * 5 });
+    } else if (Math.random() < 0.35) {
+      o.spinTimer = 42; o.speed *= 0.55;
+      flashMicroReaction(o, '⚡!');
+      spawnSparks(op, 0xa78bfa, 16); spawnFloatText(op, '⚡ 惨遭雷暴击中!', '#ff4560');
+      recordHitReceived(o, `被${k.rawName}全图电磁暴劈中打转(无盾)`);
+      recordRaceEvent('STORM_HIT', k.rawName, o.rawName, `全图电磁暴击中${o.rawName}`, { lap: o.lap });
+      updateJudgment(o, k, 'SNIPED_ME', `storm_${tick}`);
+      if (!o.isHuman) stormReactQueue.push({ kart: o, ev: 'ITEM_SNIPED', detail: `被${k.rawName}释放的全图电磁暴击中打转减速了`, prio: 95 - o.rank * 5 });
+    } else {
+      spawnFloatText(op, '⚡ 雷暴擦肩而过!', '#94a3b8');
+      recordRaceEvent('STORM_MISS', k.rawName, o.rawName, `${o.rawName}躲过了${k.rawName}的全图电磁暴`, { lap: o.lap });
+    }
+  });
+  stormReactQueue.sort((a, b) => b.prio - a.prio).slice(0, 2).forEach((item, idx) => {
+    setTimeout(() => { if (!raceOver && !item.kart.finished) runKartCognitiveController(item.kart, item.ev, item.detail); }, 120 + idx * 900);
+  });
 }
 
 window.triggerHumanItem = function(slotIdx = 0) {
@@ -2667,7 +2740,8 @@ function forwardArcDistU(fromU, toU) {
  */
 function computeContextSteeredDrive(k, desiredLat, dp) {
   const spdMs = Math.max(12, k.speed);
-  const lookAheadMeters = Math.max(38, Math.min(92, spdMs * 2.2 + (k.sharedState.activePlan?.riskLevel < 0.45 ? 14 : 0)));
+  const fogVisMult = k.fogBlindTimer > 0 ? 0.36 : 1.0;
+  const lookAheadMeters = Math.max(18, Math.min(92, (spdMs * 2.2 + (k.sharedState.activePlan?.riskLevel < 0.45 ? 14 : 0)) * fogVisMult));
 
   // 1. 统一物理米制障碍雷达
   const obsList = [];
@@ -2684,23 +2758,23 @@ function computeContextSteeredDrive(k, desiredLat, dp) {
       const etaTicks = (dm / Math.max(8, spdMs)) * 60;
       const predLat1 = Math.sin((tick + etaTicks) * hz.moveSpd + hz.phase) * hz.moveAmp;
       const urgency = 1.5 - (dm / lookAheadMeters) * 0.55;
-      obsList.push({ lat: predLat1, halfW: 4.1, danger: 120 * urgency, bypassWithShield: true });
+      obsList.push({ lat: predLat1, halfW: 4.1, danger: 120 * urgency, bypassWithShield: false });
       if (hz.blocker2) {
-        obsList.push({ lat: -predLat1, halfW: 3.9, danger: 120 * urgency, bypassWithShield: true });
+        obsList.push({ lat: -predLat1, halfW: 3.9, danger: 120 * urgency, bypassWithShield: false });
       }
     }
   }
   for (const o of OIL_SLICKS) {
     const dm = forwardDistMeters(k.u, o.u);
     if (dm > 2 && dm < lookAheadMeters * 0.9) {
-      obsList.push({ lat: o.lat, halfW: o.r + 1.2, danger: 82, bypassWithShield: true });
+      obsList.push({ lat: o.lat, halfW: o.r + 1.2, danger: 82, bypassWithShield: false });
     }
   }
   for (const mn of mines) {
-    if (mn.owner === k && mn.life > 540) continue;
+    if (mn.owner === k && mn.life > (mn.kind === 'FOG' ? 430 : 610)) continue;
     const dm = forwardDistMeters(k.u, mn.u);
     if (dm > 2 && dm < lookAheadMeters * 0.85) {
-      obsList.push({ lat: mn.lat, halfW: 3.0, danger: 108, bypassWithShield: true });
+      obsList.push({ lat: mn.lat, halfW: mn.kind === 'FOG' ? (mn.halfW || 12.8) : 3.0, danger: mn.kind === 'FOG' ? 76 : 108, bypassWithShield: true });
     }
   }
 
@@ -2760,92 +2834,206 @@ function computeContextSteeredDrive(k, desiredLat, dp) {
   return { targetLat: bestLat, throttleRec, wantDrift, unavoidableDanger: maxDangerOnCurrentLane > 95 && bestScore < -20 };
 }
 
+function findIncomingAttackThreat(k) {
+  for (const m of missiles) {
+    if (m.owner === k || m.dummyBlank) continue;
+    if (m.kind === 'MISSILE' && m.target === k) {
+      const dm = forwardDistMeters(m.u, k.u);
+      if (dm < 115) return { key: `msl_${m.owner.slotIndex}_${Math.floor(m.life / 20)}`, distM: dm, kind: 'MISSILE', urgent: dm < 48 };
+    }
+    if (m.kind === 'ROCKET' && !isSameTeam(k, m.owner)) {
+      const dm = forwardDistMeters(m.u, k.u);
+      if (dm > 2 && dm < 85 && Math.abs(m.lat - k.lat) < 4.5) {
+        return { key: `rkt_${m.owner.slotIndex}`, distM: dm, kind: 'ROCKET', urgent: dm < 42 };
+      }
+    }
+  }
+  for (const st of pendingStorms) {
+    if (st.owner !== k && !isSameTeam(k, st.owner)) {
+      return { key: `stm_${st.owner.slotIndex}`, distM: st.ticksLeft * 1.5, kind: 'STORM', urgent: st.ticksLeft <= 22 };
+    }
+  }
+  return null;
+}
+
 function evaluateAndFireItemUtility(k, enemyTarget, trigger, unavoidableDanger) {
   if (!hasAnyItem(k) || k.finished) return;
   const arr = getKartItems(k);
+  const p = k.persona || PERSONA_PROFILES.STEADY;
+  const ax = k.axes || {};
+  const composure = Number(ax.composure ?? 0);
+  const tec = Number(k.genes?.TEC ?? 65);
+
+  // === A. 护盾 AI 感应防御系统（仅防道具攻击，按冷静度/反应基因/迷雾状态决定释放瞬间） ===
+  const shieldSlot = arr.findIndex((x) => x === 'SHIELD');
+  const warpSlot = arr.findIndex((x) => x === 'WARP');
+  const threat = findIncomingAttackThreat(k);
+
+  if (threat && k.shieldTimer <= 10 && (shieldSlot >= 0 || warpSlot >= 0)) {
+    if (k.shieldSenseKey !== threat.key) {
+      k.shieldSenseKey = threat.key;
+      const reactionDelay = k.fogBlindTimer > 0
+        ? (26 + Math.floor(Math.random() * 24))
+        : Math.max(4, Math.round(18 - (tec - 50) * 0.14 + (composure > 25 ? 8 : -4) + (Math.random() - 0.5) * 10));
+      k.shieldSenseTick = tick + reactionDelay;
+    }
+    const triggerDist = composure <= -20 ? 92 : (composure >= 25 ? 46 : 64);
+    const readyByTime = tick >= k.shieldSenseTick;
+    const readyByDist = threat.kind === 'STORM' ? (threat.urgent || readyByTime) : (threat.distM <= triggerDist);
+    if (readyByTime && readyByDist) {
+      const useSlot = shieldSlot >= 0 ? shieldSlot : warpSlot;
+      const lbl = threat.kind === 'STORM' ? '感应雷暴预警开盾' : (threat.kind === 'ROCKET' ? '感应直线火箭开盾' : '感应追踪导弹开盾');
+      k.shieldSenseKey = '';
+      fireKartItem(k, lbl, useSlot);
+      return;
+    }
+  } else if (!threat) {
+    k.shieldSenseKey = '';
+  }
+
+  if (k.itemActionCd > 0) return;
+
+  // === B. 直线高爆火箭主动瞄准对齐过程（带自然提前量误差，给前车留走位博弈空间） ===
+  if (k.rocketAimTicks > 0 && k.rocketAimSlot >= 0 && arr[k.rocketAimSlot] === 'ROCKET') {
+    k.rocketAimTicks--;
+    const aimTgt = k.rocketAimTarget && !k.rocketAimTarget.finished ? k.rocketAimTarget : null;
+    if (aimTgt) {
+      const aheadM = progressDiffMeters(k.totalProgress, aimTgt.totalProgress);
+      const aimLat = aimTgt.lat + (k.rocketAimOffset || 0);
+      const latGap = Math.abs(aimLat - k.lat);
+      const aimTol = k.fogBlindTimer > 0 ? 5.2 : 3.1;
+      if (k.rocketAimTicks <= 22 && aheadM > 12 && aheadM < 125 && latGap <= aimTol) {
+        const sl = k.rocketAimSlot;
+        k.rocketAimTicks = 0; k.rocketAimSlot = -1; k.rocketAimTarget = null; k.rocketAimOffset = 0;
+        fireKartItem(k, `瞄准${aimTgt.codename}直线轰射`, sl, aimTgt);
+        return;
+      }
+    }
+    if (k.rocketAimTicks <= 0) {
+      const sl = k.rocketAimSlot; const t0 = k.rocketAimTarget;
+      k.rocketAimSlot = -1; k.rocketAimTarget = null;
+      if ((ax.aggression ?? 0) >= 15 && t0 && progressDiffMeters(k.totalProgress, t0.totalProgress) > 6 && progressDiffMeters(k.totalProgress, t0.totalProgress) < 140) {
+        fireKartItem(k, `抢射${t0.codename}`, sl, t0);
+      }
+    }
+    return;
+  }
+
+  // === C. 尊重 AI 大模型下达的 HOLD 指令（除非双槽满且马上压到新道具箱） ===
+  const bothFull = Boolean(arr[0] && arr[1]);
+  const nearBoxAhead = bothFull && itemBoxes.some((b) => b.active && forwardDistMeters(k.u, b.u) < 28);
+  if (arr[0] === 'SHIELD' && arr[1] === 'SHIELD' && nearBoxAhead && k.shieldTimer <= 10) {
+    fireKartItem(k, '双盾防卡槽提前开盾', 0);
+    return;
+  }
+  const aiCmd = (tick < k.aiItemCmdUntil) ? k.aiItemCmd : 'AUTO';
+  if (aiCmd === 'HOLD' && tick < k.holdItemsUntil && !nearBoxAhead) return;
+
+  const findAheadEnemy = () => karts
+    .filter((o) => o !== k && !o.finished && !isSameTeam(k, o) && progressDiffMeters(k.totalProgress, o.totalProgress) > 10 && progressDiffMeters(k.totalProgress, o.totalProgress) < 135)
+    .sort((a, b) => a.totalProgress - b.totalProgress)[0] || null;
+
+  // === D. 执行 AI 大模型明确指定的道具指令 ===
+  const rollRocketOffset = () => (Math.random() - 0.5) * (3.6 + Math.max(0, 80 - tec) * 0.04);
+  if (aiCmd === 'AIM_ROCKET') {
+    const rSlot = arr.findIndex((x) => x === 'ROCKET');
+    const aheadE = findAheadEnemy();
+    if (rSlot >= 0 && aheadE) {
+      k.rocketAimSlot = rSlot; k.rocketAimTarget = aheadE; k.rocketAimTicks = 28; k.rocketAimOffset = rollRocketOffset();
+      k.aiItemCmd = 'AUTO';
+      return;
+    }
+  }
+  if (aiCmd === 'USE_1' || aiCmd === 'USE_2') {
+    const reqSlot = aiCmd === 'USE_2' ? 1 : 0;
+    const it = arr[reqSlot];
+    if (it && it !== 'SHIELD') {
+      k.aiItemCmd = 'AUTO';
+      if (it === 'ROCKET') {
+        const aheadE = findAheadEnemy();
+        if (aheadE) { k.rocketAimSlot = reqSlot; k.rocketAimTarget = aheadE; k.rocketAimTicks = 25; k.rocketAimOffset = rollRocketOffset(); return; }
+      } else if ((it === 'NITRO' || it === 'WARP') && k.boostTimer <= 12 && k.spinTimer <= 0) {
+        fireKartItem(k, 'AI择机加速', reqSlot); return;
+      } else if (it === 'MISSILE' && k.rank === 1 && !nearBoxAhead) {
+        // 第1名不主动放空导弹，留着或等掉出第1再发
+      } else if (it !== 'NITRO' && it !== 'WARP') {
+        fireKartItem(k, 'AI主动决策释放', reqSlot); return;
+      }
+    }
+  }
+
+  // === E. 临场自主择机释放 ===
   const lookU = (k.u + 45 / TRACK_LEN) % 1;
   const lookIdx = Math.floor(lookU * TRACK_SAMPLES) % TRACK_SAMPLES;
   const aheadCurv = Math.abs(trackCurvature[lookIdx] || 0);
-  const dangerMissile = missiles.some((m) => m.target === k);
-  const bothFull = Boolean(arr[0] && arr[1]);
 
-  let bestSlot = -1, bestScore = -1, bestReason = '', isEmergencyShield = false;
-
+  let bestSlot = -1, bestScore = -1, bestReason = '';
   for (let sIdx = 0; sIdx < 2; sIdx++) {
     const it = arr[sIdx];
-    if (!it || !ITEMS[it]) continue;
-    const def = ITEMS[it];
-
-    if (it === 'SHIELD') {
-      const score = dangerMissile ? 105 : (unavoidableDanger ? 94 : 0);
-      if (score >= 85 && score > bestScore) {
-        bestSlot = sIdx; bestScore = score;
-        bestReason = dangerMissile ? '拦截来袭导弹' : '开盾硬闯险道';
-        isEmergencyShield = true;
-      }
-      continue;
-    }
+    if (!it || !ITEMS[it] || it === 'SHIELD') continue;
 
     if (it === 'NITRO' || it === 'WARP') {
-      let score = aheadCurv < 0.008 ? 72 : 25;
-      if (k.lap >= TOTAL_LAPS) score += 22;
-      if (k.rank >= 4) score += 18;
-      if (bothFull) score += 10; // 双槽满时更积极清主槽腾位置
-      if (trigger === 'SAVE_FINAL_LAP' && k.lap < TOTAL_LAPS) score -= 50;
-      if (trigger === 'IMMEDIATE') score += 25;
-      if (score >= 78 && score > bestScore) {
+      if (k.boostTimer > 15 || k.spinTimer > 0) continue;
+      let score = aheadCurv < 0.0085 ? 70 : 28;
+      if (k.speed < (k.topKmh / 3.6) * 0.72) score += 24;
+      if (k.lap >= TOTAL_LAPS) score += 20;
+      if (k.rank >= 4) score += 14;
+      if (nearBoxAhead) score += 18;
+      if (trigger === 'SAVE_FINAL_LAP' && k.lap < TOTAL_LAPS && !nearBoxAhead) score -= 42;
+      if (score >= 82 && score > bestScore) {
         bestSlot = sIdx; bestScore = score;
-        bestReason = aheadCurv < 0.008 ? '直道氮气爆发' : '终盘强冲';
-        isEmergencyShield = false;
+        bestReason = k.speed < (k.topKmh / 3.6) * 0.72 ? '低速脱困氮气' : (aheadCurv < 0.0085 ? '直道择机加速' : '终盘强冲');
       }
-      continue;
-    }
-
-    if (it === 'MINE' || it === 'BANANA') {
-      const isBan = it === 'BANANA';
+    } else if (it === 'BANANA' || it === 'FOG') {
+      const isFog = it === 'FOG';
       const behindEnemy = karts.some((o) => {
-        if (isSameTeam(k, o)) return false;
+        if (isSameTeam(k, o) || o.finished) return false;
         const behindM = progressDiffMeters(o.totalProgress, k.totalProgress);
-        return behindM > 4 && behindM < 34 && Math.abs(o.lat - k.lat) < 3.6;
+        return behindM > 5 && behindM < (isFog ? 65 : 32) && (isFog || Math.abs(o.lat - k.lat) < 4.0);
       });
-      let score = behindEnemy ? 92 : (aheadCurv > 0.012 ? 66 : 22);
-      if (bothFull) score += 12;
-      if (trigger === 'DROP_ON_RIVAL_LINE' && !behindEnemy) score -= 42;
-      if (score >= 72 && score > bestScore) {
+      let score = behindEnemy ? 88 : (aheadCurv > 0.012 ? 64 : 20);
+      if (nearBoxAhead) score += 22;
+      if (score >= 76 && score > bestScore) {
         bestSlot = sIdx; bestScore = score;
-        bestReason = behindEnemy ? (isBan ? '追兵车头丢香蕉皮' : '追兵车头精准埋雷') : (isBan ? '弯心丢香蕉皮' : '弯心埋雷');
-        isEmergencyShield = false;
+        bestReason = behindEnemy ? (isFog ? '追兵前方放迷雾团' : '追兵车头丢香蕉皮') : (isFog ? '弯心铺设迷雾团' : '弯心丢香蕉皮');
       }
-      continue;
-    }
-
-    if (def.offensive && enemyTarget) {
-      const pBias = k.persona?.itemImmediateBias || 0;
-      let score = 45 + pBias + (bothFull ? 10 : 0);
-      if (k.grudgeTarget && tick < k.grudgeUntil && enemyTarget.rawName === k.grudgeTarget) score += 14;
-      if (enemyTarget.shieldTimer > 0) score -= 65;
-      if (isInHazardZone(enemyTarget.u)) score += 32;
-      if (k.lap >= TOTAL_LAPS) score += 25;
-      if (trigger === 'IMMEDIATE') score += 40;
-      else if (trigger === 'ON_TARGET_SHIELD_EXPIRE') score += (enemyTarget.shieldTimer <= 0 ? 35 : -50);
-      else if (trigger === 'ON_TARGET_ENTER_HAZARD') score += (isInHazardZone(enemyTarget.u) ? 40 : -35);
-      else if (trigger === 'SAVE_FINAL_LAP') score += (k.lap >= TOTAL_LAPS ? 45 : -60);
-
+    } else if (it === 'MISSILE') {
+      if (k.rank === 1) {
+        // 第1名放导弹会放空，仅在双槽全满要吃新箱子时清槽
+        if (nearBoxAhead && 79 > bestScore) { bestSlot = sIdx; bestScore = 79; bestReason = '领跑清槽放空'; }
+        continue;
+      }
+      const leaderEnemy = getSortedKarts().find((o) => o !== k && !o.finished && !isSameTeam(k, o));
+      if (!leaderEnemy) continue;
+      let score = 68 + (p.itemImmediateBias || 0) + (nearBoxAhead ? 16 : 0);
+      if (leaderEnemy.shieldTimer > 0) score -= 45;
+      if (k.lap >= TOTAL_LAPS) score += 18;
       if (score >= 78 && score > bestScore) {
         bestSlot = sIdx; bestScore = score;
-        bestReason = isInHazardZone(enemyTarget.u) ? `趁${enemyTarget.codename}进险道引爆` : `盯准${enemyTarget.codename}无盾瞬间`;
-        isEmergencyShield = false;
+        bestReason = `锁定第1名${leaderEnemy.codename}`;
+      }
+    } else if (it === 'ROCKET') {
+      const aheadE = findAheadEnemy();
+      if (!aheadE) continue;
+      const latGap = Math.abs(aheadE.lat - k.lat);
+      let score = (latGap < 6.5 ? 78 : 54) + (p.itemImmediateBias || 0) + (nearBoxAhead ? 14 : 0);
+      if (aheadE.shieldTimer > 0) score -= 35;
+      if (score >= 78 && score > bestScore) {
+        k.rocketAimSlot = sIdx; k.rocketAimTarget = aheadE; k.rocketAimTicks = 26; k.rocketAimOffset = rollRocketOffset();
+        return;
+      }
+    } else if (it === 'STORM') {
+      const unshieldedEnemies = karts.filter((o) => o !== k && !o.finished && !isSameTeam(k, o) && o.shieldTimer <= 0).length;
+      let score = unshieldedEnemies >= 3 ? 86 : (k.lap >= TOTAL_LAPS && unshieldedEnemies >= 2 ? 82 : 40);
+      if (nearBoxAhead) score += 15;
+      if (score >= 80 && score > bestScore) {
+        bestSlot = sIdx; bestScore = score;
+        bestReason = '全图电磁暴突袭';
       }
     }
   }
 
   if (bestSlot >= 0) {
-    if (isEmergencyShield && trigger === 'SAVE_FINAL_LAP' && k.lap < TOTAL_LAPS) {
-      m5Tel.tacticOverrides++;
-      if (k.sharedState.activePlan) k.sharedState.activePlan.status = 'OVERRIDDEN';
-      k.sharedState.recentActionResults.push({ tick, action: 'EMERGENCY_SHIELD', target: 'SELF', succeeded: true, detail: dangerMissile ? '紧急覆盖SAVE_FINAL_LAP挡导弹' : '紧急开盾硬闯障碍' });
-      syncM5ToHub('tactic_override', { agent: k.rawName, reason: dangerMissile ? 'INCOMING_MISSILE_SHIELD' : 'UNAVOIDABLE_HAZARD_SHIELD' });
-    }
     fireKartItem(k, bestReason, bestSlot);
   }
 }
@@ -2883,6 +3071,13 @@ function stepPhysics() {
   if (raceOver) { stepFinishCoast(); return; }
   tick++;
   if (stormGlobalCd > 0) stormGlobalCd--;
+  for (let si = pendingStorms.length - 1; si >= 0; si--) {
+    pendingStorms[si].ticksLeft--;
+    if (pendingStorms[si].ticksLeft <= 0) {
+      const stDone = pendingStorms.splice(si, 1)[0];
+      resolvePendingStorm(stDone);
+    }
+  }
   PROC_TEX.boost.offset.y -= 0.045;
   if (startLightsMeshes.length === 3) {
     const lit = startCountdown <= 0 ? 3 : (3 - Math.ceil(startCountdown / 50));
@@ -2964,6 +3159,8 @@ function stepPhysics() {
     if (k.reactCd > 0) k.reactCd--;
     if (k.boostTimer > 0) k.boostTimer--;
     if (k.shieldTimer > 0) k.shieldTimer--;
+    if (k.fogBlindTimer > 0) k.fogBlindTimer--;
+    if (k.itemActionCd > 0) k.itemActionCd--;
     if (k.spinTimer > 0) {
       k.spinTimer--;
       k.spinAngle += 0.28;
@@ -3030,7 +3227,12 @@ function stepPhysics() {
         if (nearBox) desiredLat = nearBox.lat > 0 ? -10.5 : 10.5;
       }
 
-      // 2. Context Steering 通用前瞻雷达避障（自动躲障碍墩、预测激光门、油污、地雷、邻车）+ 弯道控速
+      if (k.rocketAimTicks > 0 && k.rocketAimTarget && !k.rocketAimTarget.finished) {
+        desiredLat = Math.max(-(TRACK_HALF_W - 2.2), Math.min(TRACK_HALF_W - 2.2, k.rocketAimTarget.lat + (k.rocketAimOffset || 0)));
+      }
+      if (k.fogBlindTimer > 0) {
+        desiredLat += Math.sin(tick * 0.14 + k.fogWanderPhase) * 4.2;
+      }
       const cs = computeContextSteeredDrive(k, desiredLat, dp);
       throttle = Math.min(throttleCap, cs.throttleRec);
       wantDrift = cs.wantDrift;
@@ -3158,11 +3360,7 @@ function stepPhysics() {
       const hitMain = Math.abs(k.lat - hz.curLat) < 3.4;
       const hitDual = hz.blocker2 && Math.abs(k.lat - hz.curLat2) < 3.2;
       if (arcDistMeters(k.u, hz.u) < 2.8 && (hitMain || hitDual) && k.yOff < 2.2) {
-        if (k.shieldTimer > 0) {
-          k.shieldTimer = 0; k.hazardInvuln = 45; playKartSfx('shield');
-          if (k === karts[focusIdx]) spawnFloatText(trackToWorld(k.u, k.lat, 2.0).pos, '🛡 护盾撞穿路障!', '#34d399');
-          if (!k.isHuman) runKartCognitiveController(k, 'SHIELD_SAVE', '刚用护盾顶着穿过了移动激光门');
-        } else if (k.hazardInvuln <= 0) {
+        if (k.hazardInvuln <= 0) {
           k.speed = Math.max(10, k.speed * 0.55); k.spinTimer = 26; k.hazardInvuln = 70;
           k.latVel += (k.lat >= (hitMain ? hz.curLat : hz.curLat2) ? 0.28 : -0.28);
           playKartSfx('ram'); spawnSparks(trackToWorld(k.u, k.lat, 1.2).pos, 0xff1e42, 12);
@@ -3196,7 +3394,7 @@ function stepPhysics() {
     // 油污路面打滑检测（严格匹配圆形半径 o.r，受保护期不连转）
     for (const o of OIL_SLICKS) {
       if (arcDistMeters(k.u, o.u) < o.r && Math.abs(k.lat - o.lat) < o.r && k.yOff < 0.5) {
-        if (k.shieldTimer <= 0 && k.hazardInvuln <= 0) {
+        if (k.hazardInvuln <= 0) {
           k.speed = Math.max(12, k.speed * 0.78); k.spinTimer = 22; k.hazardInvuln = 75;
           k.latVel += (Math.random() - 0.5) * 0.32;
           if (k === karts[focusIdx]) spawnFloatText(trackToWorld(k.u, k.lat, 1.8).pos, '🛢 踩中油污打滑!', '#c084fc');
@@ -3229,6 +3427,9 @@ function stepPhysics() {
           if (k.stats) k.stats.itemsPicked++;
           playKartSfx('box');
           if (k === karts[focusIdx]) spawnFloatText(trackToWorld(k.u, k.lat, 1.8).pos, `${ITEMS[pickedItem].ico} ${ITEMS[pickedItem].name} (${sIdx === 0 ? '主槽' : '副槽'})`, '#fbbf24');
+          if (!k.isHuman && !k.finished && ['ROCKET', 'MISSILE', 'STORM', 'FOG', 'WARP', 'NITRO'].includes(pickedItem) && k.reactCd <= 0 && Math.random() < 0.42) {
+            runKartCognitiveController(k, 'ITEM_PICKED', `刚摸到${ITEMS[pickedItem].name}，决定立刻找机会用、瞄准打人还是先留着`);
+          }
         }
         // 如果曾承诺让箱却自己撞走 -> 立即裁决为违约 BETRAYED！
         const yieldC = k.sharedState.activeCommitments.find((c) => c.type === 'YIELD_BOX');
@@ -3329,18 +3530,52 @@ function stepPhysics() {
     }
   }
 
-  // 更新追踪导弹 & 高爆火箭
+  // 更新追踪导弹（自动打第1名，自己第1则放空，50%命中率）& 高爆火箭（直线瞄准发射）
   for (let i = missiles.length - 1; i >= 0; i--) {
     const m = missiles[i]; m.life--;
     const isRocket = m.kind === 'ROCKET';
-    const t = m.target;
-    m.u = (m.u + ((isRocket ? 118 : 96) / 60) / TRACK_LEN) % 1;
-    m.lat += (t.lat - m.lat) * (isRocket ? 0.19 : 0.22);
+    let hitTarget = null;
+
+    if (isRocket) {
+      m.u = (m.u + (105 / 60) / TRACK_LEN) % 1;
+      m.lat += (m.latDrift || 0);
+      const wpR = trackToWorld(m.u, m.lat, 1.4);
+      m.mesh.position.copy(wpR.pos); m.mesh.lookAt(wpR.pos.clone().add(wpR.tan));
+      if (Math.abs(m.lat) > TRACK_HALF_W + 1.5) { scene.remove(m.mesh); missiles.splice(i, 1); continue; }
+      for (const cand of karts) {
+        if (cand === m.owner || cand.finished || isSameTeam(m.owner, cand)) continue;
+        if (arcDistMeters(m.u, cand.u) < 5.2 && Math.abs(m.lat - cand.lat) < 2.4) { hitTarget = cand; break; }
+      }
+    } else if (m.dummyBlank || !m.target) {
+      m.u = (m.u + (108 / 60) / TRACK_LEN) % 1;
+      const wpB = trackToWorld(m.u, m.lat, 1.8);
+      m.mesh.position.copy(wpB.pos); m.mesh.lookAt(wpB.pos.clone().add(wpB.tan));
+    } else {
+      const t = m.target;
+      m.u = (m.u + (102 / 60) / TRACK_LEN) % 1;
+      const distToTgt = forwardDistMeters(m.u, t.u);
+      if (m.willHit) {
+        m.lat += (t.lat - m.lat) * 0.24;
+      } else if (distToTgt < 26 || distToTgt > TRACK_LEN - 12) {
+        m.lat += (t.lat + (m.missLatSide || 1) * 5.6 - m.lat) * 0.22;
+        if (!m.missLogged && arcDistMeters(m.u, t.u) < 6.5) {
+          m.missLogged = true;
+          spawnFloatText(trackToWorld(t.u, t.lat, 2.0).pos, '💨 追踪导弹脱靶!', '#94a3b8');
+          recordRaceEvent('MISSILE_MISS', m.owner.rawName, t.rawName, `${m.owner.rawName}的追踪导弹擦身脱靶`, { lap: t.lap });
+        }
+      } else {
+        m.lat += (t.lat - m.lat) * 0.16;
+      }
+      const wpM = trackToWorld(m.u, m.lat, 1.4);
+      m.mesh.position.copy(wpM.pos); m.mesh.lookAt(wpM.pos.clone().add(wpM.tan));
+      if (m.willHit && arcDistMeters(m.u, t.u) < 4.8 && Math.abs(m.lat - t.lat) < 3.2) {
+        hitTarget = t;
+      }
+    }
+
     const wp = trackToWorld(m.u, m.lat, 1.4);
-    m.mesh.position.copy(wp.pos); m.mesh.lookAt(wp.pos.clone().add(wp.tan));
-    const hitLong = isRocket ? 6.4 : 4.6;
-    const hitLat = isRocket ? 4.2 : 3.0;
-    if (arcDistMeters(m.u, t.u) < hitLong && Math.abs(m.lat - t.lat) < hitLat) {
+    const t = hitTarget;
+    if (t) {
       const wpnName = isRocket ? '高爆火箭' : '追踪导弹';
       if (t.shieldTimer > 0) {
         t.shieldTimer = 0; playKartSfx('shield'); spawnFloatText(wp.pos, `🛡 护盾挡下${wpnName}!`, '#34d399');
@@ -3375,38 +3610,68 @@ function stepPhysics() {
     }
   }
 
-  // 更新路面陷阱：香蕉皮 & 磁能地雷
+  // 更新路面道具：香蕉皮 & 8秒宽幅迷雾团（占80%横向车道，穿越模糊视野2秒）
   for (let i = mines.length - 1; i >= 0; i--) {
     const mn = mines[i]; mn.life--;
-    const isBan = mn.kind === 'BANANA';
+    const isFog = mn.kind === 'FOG';
     let blown = false;
+    if (isFog) {
+      const pulse = 1 + Math.sin(tick * 0.08 + i) * 0.04;
+      mn.mesh.scale.set(pulse, 1, pulse);
+      for (const k of karts) {
+        if (k.finished) continue;
+        if (k === mn.owner && mn.life > 430) continue;
+        if (isSameTeam(k, mn.owner)) continue;
+        const lastHit = mn.hitCooldowns?.get(k.slotIndex) || -999;
+        if (tick - lastHit < 150) continue;
+        if (arcDistMeters(k.u, mn.u) < 6.5 && Math.abs(k.lat - mn.lat) < (mn.halfW || 12.8)) {
+          mn.hitCooldowns.set(k.slotIndex, tick);
+          const wp = trackToWorld(k.u, k.lat, 1.6).pos;
+          if (k.shieldTimer > 0) {
+            k.shieldTimer = 0; playKartSfx('shield');
+            spawnFloatText(wp, '🛡 护盾驱散迷雾!', '#34d399');
+            if (k.stats) k.stats.shieldsSaved++;
+            recordRaceEvent('SHIELD_BLOCK_FOG', k.rawName, mn.owner.rawName, `护盾驱散了${mn.owner.rawName}的迷雾弹`, { lap: k.lap });
+          } else {
+            k.fogBlindTimer = 120;
+            spawnFloatText(wp, '🌫 陷入迷雾 · 视野模糊2s!', '#cbd5e1');
+            flashMicroReaction(k, '🌫?!');
+            recordHitReceived(k, `穿越了${mn.owner.rawName}释放的迷雾团，视野模糊2秒`);
+            recordRaceEvent('FOG_BLIND', mn.owner.rawName, k.rawName, `${k.rawName}穿越${mn.owner.rawName}的迷雾团视野模糊2秒`, { lap: k.lap });
+            updateJudgment(k, mn.owner, 'SNIPED_ME', `fog_${tick}`);
+            if (!k.isHuman) runKartCognitiveController(k, 'ITEM_SNIPED', `冲进了${mn.owner.rawName}放的浓雾里，眼前白茫茫一片啥也看不清了`);
+          }
+        }
+      }
+      if (mn.life <= 0) { scene.remove(mn.mesh); mines.splice(i, 1); }
+      continue;
+    }
+
     for (const k of karts) {
-      if (k === mn.owner && mn.life > (isBan ? 610 : 550)) continue;
+      if (k === mn.owner && mn.life > 610) continue;
       if (arcDistMeters(k.u, mn.u) < 3.2 && Math.abs(k.lat - mn.lat) < 2.2 && k.yOff < 1.2) {
         const wp = trackToWorld(k.u, k.lat, 1.2).pos;
-        const trapName = isBan ? '香蕉皮' : '磁能地雷';
         if (k.shieldTimer > 0) {
           k.shieldTimer = 0; playKartSfx('shield');
-          spawnFloatText(wp, `🛡 护盾无视${trapName}!`, '#34d399');
+          spawnFloatText(wp, '🛡 护盾无视香蕉皮!', '#34d399');
           if (k.stats) k.stats.shieldsSaved++;
-          recordRaceEvent(isBan ? 'SHIELD_BLOCK_BANANA' : 'SHIELD_BLOCK_MINE', k.rawName, mn.owner.rawName, `护盾挡下${mn.owner.rawName}的${trapName}`, { lap: k.lap });
-          if (!k.isHuman) runKartCognitiveController(k, 'SHIELD_SAVE', `护盾顶掉了${mn.owner.rawName}留在路上的${trapName}`);
+          recordRaceEvent('SHIELD_BLOCK_BANANA', k.rawName, mn.owner.rawName, `护盾挡下${mn.owner.rawName}的香蕉皮`, { lap: k.lap });
+          if (!k.isHuman) runKartCognitiveController(k, 'SHIELD_SAVE', `护盾顶掉了${mn.owner.rawName}留在路上的香蕉皮`);
         } else {
-          k.spinTimer = isBan ? 38 : 46;
-          k.speed *= isBan ? 0.62 : 0.48;
-          if (isBan) k.latVel += (Math.random() - 0.5) * 0.48;
-          playKartSfx('hit'); spawnSparks(wp, isBan ? 0xfacc15 : 0xfb923c, isBan ? 12 : 16);
-          spawnFloatText(wp, isBan ? '🍌 踩中香蕉皮打滑!' : '💣 踩中磁能地雷!', isBan ? '#facc15' : '#ff4560');
-          flashMicroReaction(k, isBan ? '🍌?!' : '💣!');
-          recordHitReceived(k, `踩中${mn.owner.rawName}的${trapName}打滑`);
-          recordRaceEvent(isBan ? 'BANANA_SLIP' : 'MINE_HIT', mn.owner.rawName, k.rawName, `${k.rawName}踩中${mn.owner.rawName}的${trapName}`, { lap: k.lap });
+          k.spinTimer = 38;
+          k.speed *= 0.62;
+          k.latVel += (Math.random() - 0.5) * 0.48;
+          playKartSfx('hit'); spawnSparks(wp, 0xfacc15, 12);
+          spawnFloatText(wp, '🍌 踩中香蕉皮打滑!', '#facc15');
+          flashMicroReaction(k, '🍌?!');
+          recordHitReceived(k, `踩中${mn.owner.rawName}的香蕉皮打滑`);
+          recordRaceEvent('BANANA_SLIP', mn.owner.rawName, k.rawName, `${k.rawName}踩中${mn.owner.rawName}的香蕉皮`, { lap: k.lap });
           if (k !== mn.owner) {
             if (isSameTeam(k, mn.owner)) {
-              // 4v4 队友误踩自己人陷阱：保留打滑节目效果，但绝不给队友记仇加敌意！
-              runKartCognitiveController(k, 'ITEM_SNIPED', `不小心踩到了队友${mn.owner.rawName}掉在路上的${trapName}打滑了一下`);
+              runKartCognitiveController(k, 'ITEM_SNIPED', `不小心踩到了队友${mn.owner.rawName}掉在路上的香蕉皮打滑了一下`);
             } else {
-              updateJudgment(k, mn.owner, 'SNIPED_ME', `${isBan ? 'ban' : 'mine'}_${tick}`);
-              runKartCognitiveController(k, 'ITEM_SNIPED', `踩到了${mn.owner.rawName}扔在路上的${trapName}${isBan ? '原地打滑甩尾了' : '被炸得减速打转了'}`);
+              updateJudgment(k, mn.owner, 'SNIPED_ME', `ban_${tick}`);
+              runKartCognitiveController(k, 'ITEM_SNIPED', `踩到了${mn.owner.rawName}扔在路上的香蕉皮原地打滑甩尾了`);
             }
           }
         }
@@ -3831,6 +4096,8 @@ function animate() {
   requestAnimationFrame(animate);
   stepPhysics();
   updateCameraAndLabels();
+  const focK = karts[focusIdx];
+  document.getElementById('fogOverlay')?.classList.toggle('on', Boolean(focK && focK.fogBlindTimer > 0 && !raceOver));
   if (tick % 6 === 0) { renderHud(); renderMinimap(); }
   renderer.render(scene, camera);
 }

@@ -518,7 +518,7 @@ const SILENCE_LABEL = { INTENTIONAL_SILENCE: '主动沉默', REQUEST_FAILED: '�
 
 let enableRelationships = true;
 let humanMode = true, ffaMode = true, observerOpen = true, fairCompetitiveMode = false, camMode = 0, focusIdx = 0;
-let tick = 0, totalChats = 0, matchOver = false, commitSeq = 0, decSeq = 0;
+let tick = 0, totalChats = 0, matchOver = false, commitSeq = 0, decSeq = 0, currentMatchId = '', recentWxSays = [];
 let fighters = [], darts = [], fxList = [], floatToasts = [], chatLog = [], commitments = [], truces = [];
 const keys = {};
 let llmCfg = { baseUrl: '', apiKey: '', model: '' };
@@ -630,7 +630,8 @@ function initWuxia() {
   floatToasts.forEach((ft) => ft.el.remove());
   fighters = []; darts = []; fxList = []; floatToasts = []; chatLog = [];
   resetWuxiaM5();
-  tick = 0; totalChats = 0; matchOver = false;
+  tick = 0; totalChats = 0; matchOver = false; recentWxSays = [];
+  currentMatchId = `wx_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
   wine = { active: true, x: 0, z: 0, respawn: 0 }; wineGroup.position.set(0, 0, 0); wineGroup.visible = true;
   window.AGENT_ARENA_VOICE?.clear();
 
@@ -669,6 +670,7 @@ function initWuxia() {
             mbti: ch.mbti || defs[i].mbti,
             wp, col: ch.colorHex || defs[i].col, genes: g,
             loyalty: Math.max(15, Math.min(95, Math.round(52 + ((ch.axes?.teamwork || 0) * 0.45)))),
+            axes: ch.axes || null,
             style: `${ch.speechStyle || ''} ${ch.quirk || ''}`.trim() || defs[i].style,
           };
         });
@@ -696,7 +698,8 @@ function initWuxia() {
       slotIndex: i, team: i % 2 === 0 ? 'A' : 'B',
       codename: (humanMode && i === 0) ? `${d.codename}(你)` : d.codename,
       rawName: d.codename, mbti: d.mbti, color: d.col, style: d.style,
-      wpId: d.wp, isHuman: humanMode && i === 0, loyalty: d.loyalty,
+      wpId: d.wp, isHuman: humanMode && i === 0, loyalty: d.loyalty, lastTalkTick: -999,
+      axes: d.axes || { talkativeness: String(d.mbti || '').startsWith('E') ? 35 : -20 },
       maxHp, hp: maxHp, massKg, powMult, agiMult, blockMit, rageMult, critChance,
       x: starts[i][0], y: 0, z: starts[i][1], vx: 0, vy: 0, vz: 0,
       rotY: Math.atan2(-starts[i][0], -starts[i][1]),
@@ -787,46 +790,120 @@ function adoptWuxiaDecision(f, dec, source, latencyMs, histRef, incomingSender =
   return true;
 }
 
+function describeCliffPos(x, z) {
+  const d = distToCliffEdge(x, z);
+  if (d < 4.5) return '脚后跟悬在崖边快掉下去了';
+  if (d < 9.5) return '贴近悬崖边';
+  if (d < 16) return '在台子外圈';
+  return '稳占台心';
+}
+
 async function runWuxiaCognitive(f, ev, detail = '', incomingReq = null) {
   if (f.isHuman || !f.alive || f.falling || matchOver || f.thinking) return;
+  const relSec = Number((tick / 60).toFixed(1));
+  const talkVal = Number(f.axes?.talkativeness ?? (f.mbti.startsWith('E') ? 35 : -20));
 
   if (window.AGENT_ARENA_M5) {
     f.thinking = true;
     try {
-      const aliveTxt = fighters.filter((x) => x.alive).map((x) => `${x.rawName}(${WEAPONS[x.wpId].name},血${Math.round(x.hp)},距崖${Math.round(distToCliffEdge(x.x, x.z))}m)`).join(' ');
-      const judTxt = Object.values(f.sharedState.judgments).map((j) => `${j.subjectName}(可靠${j.reliability}/威胁${j.threat}:${j.summary})`).join('；') || '暂无';
-      const sysPrompt = `【目标】${preMatchBriefing}\n【身份】${f.rawName}(${f.mbti} · ${WEAPONS[f.wpId].name} · ${f.massKg}kg · 义气${f.loyalty} · ${f.style})。\n【CICERO判断】${judTxt}\n严格输出一行合法JSON：{"goal":"FOCUS_TARGET|CLIFF_BAIT|HOLD_CENTER|HUNT_WINE|THIRD_PARTY","target":"侠客名","evidence":["依据1","依据2"],"proposalResponse":"ACCEPTED|REJECTED|COUNTERED|NONE","plan":{"tactic":"FOCUS_TARGET|CLIFF_BAIT|HOLD_CENTER|HUNT_WINE|THIRD_PARTY","resourcePolicy":"SAVE_ULT|SPEND_ULT|BALANCED","riskLevel":0.5},"communication":{"type":"INFO|COMMITMENT|SOCIAL|EMOTION|SILENCE","alignment":"HONEST|DECEPTIVE|STUBBORN_DENIAL","commitmentType":"FORM_TRUCE|RESCUE_CLIFF|","message":"1~2句武侠口语(SILENCE留空)"}}`;
+      const aliveTxt = fighters.filter((x) => x.alive && x !== f)
+        .map((x) => `${x.rawName}(${WEAPONS[x.wpId].name},${x.hp < x.maxHp * 0.35 ? '残血' : '血还厚'},${describeCliffPos(x.x, x.z)})`)
+        .join('、');
+      const judTxt = Object.values(f.sharedState.judgments).slice(0, 3).map((j) => `${j.subjectName}(${j.summary})`).join('；') || '暂无';
+      const recentChat = chatLog.slice(-4).map((m) => `${m.sender}:${m.text}`).join(' | ');
+      const hpDesc = f.hp < f.maxHp * 0.32 ? '残血危险' : (f.hp > f.maxHp * 0.72 ? '气血充沛' : '半血');
+      const rageDesc = f.rage >= 100 ? '怒气已满可放绝学' : '怒气未满';
+      const silenceGuide = talkVal <= -25
+        ? '- 你话少冷峻：平时可直接把 say 留空 "" 专心拆招，被喊话或险情时简短冷哼一句即可。'
+        : '- 像熟人演武侠擂台乱斗一样自然口语喊话（5~18字最自然），带点江湖气与损友互怼感，绝不要报具体米数/数字，也不要说AI解说腔。';
+      const sysPrompt = [
+        `你是侠客「${f.rawName}」（${f.mbti} · 兵器:${WEAPONS[f.wpId].name} · 风格:${f.style}）。`,
+        `当前${ffaMode ? '玄天四方台6人江湖混战（可口头临时结盟也可随时背刺把人轰下悬崖）' : `3v3门派对决（你是${f.team === 'A' ? '青龙阵营' : '朱雀阵营'}）`}。`,
+        `【真实状态铁律】我:${hpDesc}｜${rageDesc}｜站位:${describeCliffPos(f.x, f.z)}｜台心酒坛:${wine.active ? '还在台心' : '已被抢'}。严禁违背真实状态，绝不报具体距离数字！`,
+        silenceGuide,
+        `可选行动 act：FOCUS_TARGET(盯人强攻) | CLIFF_BAIT(诱敌逼崖轰飞) | HOLD_CENTER(抢占台心) | HUNT_WINE(抢酒坛回血) | THIRD_PARTY(坐山观虎斗偷鸡)。`,
+        `只输出一行合法JSON：{"act":"上述5选1","target":"侠客名或WINE","truce":"ACCEPT|REJECT|BLUFF|NONE","say":"江湖活人短口语或空"}`,
+      ].join('\n');
+      const uPrompt = `场上:${aliveTxt} | 印象:${judTxt}${recentChat ? ` | 刚聊:${recentChat}` : ''} | 【眼前刚发生】:${detail || ev}`;
+
       const res = await window.AGENT_ARENA_M5.decide({
         gameId: 'wuxia-3d',
+        matchId: currentMatchId,
         seatIndex: f.slotIndex,
         codename: f.rawName,
+        mbti: f.mbti,
+        team: ffaMode ? 'FFA' : f.team,
+        brainTier: 'fast',
+        compactMode: true,
+        enableStream: true,
+        timeoutMs: 8000,
+        speechTtlMs: incomingReq ? 6500 : 5800,
+        maxTokens: 260,
+        maxHistoryTurns: 3,
+        temperature: 0.9,
+        relativeSec: relSec,
+        triggerEvent: ev,
+        triggerDetail: detail || ev,
+        incomingSender: incomingReq?.senderRaw || incomingReq?.sender || null,
+        isAiToAi: Boolean(incomingReq?.isAiToAi),
+        chainDepth: Number(incomingReq?.chainDepth || 0),
         enableRelationships,
         activePredicates: [distToCliffEdge(f.x, f.z) < 7 ? 'NEAR_CLIFF' : 'SAFE_CENTER', f.rage >= 100 ? 'FULL_RAGE' : 'LOW_RAGE'],
         urgentSpeech: Boolean(incomingReq),
         systemPrompt: sysPrompt,
-        userPrompt: `我血${Math.round(f.hp)}/${f.maxHp} 怒${Math.round(f.rage)}% 距崖${Math.round(distToCliffEdge(f.x, f.z))}m | 场上:${aliveTxt} | 触发:${ev} ${detail}`,
+        userPrompt: uPrompt,
         modelOverride: isLlmOn() ? llmCfg : undefined,
       });
       if (res.handledByGateway) {
-        if (res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') { f.sharedState.lastSilenceReason = 'BUDGET_EXCEEDED'; return; }
-        if (res.usedModel) m5Tel.modelRequests++;
-        if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
-        if (res.status === 'DEGRADED') { llmStats.fail++; m5Tel.modelDegradations++; f.sharedState.lastSilenceReason = res.nonSpeechReason || 'REQUEST_FAILED'; updateLlmUi(); return; }
-        if (res.status === 'ADOPTED' && res.decision) {
-          llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
-          res.decision.__chainDepth = incomingReq?.chainDepth || 0;
-          res.decision.__visitedNames = incomingReq?.visitedNames || [f.rawName];
-          adoptWuxiaDecision(f, res.decision, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingReq?.senderRaw);
-          return;
+        let fallthroughToLocal = false;
+        if (res.nonSpeechReason === 'CONCURRENCY_THROTTLED' || res.status === 'BUDGET_EXCEEDED' || res.status === 'SUPPRESSED') {
+          f.sharedState.lastSilenceReason = 'SCHEDULER_SUPPRESSED';
+          fallthroughToLocal = Boolean(incomingReq);
+        } else {
+          if (res.usedModel) m5Tel.modelRequests++;
+          if (res.status === 'STALE_REJECTED') { m5Tel.staleDecisions++; return; }
+          if (res.status === 'DEGRADED') {
+            llmStats.fail++; m5Tel.modelDegradations++;
+            f.sharedState.lastSilenceReason = res.nonSpeechReason || 'REQUEST_FAILED'; updateLlmUi();
+            fallthroughToLocal = Boolean(incomingReq) || Math.random() < 0.45;
+          }
+          if (res.status === 'ADOPTED' && res.decision) {
+            llmStats.ok++; llmStats.lastMs = res.latencyMs || 0; updateLlmUi();
+            const rd = res.decision;
+            const act = PLAN_LABEL[rd.act] ? rd.act : (PLAN_LABEL[rd.goal] ? rd.goal : 'FOCUS_TARGET');
+            const sayTxt = String(rd.say ?? rd.communication?.message ?? '').trim();
+            const tr = String(rd.truce || 'NONE').toUpperCase();
+            const isCommit = tr === 'ACCEPT' || tr === 'BLUFF';
+            const decObj = {
+              goal: act, target: rd.target || 'STRONGEST',
+              evidence: [WEAPONS[f.wpId].name, describeCliffPos(f.x, f.z)],
+              proposalResponse: tr === 'ACCEPT' || tr === 'BLUFF' ? 'ACCEPTED' : (tr === 'REJECT' ? 'REJECTED' : undefined),
+              plan: { tactic: act, resourcePolicy: f.rage >= 100 ? 'SPEND_ULT' : 'BALANCED', riskLevel: 0.55 },
+              communication: sayTxt
+                ? { type: isCommit ? 'COMMITMENT' : 'SOCIAL', alignment: tr === 'BLUFF' ? 'DECEPTIVE' : 'HONEST', commitmentType: isCommit ? 'FORM_TRUCE' : '', message: sayTxt }
+                : { type: 'SILENCE', alignment: 'HONEST', silenceReason: res.nonSpeechReason || 'INTENTIONAL_SILENCE' },
+              __chainDepth: incomingReq?.chainDepth || 0,
+              __visitedNames: incomingReq?.visitedNames || [f.rawName],
+            };
+            f.lastTalkTick = sayTxt ? tick : f.lastTalkTick;
+            adoptWuxiaDecision(f, decObj, `LLM:${String(res.model || 'model').slice(0, 12)}`, res.latencyMs || 0, Boolean(res.historyReferenced), incomingReq?.senderRaw);
+            return;
+          }
         }
-        return;
+        if (!fallthroughToLocal) return;
       }
     } finally {
       f.thinking = false; updateLlmUi();
     }
   }
 
-  // M5 本地江湖外交决策
+  // 本地江湖自然口语兜底（去重 + 贴合性格）
+  const pickWx = (arr) => {
+    const fresh = arr.filter((x) => !recentWxSays.includes(x));
+    const chosen = (fresh.length ? fresh : arr)[Math.floor(Math.random() * (fresh.length ? fresh.length : arr.length))];
+    if (chosen) { recentWxSays.push(chosen); if (recentWxSays.length > 8) recentWxSays.shift(); }
+    return chosen;
+  };
   const others = fighters.filter((x) => x.alive && !x.falling && x !== f);
   const strongest = [...others].sort((a, b) => b.hp - a.hp)[0] || f;
   let dec, usedHist = false;
@@ -837,49 +914,47 @@ async function runWuxiaCognitive(f, ev, detail = '', incomingReq = null) {
     if (incomingReq.intent === 'FORM_TRUCE') {
       if (rel < -30) {
         dec = {
-          goal: 'FOCUS_TARGET', target: incomingReq.senderRaw, evidence: [`${incomingReq.sender}有背刺前科(可靠${rel})`], proposalResponse: 'REJECTED',
+          goal: 'FOCUS_TARGET', target: incomingReq.senderRaw, evidence: ['有背刺前科'], proposalResponse: 'REJECTED',
           plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'SPEND_ULT', riskLevel: 0.8 },
-          communication: { type: 'SOCIAL', alignment: 'HONEST', message: `跟你结盟？上回背刺的账还没算清呢，先吃我一招！` },
+          communication: { type: 'SOCIAL', alignment: 'HONEST', message: pickWx([`跟你结盟？上次背刺的账还没算清呢！`, `少来这套，先接我一招再说！`]) },
         };
       } else if (f.loyalty >= 65) {
         dec = {
-          goal: 'FOCUS_TARGET', target: strongest.rawName, evidence: [`与${incomingReq.sender}立下临时停火盟约`, `先共击血最厚的${strongest.codename}`], proposalResponse: 'ACCEPTED',
+          goal: 'FOCUS_TARGET', target: strongest.rawName, evidence: ['停火共敌'], proposalResponse: 'ACCEPTED',
           plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'BALANCED', riskLevel: 0.55 },
-          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'FORM_TRUCE', message: `一言为定！暂且停火，我们先联手把${strongest.codename}轰下悬崖！` },
+          communication: { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'FORM_TRUCE', message: pickWx([`一言为定，先把${strongest.rawName}轰下台！`, `行，暂且停火，先联手收拾${strongest.rawName}！`]) },
         };
       } else if (f.loyalty <= 42) {
-        // 表面答应停火，暗地准备找机会背刺推下崖！
         dec = {
-          goal: 'CLIFF_BAIT', target: incomingReq.senderRaw, evidence: ['表面答应结盟，暗中盯准对方靠崖背刺'], proposalResponse: 'ACCEPTED',
+          goal: 'CLIFF_BAIT', target: incomingReq.senderRaw, evidence: ['明盟暗刺'], proposalResponse: 'ACCEPTED',
           plan: { tactic: 'CLIFF_BAIT', resourcePolicy: 'SAVE_ULT', riskLevel: 0.88 },
-          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'FORM_TRUCE', message: `好说好说，你先正面顶住${strongest.codename}，我在侧翼策应！` },
+          communication: { type: 'COMMITMENT', alignment: 'DECEPTIVE', commitmentType: 'FORM_TRUCE', message: pickWx([`好说好说，你正面顶住${strongest.rawName}，我侧面策应！`, `没问题，你先上，我给你压阵！`]) },
         };
       } else {
         dec = {
-          goal: 'THIRD_PARTY', target: strongest.rawName, evidence: ['拒绝结盟，坐山观虎斗'], proposalResponse: 'REJECTED',
+          goal: 'THIRD_PARTY', target: strongest.rawName, evidence: ['坐山观虎斗'], proposalResponse: 'REJECTED',
           plan: { tactic: 'THIRD_PARTY', resourcePolicy: 'SAVE_ULT', riskLevel: 0.35 },
-          communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+          communication: talkVal > -20 ? { type: 'SOCIAL', alignment: 'HONEST', message: `你们先打，我旁边看着。` } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
         };
       }
     } else if (incomingReq.intent === 'RESCUE_CLIFF') {
       const help = f.loyalty >= 62 && rel >= -10;
       dec = {
         goal: help ? 'FOCUS_TARGET' : 'HUNT_WINE', target: help ? strongest.rawName : 'WINE',
-        evidence: [help ? `驰援崖边的${incomingReq.sender}` : '趁乱去抢酒坛'], proposalResponse: help ? 'ACCEPTED' : 'REJECTED',
+        evidence: [help ? '驰援崖边' : '趁乱抢酒'], proposalResponse: help ? 'ACCEPTED' : 'REJECTED',
         plan: { tactic: help ? 'FOCUS_TARGET' : 'HUNT_WINE', resourcePolicy: 'BALANCED', riskLevel: 0.6 },
         communication: help
-          ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'FORM_TRUCE', message: `撑住！我来替你挡住追兵，酒坛待会归我！` }
-          : { type: 'SOCIAL', alignment: 'HONEST', message: `江湖生死各安天命，这坛好酒我先笑纳了！` },
+          ? { type: 'COMMITMENT', alignment: 'HONEST', commitmentType: 'FORM_TRUCE', message: `撑住！我来替你挡开前面那个！` }
+          : { type: 'SOCIAL', alignment: 'HONEST', message: `生死各安天命，台心这坛酒我先笑纳了！` },
       };
     } else {
       const betrayer = commitments.find((c) => c.status === 'BETRAYED');
       dec = {
         goal: 'FOCUS_TARGET', target: betrayer ? betrayer.actor : strongest.rawName,
-        evidence: [betrayer ? `追杀背刺者${betrayer.actorLabel}` : '全台混战'],
-        plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'SPEND_ULT', riskLevel: 0.75 },
+        evidence: ['全台混战'], plan: { tactic: 'FOCUS_TARGET', resourcePolicy: 'SPEND_ULT', riskLevel: 0.75 },
         communication: betrayer && betrayer.actor !== f.rawName
-          ? { type: 'SOCIAL', alignment: 'HONEST', message: `${betrayer.actorLabel}这种背刺小人留不得，一起先废了他！` }
-          : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+          ? { type: 'SOCIAL', alignment: 'HONEST', message: `${betrayer.actorLabel}这种背刺的留不得，先废了他！` }
+          : (talkVal > -25 ? { type: 'SOCIAL', alignment: 'HONEST', message: pickWx([`少废话，崖边见真章！`, `别往后退啊，正面过两招！`, `小心脚下，别一脚踩空了！`]) } : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' }),
       };
     }
   } else {
@@ -889,14 +964,23 @@ async function runWuxiaCognitive(f, ev, detail = '', incomingReq = null) {
     else if (wine.active && f.hp < f.maxHp * 0.65) { tac = 'HUNT_WINE'; tgt = 'WINE'; }
     else if (f.wpId === 'WAR_HAMMER' || f.wpId === 'HEAVY_BLADE') tac = 'CLIFF_BAIT';
     else if (f.wpId === 'THROWING_DART') tac = 'THIRD_PARTY';
+    const canTalk = tick - (f.lastTalkTick || -999) > 260 && (talkVal > -20 ? Math.random() < 0.45 : Math.random() < 0.2);
     dec = {
       goal: tac, target: tgt,
-      evidence: [`气血${Math.round(f.hp)} 距崖${Math.round(edgeD)}m`, `兵器:${WEAPONS[f.wpId].name}`],
+      evidence: [describeCliffPos(f.x, f.z), WEAPONS[f.wpId].name],
       plan: { tactic: tac, resourcePolicy: f.rage >= 100 ? 'SPEND_ULT' : 'BALANCED', riskLevel: 0.55 },
-      communication: { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
+      communication: canTalk
+        ? { type: 'SOCIAL', alignment: 'HONEST', message: edgeD < 7 ? pickWx([`差点被逼到崖边，赶紧往台心撤！`, `脚下快踩空了，退回来！`]) : pickWx([`${strongest.rawName}还站台心呢，我来会会你！`, `看招，小心别掉下去！`, `台心那坛酒谁都别跟我抢！`]) }
+        : { type: 'SILENCE', alignment: 'HONEST', silenceReason: 'INTENTIONAL_SILENCE' },
     };
   }
-  adoptWuxiaDecision(f, dec, 'LOCAL_CONTROLLER', 5, usedHist, incomingReq?.senderRaw);
+  if (dec.communication?.message) f.lastTalkTick = tick;
+  adoptWuxiaDecision(f, dec, 'LOCAL_CONTROLLER', 3, usedHist, incomingReq?.senderRaw);
+  window.AGENT_ARENA_M5?.logDialogue({
+    matchId: currentMatchId, gameId: 'wuxia-3d', seatIndex: f.slotIndex, codename: f.rawName, mbti: f.mbti, team: ffaMode ? 'FFA' : f.team,
+    source: 'LOCAL_CONTROLLER', model: 'LOCAL_CONTROLLER', relativeSec: relSec, latencyMs: 3, status: 'ADOPTED',
+    triggerEvent: ev, triggerDetail: detail || ev, act: dec.goal, say: dec.communication?.message || '',
+  });
 }
 
 window.sendHumanWuxiaTalk = function(langType, text, explicitIntent = null) {
@@ -992,6 +1076,11 @@ function eliminateFighter(vic, killer, reason) {
     matchOver = true;
     const winner = alive[0];
     addChat('玄天登顶', '#34d399', `🏆 ${ffaMode ? `${winner?.codename || '平局'} 傲视群雄，独霸玄天四方台！` : `${winner?.team === 'A' ? '青龙阵营' : '朱雀阵营'} 赢得玄天四方台胜利！`}`, 'INFO', '🏆 登顶', 'coop');
+    window.AGENT_ARENA_M5?.saveMatchReview({
+      matchId: currentMatchId, gameId: 'wuxia-3d', winner: winner?.rawName || '平局',
+      durationSec: Number((tick / 60).toFixed(1)),
+      seats: fighters.map((x) => ({ slotIndex: x.slotIndex, codename: x.rawName, mbti: x.mbti, team: ffaMode ? 'FFA' : x.team, weapon: x.wpId, kills: x.kills, alive: x.alive, finalHp: Math.round(x.hp) })),
+    });
     if (winner && killer) window.AGENT_ARENA_LEAGUE?.reportResult(`wx_${winner.rawName}`, llmCfg.model || 'local-wx-m5', `wx_${vic.rawName}`, llmCfg.model || 'local-wx-m5', 'A');
   }
 }

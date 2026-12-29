@@ -12,7 +12,7 @@ const seatInflight = new Set();
 const windowCalls = [];
 const providerCircuits = new Map(); // endpointKey -> { failures, openUntilMs, halfOpenProbeInFlight }
 let globalUpstreamInflight = 0;
-const MAX_CONCURRENT_UPSTREAM = Math.max(2, Number(process.env.ARENA_MAX_CONCURRENT_LLM || 4));
+const MAX_CONCURRENT_UPSTREAM = Math.max(2, Number(process.env.ARENA_MAX_CONCURRENT_LLM || 6));
 const toRelSec = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) ? Number(v) : null;
 export const latencySamples = [];
 
@@ -302,8 +302,8 @@ export async function executeAiDecision(body, user = null) {
 
   let lastErr = 'ALL_PROVIDERS_FAILED';
   const totalBudgetMs = compactMode
-    ? Math.min(7600, Math.max(3000, Number(body.timeoutMs || 6800)))
-    : Math.min(11_000, Math.max(3500, Number(body.timeoutMs || 9000)));
+    ? Math.min(9400, Math.max(3500, Number(body.timeoutMs || 8200)))
+    : Math.min(12_000, Math.max(4000, Number(body.timeoutMs || 9500)));
   const deadlineAt = t0 + totalBudgetMs;
   try {
     for (const provider of chain) {
@@ -418,8 +418,8 @@ export async function executeAiDecision(body, user = null) {
         clearTimeout(timer);
         lastErr = String(err?.message || err).slice(0, 64);
         const prev = (providerCircuits.get(pKey)?.failures || 0) + 1;
-        const shouldOpen = isHalfOpenProbe || prev >= 5;
-        providerCircuits.set(pKey, { failures: prev, openUntilMs: shouldOpen ? Date.now() + 8_000 : 0, halfOpenProbeInFlight: false });
+        const shouldOpen = isHalfOpenProbe || prev >= 8;
+        providerCircuits.set(pKey, { failures: prev, openUntilMs: shouldOpen ? Date.now() + 4_000 : 0, halfOpenProbeInFlight: false });
         // Automatically fail over to next provider in chain!
       }
     }
